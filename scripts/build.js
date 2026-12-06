@@ -32,7 +32,10 @@ export function chooseAsset(entry, slot) {
   let list = entry?.assets ?? [];
   const stack = slot?.kind === "stairs" && slot.dir && slot.along, type = slot?.stairType ?? "straight";
   if (stack) { // stairs between two floors: a picture of the right kind (ladder, spiral, grand) going the right way, or the module's own
-    const kind = list.filter(a => (STAIR_RE[type] ?? NOT_SPECIAL).test(nameOf(a))), dirHit = kind.filter(a => DIR_RE[slot.dir].test(nameOf(a)));
+    const kind = list.filter(a => (STAIR_RE[type] ?? NOT_SPECIAL).test(nameOf(a)));
+    // packs seldom say up or down; a ladder is the way up and an open trapdoor or hatch the way down
+    const dirOf = type === "ladder" ? { up: /ladder/i, down: /(trap ?door|hatch)(?!.*closed)/i } : DIR_RE;
+    const dirHit = kind.filter(a => dirOf[slot.dir].test(nameOf(a)) && !(type === "ladder" && slot.dir === "up" && /trap ?door|hatch/i.test(nameOf(a))));
     // a picture that does not say which way it goes cannot show both the flight below and the opening above: use the module's pair
     if (dirHit.length) list = dirHit; else return (STAIR_ART[type] ?? STAIR_ART.straight)[slot.dir];
   } else if (slot?.dir) { // stairs that go up or down: prefer a picture that says so
@@ -43,7 +46,8 @@ export function chooseAsset(entry, slot) {
   return list[Math.floor(hash01(`${slot.key ?? slot.id}:pick`) * list.length)];
 }
 const DIR_RE = { up: /\bup\b|ascend/i, down: /\bdown\b|descend/i };
-const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral/i, grand: /grand/i };
+// "spiral" alone also names shells and decorations: only a spiral that is a stair counts
+const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral.*(stair|step)|(stair|step).*spiral/i, grand: /grand.*(stair|step)|(stair|step).*grand/i };
 const NOT_SPECIAL = { test: n => !/ladder|hatch|trap ?door|spiral|grand/i.test(n) };
 const art = (name, file, w, h) => ({ type: "DDTile", src: `modules/dungeondraft-map-builder/assets/props/${file}.png`, thumb: null, pack: "map-builder-basics", orig: `props/${file}.png`, w, h, scale: 1, tint: null, name, category: "objects" });
 /** the module's own stairs, used when the theme has none of the kind a building needs */
