@@ -2,7 +2,7 @@
  * Starting points for the quick (Simple) screen. Each one sets what kind of building it is, which rooms it must have (through the building type),
  * how big it is, how many floors it has above and below ground, the roof, and the look of every level.
  */
-export const RECIPE_RESET = { levelSalt: {}, layout: "house", buildingType: "auto", footprint: "auto", levels: {}, basementType: "dungeon", floor: 0, floors: 1, basements: 0, roof: false, roofStyle: "shingle", shapes: "mixed", purposeSet: "mixed", minRoom: 4, maxRoom: 9, hall: "mixed" };
+export const RECIPE_RESET = { levelSalt: {}, layout: "house", buildingType: "auto", footprint: "auto", levels: {}, basementType: "dungeon", floor: 0, floors: 1, basements: 0, roof: false, roofStyle: "shingle", stairType: "auto", shapes: "mixed", purposeSet: "mixed", minRoom: 4, maxRoom: 9, hall: "mixed" };
 
 export const RECIPES = [
   { id: "tavern", has: ["Common room", "Kitchen and pantry", "Rooms to rent", "Cellar storage"], name: "Tavern", icon: "fa-beer-mug-empty", text: "Common room, kitchen, rooms to rent upstairs and a cellar.", theme: "tavern", belowTheme: "storage",

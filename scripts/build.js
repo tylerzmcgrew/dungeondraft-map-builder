@@ -30,13 +30,29 @@ export function wallData(L, cellPx, doorStates = [], fx = null) {
 /** Which asset a spot gets when its kind has several to choose from (stable, so the preview matches the build). */
 export function chooseAsset(entry, slot) {
   let list = entry?.assets ?? [];
-  if (!list.length) return null;
-  if (slot?.dir) { // stairs that go up or down: prefer a picture that says so
-    const re = slot.dir === "up" ? /\bup\b|ascend/i : /\bdown\b|descend/i, hit = list.filter(a => re.test(nameOf(a)));
+  const stack = slot?.kind === "stairs" && slot.dir && slot.along, type = slot?.stairType ?? "straight";
+  if (stack) { // stairs between two floors: a picture of the right kind (ladder, spiral, grand) going the right way, or the module's own
+    const kind = list.filter(a => (STAIR_RE[type] ?? NOT_SPECIAL).test(nameOf(a))), dirHit = kind.filter(a => DIR_RE[slot.dir].test(nameOf(a)));
+    // a picture that does not say which way it goes cannot show both the flight below and the opening above: use the module's pair
+    if (dirHit.length) list = dirHit; else return (STAIR_ART[type] ?? STAIR_ART.straight)[slot.dir];
+  } else if (slot?.dir) { // stairs that go up or down: prefer a picture that says so
+    const hit = list.filter(a => DIR_RE[slot.dir]?.test(nameOf(a)));
     if (hit.length) list = hit;
   }
+  if (!list.length) return null;
   return list[Math.floor(hash01(`${slot.key ?? slot.id}:pick`) * list.length)];
 }
+const DIR_RE = { up: /\bup\b|ascend/i, down: /\bdown\b|descend/i };
+const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral/i, grand: /grand/i };
+const NOT_SPECIAL = { test: n => !/ladder|hatch|trap ?door|spiral|grand/i.test(n) };
+const art = (name, file, w, h) => ({ type: "DDTile", src: `modules/dungeondraft-map-builder/assets/props/${file}.png`, thumb: null, pack: "map-builder-basics", orig: `props/${file}.png`, w, h, scale: 1, tint: null, name, category: "objects" });
+/** the module's own stairs, used when the theme has none of the kind a building needs */
+const STAIR_ART = {
+  straight: { up: art("Stairs up", "stairs_up", 480, 176), down: art("Stairs down", "stairs_down", 480, 176) },
+  grand: { up: art("Grand stairs up", "grand_stairs_up", 640, 256), down: art("Grand stairs down", "grand_stairs_down", 640, 256) },
+  spiral: { up: art("Spiral stairs up", "spiral_stairs_up", 320, 320), down: art("Spiral stairs down", "spiral_stairs_down", 320, 320) },
+  ladder: { up: art("Ladder up", "ladder_up", 160, 160), down: art("Hatch down", "hatch_down", 160, 160) }
+};
 
 /** Per-pack facts the generator needs (set by the UI from the pack profiles): { [packSlug]: { stairRot: 0|90|180|270 } } */
 let PACKS = {};
@@ -115,7 +131,7 @@ export function slotFill(L, assigns, slotOv, slot, seed = "props") {
   const entry = pickEntry(assigns, slot.room, slot.kind);
   const asset = chooseAsset(entry, slot);
   if (!asset) return { state: "none", asset: null };
-  if (hash01(`${L.seed}:${seed}:${slot.key}:chance`) > (entry.chance ?? 1)) return { state: "skipped", asset, entry };
+  if (hash01(`${L.seed}:${seed}:${slot.key}:chance`) > (entry?.chance ?? 1)) return { state: "skipped", asset, entry };
   return { state: "fill", asset, entry };
 }
 

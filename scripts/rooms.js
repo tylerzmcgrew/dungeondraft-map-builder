@@ -70,6 +70,19 @@ export const ROLES = {
 const CLEAR = { chest: 0.9, shelf: 0.9, rack: 0.9, cage: 0.8, hearth: 1, alchemy: 0.8, workbench: 0.8, forge: 1, altar: 1, anvil: 0.6, seatOfPower: 1, stove: 0.9, wardrobe: 0.8, winerack: 0.8, loom: 0.7, bath: 0.6 };
 const LOW = new Set(["rug", "debris", "ritual", "runner"]); // lying on the floor: may go anywhere
 const RSIDE = { N: 0, S: 180, W: 270, E: 90 };
+
+/** The kinds of stairs, and which one a building uses between two floors (fLow = the lower of the two). */
+export const STAIR_TYPES = { auto: "Suit the building", straight: "Straight flight", grand: "Grand stair", spiral: "Spiral stair", ladder: "Ladder and hatch" };
+export function stairTypeFor(o = {}, fLow = 0) {
+  if (STAIR_TYPES[o.stairType] && o.stairType !== "auto") return o.stairType;
+  const t = o.buildingType;
+  if (t === "cottage" || t === "smithy") return "ladder";  // a loft or a cellar under a small home: a ladder through a hatch
+  if (t === "tower" || t === "keep") return "spiral";      // a narrow stair winding up inside the walls
+  if (t === "manor" && fLow === 0) return "grand";         // the show stair from the hall to the first floor (the floors above use a plain flight)
+  return "straight";
+}
+/** each kind's footprint along the wall: length range and depth, in squares */
+const STAIR_SIZE = { straight: { min: 2, max: 3, d: 1.1 }, grand: { min: 3, max: 4, d: 1.6 }, spiral: { min: 2, max: 2, d: 2 }, ladder: { min: 1, max: 1, d: 1 } };
 const M = 0.1; // how far furniture stands from the wall line
 /** how far (degrees) each kind of thing is knocked off square: chairs are pushed back, crates are stacked by hand, loose things lie at any angle */
 const JIT = { foodcrate: 5, seat: 12, crate: 5, bench: 2, table: 1.5, keg: 0, sack: 360, decor: 360, tabletop: 360, household: 360, debris: 360 };
@@ -255,25 +268,29 @@ export const PURPOSES = {
     // A flight runs ALONG a wall, the way houses are built: one square deep, two to three long, its top step toward a corner and
     // free floor in front of its bottom step. The picture is drawn with the wall at its top and the bottom step on its left,
     // so turned to a side its top step points along HEAD[side]. The same footprint is the opening in the floor above.
-    const HEAD = { N: [1, 0], E: [0, 1], S: [-1, 0], W: [0, -1] }, DEPTH = 1.1;
+    const HEAD = { N: [1, 0], E: [0, 1], S: [-1, 0], W: [0, -1] };
     const stair = (dir, prefer) => {
-      for (const side of prefer) {
-        if (used.has(side)) continue;
-        const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h, len = Math.min(3, span - 1.4);
-        if (len < 2) continue;
-        const head = HEAD[side][0] + HEAD[side][1]; // +1: the top step is toward the east or south end of the wall, -1: toward the west or north end
-        const dc = DEPTH / 2 + M, depthC = side === "N" ? r.y + dc : side === "S" ? r.y + r.h - dc : side === "W" ? r.x + dc : r.x + r.w - dc;
-        const lo = horiz ? r.x : r.y, hi = lo + span;
-        for (const slide of [0, 0.5, 1, 1.5, 2]) { // start with the top step in the corner, then slide toward the bottom step if something is in the way
-          const along = head > 0 ? hi - M - len / 2 - slide : lo + M + len / 2 + slide;
-          const footEnd = along - head * len / 2;
-          if (footEnd - head < lo - 0.05 || footEnd - head > hi + 0.05) break; // no square left in front of the bottom step
-          const cx = horiz ? along : depthC, cy = horiz ? depthC : along;
-          if (b.put("stairs", cx, cy, len, DEPTH, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true } })) {
-            // keep the square in front of the bottom step, and the square beside the top step (the landing above), free of furniture
-            const fa = footEnd - head * 0.5, ta = along + head * (len / 2 - 0.5), out = side === "N" || side === "W" ? 1 : -1, beside = depthC + out * DEPTH;
-            for (const [px, py] of horiz ? [[fa, depthC], [ta, beside]] : [[depthC, fa], [beside, ta]]) b.keepClear(px - 0.5, py - 0.5, px + 0.5, py + 0.5);
-            used.add(side); return true;
+      const want = (opt.stairOf ?? (() => "straight"))(dir === "up" ? floor : floor - 1);
+      for (const type of want === "grand" ? ["grand", "straight"] : want === "spiral" ? ["spiral", "straight"] : [want]) { // too little room for a grand or spiral stair: a plain flight
+        const { min, max, d: DEPTH } = STAIR_SIZE[type] ?? STAIR_SIZE.straight;
+        for (const side of prefer) {
+          if (used.has(side)) continue;
+          const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h, across = horiz ? r.h : r.w, len = Math.min(max, span - 1.4);
+          if (len < min || across < DEPTH + 1) continue;
+          const head = HEAD[side][0] + HEAD[side][1]; // +1: the top step is toward the east or south end of the wall, -1: toward the west or north end
+          const dc = DEPTH / 2 + M, depthC = side === "N" ? r.y + dc : side === "S" ? r.y + r.h - dc : side === "W" ? r.x + dc : r.x + r.w - dc;
+          const lo = horiz ? r.x : r.y, hi = lo + span;
+          for (const slide of [0, 0.5, 1, 1.5, 2]) { // start with the top step in the corner, then slide toward the bottom step if something is in the way
+            const along = head > 0 ? hi - M - len / 2 - slide : lo + M + len / 2 + slide;
+            const footEnd = along - head * len / 2;
+            if (footEnd - head < lo - 0.05 || footEnd - head > hi + 0.05) break; // no square left in front of the bottom step
+            const cx = horiz ? along : depthC, cy = horiz ? depthC : along;
+            if (b.put("stairs", cx, cy, len, DEPTH, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true, stairType: type } })) {
+              // keep the square in front of the bottom step, and the square beside the top step (the landing above), free of furniture
+              const fa = footEnd - head * 0.5, ta = along + head * (len / 2 - 0.5), out = side === "N" || side === "W" ? 1 : -1, beside = depthC + out * (DEPTH / 2 + 0.5);
+              for (const [px, py] of horiz ? [[fa, depthC], [ta, beside]] : [[depthC, fa], [beside, ta]]) b.keepClear(px - 0.5, py - 0.5, px + 0.5, py + 0.5);
+              used.add(side); return true;
+            }
           }
         }
       }

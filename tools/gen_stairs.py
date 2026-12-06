@@ -9,6 +9,7 @@ drawn with the wall along the TOP edge, the open side along the BOTTOM, the bott
 
 Run from the module folder:  python3 tools/gen_stairs.py
 """
+import math
 import random
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -40,6 +41,9 @@ def mottle(img, box, rng, n, light, dark):
     img.paste(Image.alpha_composite(img, layer), (0, 0), mask)
 
 
+CARPET = None      # (colour) a runner down the middle of the treads, for the grand stair
+
+
 def treads(img, rng, colour_of):
     """N treads from left (bottom step) to right (top step); each higher step's nosing overhangs the one below."""
     d = ImageDraw.Draw(img)
@@ -52,6 +56,12 @@ def treads(img, rng, colour_of):
         # grain lines across the tread
         y = TOP * S + (BOT - TOP) * S * rng.uniform(0.3, 0.7)
         d.line((x0 + 4 * S, y, x1 - 6 * S, y + rng.uniform(-2, 2) * S), fill=lerp(c, (30, 18, 8), 0.3) + (45,), width=S)
+        if CARPET:
+            t = i / (N - 1); m = (TOP + BOT) / 2 * S; hw = (BOT - TOP) * S * 0.26
+            dark = colour_of(0)[0] < 40  # the opening seen from above: the runner fades into the dark with the steps
+            d.rectangle((x0, m - hw, x1, m + hw), fill=(lerp((8, 5, 4), CARPET, t ** 1.6) if dark else lerp(CARPET, colour_of(t), 0.15)) + (255,))
+            d.line((x0, m - hw, x1, m - hw), fill=(200, 160, 60, 255), width=S)
+            d.line((x0, m + hw, x1, m + hw), fill=(200, 160, 60, 255), width=S)
     for i in range(N):
         x0, x1 = round(i * tw), round((i + 1) * tw)
         c = colour_of(i / (N - 1))
@@ -128,11 +138,93 @@ def stairs_down(rng):
     return img
 
 
-def save(img, path):
-    img.resize((W, H), Image.LANCZOS).save(path, optimize=True)
+def ring(d, cx, cy, r, w, col, a0=0, a1=360):
+    d.arc((cx - r, cy - r, cx + r, cy + r), a0, a1, fill=col, width=w)
+
+
+def spiral(rng, down):
+    """A spiral stair 2 x 2 squares round a newel post, in the same frame as the flights: wall at the top, bottom step at the
+    left, top step coming out at the bottom right. Seen from below it climbs clockwise; seen from above it is a round opening
+    with a railing all round except where the top step meets the floor."""
+    Z = 2 * SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    c = Z / 2; R0, R1 = 20 * S, Z / 2 - 14 * S
+    A0, SWEEP, K = 180, 250, 13          # first tread points west (the bottom step), then round through north and east
+    if down:
+        d.ellipse((c - R1 - 6 * S, c - R1 - 6 * S, c + R1 + 6 * S, c + R1 + 6 * S), fill=(14, 11, 9, 255))
+    for k in range(K):
+        t = k / (K - 1); a = A0 + SWEEP * k / K; b = A0 + SWEEP * (k + 1) / K
+        col = lerp((16, 11, 8), (190, 136, 80), t ** 1.6) if down else lerp((92, 58, 30), (205, 150, 90), t)
+        d.pieslice((c - R1, c - R1, c + R1, c + R1), a, b, fill=col + (255,), outline=OUT, width=S)
+        # lit nosing on the leading edge
+        ex, ey = c + R1 * math.cos(math.radians(a)), c + R1 * math.sin(math.radians(a))
+        d.line((c, c, ex, ey), fill=lerp(col, (255, 240, 210), 0.4) + (255,), width=2 * S)
+    if down:  # shadow of the floor edge falls into the well
+        sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).ellipse((c - R1, c - R1, c + R1, c + R1), outline=(0, 0, 0, 200), width=26 * S)
+        img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(8 * S))); d = ImageDraw.Draw(img)
+    else:     # the outer stone wall of the stair
+        ring(d, c, c, R1 + 5 * S, 12 * S, (88, 82, 76, 255)); ring(d, c, c, R1 + 11 * S, 2 * S, OUT); ring(d, c, c, R1 - 1 * S, 2 * S, OUT)
+    d.ellipse((c - R0, c - R0, c + R0, c + R0), fill=(98, 62, 32, 255), outline=OUT, width=2 * S)   # newel post
+    d.ellipse((c - R0 * 0.45, c - R0 * 0.45, c + R0 * 0.45, c + R0 * 0.45), fill=(140, 95, 52, 255))
+    if down:  # railing round the well, open where the top step comes out (bottom right)
+        gap0, gap1 = 20, 85
+        ring(d, c, c, R1 + 3 * S, 10 * S, (98, 62, 32, 255), gap1, gap0 + 360)
+        for k in range(10):
+            a = math.radians(gap1 + (360 - (gap1 - gap0)) * k / 9)
+            post(d, c + (R1 + 3 * S) * math.cos(a), c + (R1 + 3 * S) * math.sin(a), 10, (86, 54, 28))
+    return img
+
+
+def ladder(rng):
+    """A ladder against the wall (the wall is at the top), seen from above, going up through a hatch in the ceiling."""
+    Z = SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).polygon([(40 * S, 8 * S), (120 * S, 8 * S), (128 * S, 150 * S), (32 * S, 150 * S)], fill=(0, 0, 0, 110))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * S))); d = ImageDraw.Draw(img)
+    l0, l1 = 46 * S, 114 * S   # rails spread a little toward the floor, nearer the eye at the top
+    for k in range(7):         # rungs
+        y = (22 + k * 19) * S; sp = 4 * S * (1 - k / 7)
+        d.rectangle((l0 - sp, y, l1 + sp, y + 7 * S), fill=lerp((150, 104, 60), (110, 72, 38), k / 7) + (255,), outline=OUT, width=S)
+    for x0, x1 in ((l0 - 9 * S, l0 + 1 * S), (l1 - 1 * S, l1 + 9 * S)):   # rails
+        d.polygon([(x0 + 3 * S, 4 * S), (x1 + 3 * S - 3 * S, 4 * S), (x1, 152 * S), (x0, 152 * S)], fill=(126, 84, 44, 255), outline=OUT)
+        d.line((x0 + 3 * S, 6 * S, x0 + 2 * S, 150 * S), fill=(190, 140, 90, 255), width=S)
+    return img
+
+
+def hatch(rng):
+    """The hatch the ladder comes up through, seen from the floor above: an opening with the ladder's top in it, the lid leaning
+    open against the wall (top)."""
+    Z = SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 22 * S, 34 * S, 138 * S, 150 * S
+    d.rectangle((x0 - 6 * S, y0 - 6 * S, x1 + 6 * S, y1 + 6 * S), fill=(84, 54, 28, 255), outline=OUT, width=2 * S)  # frame
+    d.rectangle((x0, y0, x1, y1), fill=(12, 9, 7, 255))
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rectangle((x0, y0, x1, y1), outline=(0, 0, 0, 230), width=18 * S)
+    for k in range(4):      # the top rungs of the ladder, fading into the dark
+        y = (y0 / S + 14 + k * 26) * S; c = lerp((150, 104, 60), (20, 14, 10), k / 3)
+        d.rectangle((48 * S, y, 112 * S, y + 7 * S), fill=c + (255,))
+    for xx in (44 * S, 112 * S):
+        d.rectangle((xx, y0, xx + 6 * S, y1), fill=(110, 74, 40, 255))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(5 * S))); d = ImageDraw.Draw(img)
+    d.rectangle((xx - 70 * S, y0, xx + 8 * S, y0 + 10 * S), fill=(70, 44, 22, 180))
+    # the lid, swung up against the wall: seen edge-on as a thick board with iron straps
+    d.rectangle((x0 - 4 * S, 4 * S, x1 + 4 * S, 24 * S), fill=(120, 80, 42, 255), outline=OUT, width=2 * S)
+    for xx in (x0 + 18 * S, x1 - 24 * S):
+        d.rectangle((xx, 6 * S, xx + 8 * S, 22 * S), fill=(60, 60, 64, 255), outline=OUT, width=S)
+    d.line((x0, 8 * S, x1, 8 * S), fill=(190, 140, 90, 255), width=S)
+    return img
+
+
+def save(img, path, size):
+    img.resize(size, Image.LANCZOS).save(path, optimize=True)
 
 
 if __name__ == "__main__":
-    save(stairs_up(random.Random(7)), "assets/props/stairs_up.png")
-    save(stairs_down(random.Random(8)), "assets/props/stairs_down.png")
-    print("wrote assets/props/stairs_up.png and stairs_down.png", W, "x", H)
+    save(stairs_up(random.Random(7)), "assets/props/stairs_up.png", (W, H))
+    save(stairs_down(random.Random(8)), "assets/props/stairs_down.png", (W, H))
+    # the grand stair: four squares long, a square and a half deep, stone with a carpet runner
+    W, H = int(4 * SQ), int(1.6 * SQ); BOT = H - 30; N = 14; CARPET = (130, 28, 30)
+    save(stairs_up(random.Random(9)), "assets/props/grand_stairs_up.png", (W, H))
+    save(stairs_down(random.Random(10)), "assets/props/grand_stairs_down.png", (W, H))
+    save(spiral(random.Random(11), False), "assets/props/spiral_stairs_up.png", (2 * SQ, 2 * SQ))
+    save(spiral(random.Random(12), True), "assets/props/spiral_stairs_down.png", (2 * SQ, 2 * SQ))
+    save(ladder(random.Random(13)), "assets/props/ladder_up.png", (SQ, SQ))
+    save(hatch(random.Random(14)), "assets/props/hatch_down.png", (SQ, SQ))
+    print("wrote the stair art")

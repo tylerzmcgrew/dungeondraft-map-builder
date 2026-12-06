@@ -378,12 +378,13 @@ async function linkStairsCore(scene, made, cell, S) {
         const FL = s.fit?.w ?? 3, D = s.fit?.h ?? 1.1, cx = s.mode === "free" ? s.ax : s.ax + nv[0] * D / 2, cy = s.mode === "free" ? s.ay : s.ay + nv[1] * D / 2;
         const w = Math.abs(hv[0]) * FL + Math.abs(nv[0]) * D, h = Math.abs(hv[1]) * FL + Math.abs(nv[1]) * D;
         docs.push({ ...base, shapes: [{ type: "rectangle", x: Math.round((cx - w / 2) * cell), y: Math.round((cy - h / 2) * cell), width: Math.round(w * cell), height: Math.round(h * cell), rotation: 0, hole: false }],
-          flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: hv[0], ny: hv[1], len: Math.round(FL * cell) } }, _hi: hi });
+          flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: hv[0], ny: hv[1], len: Math.round(FL * cell), ox: nv[0], oy: nv[1], depth: Math.round(D * cell) } }, _hi: hi });
         // railings, as walls that stop movement but not sight: below, the flight can only be stepped on at its bottom step;
         // above, the opening is railed along its open side and its bottom end, leaving the square at the top step as the way in
         const pt = (a, b) => [Math.round((cx + hv[0] * a + nv[0] * b) * cell), Math.round((cy + hv[1] * a + nv[1] * b) * cell)];
         const F0 = pt(-FL / 2, -D / 2), F1 = pt(-FL / 2, D / 2), H0 = pt(FL / 2, -D / 2), H1 = pt(FL / 2, D / 2), H1in = pt(FL / 2 - 1, D / 2);
-        rails.push({ lv: lo, c: [...F1, ...H1] }, { lv: lo, c: [...H1, ...H0] }, { lv: hi, c: [...F1, ...H1in] }, { lv: hi, c: [...F0, ...F1] });
+        // (a ladder needs none: it is climbed from in front, and the hatch above is a hole you step into from any side)
+        if (s.stairType !== "ladder") for (const [lv, c] of [[lo, [...F1, ...H1]], [lo, [...H1, ...H0]], [hi, [...F1, ...H1in]], [hi, [...F0, ...F1]]]) if (c[0] !== c[2] || c[1] !== c[3]) rails.push({ lv, c });
         continue;
       }
       const fw = s.fit?.w ?? 1.6, fh = s.fit?.h ?? 2.2, turned = q % 2 === 1;
@@ -558,9 +559,11 @@ Hooks.on("updateToken", async (doc, changes, options, userId) => {
     for (const reg of scene.regions ?? []) {
       const f = reg.flags?.[MOD]?.stairs === "pair" ? reg.flags[MOD] : null; if (!f || (f.lo !== lvl && f.hi !== lvl)) continue;
       const sh = reg.shapes?.[0]; if (!sh || cx < sh.x - 1 || cx > sh.x + sh.width + 1 || cy < sh.y - 1 || cy > sh.y + sh.height + 1) continue;
-      const e = Math.max(0, f.len / 2 - g / 2), mx = sh.x + sh.width / 2, my = sh.y + sh.height / 2;
-      // which end it stepped on at, along the flight (nx, ny points from the wall into the room); dead centre counts as the room end
-      const along = (cx - mx) * f.nx + (cy - my) * f.ny, sign = along < -0.5 ? 1 : -1;
+      const e = Math.max(0, f.len / 2 - g / 2), mx0 = sh.x + sh.width / 2, my0 = sh.y + sh.height / 2;
+      // a flight along a wall: come off on its open side (the room side), where the way on and off is, not against the wall
+      const o = f.depth ? Math.max(0, f.depth / 2 - g / 2) : 0, mx = mx0 + (f.ox ?? 0) * o, my = my0 + (f.oy ?? 0) * o;
+      // which end it stepped on at, along the flight (nx, ny: from the bottom step to the top step, or for older stairs from the wall into the room)
+      const along = (cx - mx0) * f.nx + (cy - my0) * f.ny, sign = along < -0.5 ? 1 : -1;
       const tx = Math.round(mx + sign * f.nx * e - doc.width * g / 2), ty = Math.round(my + sign * f.ny * e - doc.height * g / 2);
       if (Math.hypot(tx - doc.x, ty - doc.y) > g * 0.3) await doc.update({ x: tx, y: ty }, { animate: false, ddmbStairs: true });
       return;
