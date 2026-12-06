@@ -1,0 +1,172 @@
+/**
+ * Design a building from your own asset packs with the help of any AI.
+ * 1. buildBundle() writes one text: instructions, this module's vocabulary, your pack profiles and the NAMES of the assets in your packs (no images).
+ * 2. You paste it into an AI, which answers with a small JSON file.
+ * 3. applyAnswer() checks every name in that answer against your real assets and turns it into a theme and a starting point.
+ */
+import { BUILDING_TYPES, SLOT_KINDS, cleanKit, registerKit } from "./layout.js";
+import { PURPOSES, ROLES } from "./rooms.js";
+import { ROOF_STYLES } from "./bake.js";
+import { toPayload } from "./presets.js";
+
+export const FORMAT = "ddmb-ai-theme-1";
+export const PACK_DEFAULT = { rank: 3, view: "top-down", shadows: "none", group: "", stairRot: 0 };
+export const profileOf = (profiles, slug) => ({ ...PACK_DEFAULT, ...(profiles?.[slug] ?? {}) });
+export const SIZE_MAP = { small: { rooms: 4, cols: 30, rows: 24 }, medium: { rooms: 8, cols: 40, rows: 30 }, large: { rooms: 12, cols: 55, rows: 40 }, huge: { rooms: 18, cols: 70, rows: 55 } };
+const DEFAULT_CHANCE = { wall: 0.6, corner: 0.8, centre: 1, scatter: 0.5, corridor: 0.4, stairs: 1 };
+const TYPE_DOC = {
+  inn: "common room, kitchen, pantry, rooms to rent, dormitories (a tavern or inn)", manor: "parlour, dining hall, kitchen, library, study, bedrooms, treasure room (a large home)",
+  keep: "guard post, barracks, armoury, war room, prison, training hall (a fort)", temple: "shrine, library, dormitories, ritual room (a temple or abbey)",
+  workshop: "smithy, weaver, alchemist, storage (a craft guild)", cottage: "main room, kitchen, one or two bedrooms (a small home)",
+  smithy: "forge, storage, living rooms", alchemist: "alchemist's workroom, storage, library, bedroom", tower: "study, library, workroom, bedrooms stacked over many floors", auto: "chosen for you"
+};
+const norm = s => String(s ?? "").toLowerCase().replace(/[_\-()[\]]+/g, " ").replace(/\s+/g, " ").trim();
+const family = name => norm(name).replace(/(\s+([a-z]|clr|\d+))+$/, "");
+const KEYWORDS = ["table", "chair", "stool", "bench", "bed", "bunk", "shelf", "bookcase", "cabinet", "barrel", "crate", "sack", "chest", "torch", "lamp", "light", "rug", "carpet", "stairs", "stair", "door", "statue", "altar", "coffin", "sarcophag", "anvil", "forge", "cauldron", "console", "terminal", "machine", "tube", "tank", "locker", "desk", "pillar", "column", "bone", "skull", "rubble", "plant", "potted", "candle", "banner", "fountain", "well", "cage", "chain", "rack", "wardrobe", "sofa", "bath", "stove", "oven", "bar", "cart", "pipe", "cable", "scanner", "monitor", "computer", "blood", "body", "corpse"];
+
+/** Group the objects of a category by family (the same thing in several colours or numbers counts once). */
+function group(items, category) {
+  const m = new Map();
+  for (const i of items) {
+    if ((i.category ?? "objects") !== category) continue;
+    const k = `${i.packSlug}|${family(i.name)}`, g = m.get(k);
+    if (g) g.n++; else m.set(k, { name: i.name, pack: i.packSlug, n: 1, tags: [...new Set([...(i.tags ?? []), ...(i.folders ?? [])])].slice(0, 4) });
+  }
+  return [...m.values()];
+}
+const relevance = g => { const t = norm(`${g.name} ${g.tags.join(" ")}`); return KEYWORDS.some(w => t.includes(w)) ? 0 : 1; };
+
+/** Everything the AI needs, as one piece of text. */
+export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 700 }) {
+  const use = items.filter(i => slugs.includes(i.packSlug));
+  const out = [];
+  out.push(`# Task\nYou are helping design a building for a Foundry VTT map generator ("Dungeondraft Map Builder"). Design the building described below using ONLY the assets listed at the end, then answer with ONE JSON object in the format given. Reply with the JSON only (a code block is fine), no other text.`);
+  out.push(`# The building I want\n${brief?.trim() || "(no description given: pick something sensible for the assets)"}`);
+  out.push(`# Answer format (${FORMAT})
+{
+  "format": "${FORMAT}",
+  "name": "short name for this theme",
+  "description": "one sentence",
+  "building": {
+    "layout": "house | building | dungeon",
+    "buildingType": "${Object.keys(BUILDING_TYPES).join(" | ")}",
+    "size": "small | medium | large | huge",
+    "floors": 1-12, "basements": 0-10, "underneath": "dungeon | cave",
+    "roof": true or false, "roofStyle": "${Object.keys(ROOF_STYLES).join(" | ")}"
+  },
+  "look": { "floor": "exact pattern name", "corridor": "exact pattern name", "wall": "exact wall name" },
+  "kinds": { "<kind>": ["exact object name", ...], ... },
+  "kit": optional, see "Inventing new room types" below
+}
+Rules:
+- Every name must be copied EXACTLY from the asset lists below. Never invent a name. If nothing fits a kind, leave that kind out.
+- "look.floor" and "look.corridor" come from the PATTERNS lists, "look.wall" from the WALLS lists, "kinds" from the OBJECTS lists.
+- Give 2 to 6 names per kind. More variety is good, but they must look like they belong together.
+- Prefer packs with a higher quality rank and keep to ONE style group (and one view: top-down or angled) for the whole building. Do not mix packs whose style group differs unless one pack has nothing for that kind.
+- Wall lights, torches and banners go on walls; do not put them in kinds meant for the floor.
+- "stairs": choose the stairs pictures (up and down if both exist).`);
+  out.push(`# Kinds you can fill (each is a kind of spot in a room)\n${Object.entries(SLOT_KINDS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}\nThe first six (wall, stairs, corner, centre, scatter, corridor) are the general spots; the others are furniture roles used by particular rooms.`);
+  out.push(`# Building types (buildingType decides which rooms the building gets)\n${Object.entries(BUILDING_TYPES).map(([k, v]) => `- ${k}: ${v}${TYPE_DOC[k] ? ", with " + TYPE_DOC[k] : ""}`).join("\n")}\nIf the building has kinds of rooms that do not exist here (a hospital ward, a laboratory), choose the nearest type and let the assets carry the theme. Room types that exist: ${Object.values(PURPOSES).map(p => p.name).join(", ")}.`);
+  out.push(`# Inventing new room types (optional "kit")
+Use this when the building needs rooms that do not exist yet (a hospital ward, a laboratory). Add "kit" to your answer and set "building.buildingType" to the kit's id. A kit is data, not code:
+"kit": {
+  "id": "hospital",                      (letters and digits only)
+  "name": "Hospital",
+  "roles": { "gurney": { "name": "Gurneys", "words": ["gurney", "stretcher"] } },     (new kinds of furniture; "words" are search words for assets; optional "clear": cells kept free in front)
+  "rooms": {
+    "ward": { "name": "Patient ward", "min": [6, 5], "story": "one or two sentences a GM can read out about this room",
+      "ops": [ { "along": "long", "role": "bed", "w": 1, "h": 2, "gap": 0.6 }, { "along": "short", "role": "gurney", "w": 0.8, "h": 2, "max": 1 }, { "lights": true } ] }
+  },
+  "building": { "ground": [["reception", "front", 1], ["ward", "any"]], "upper": [["ward", "any", 1]], "fillers": ["ward"], "upfill": ["ward"] }
+}
+Sizes are in grid squares (1 = one 5-foot square). "min" is the smallest room it fits in. "role" is a furniture kind: reuse one from the list above where it fits, or invent a new one in "roles".
+Steps ("ops"), in the order they are laid out. Any step can have "chance" (0 to 1), "minW" and "minH":
+- {"along": "N|S|E|W|long|short|all|any", "role", "w", "h", "gap", "max", "prob"}  objects standing against a wall (long and short mean the room's long or short walls)
+- {"spread": 1, "role", "w", "h", "n"}  loose objects in the middle
+- {"grid": 1, "role", "w", "h", "every"}  a regular grid (pillars, chairs)
+- {"tables": 1, "role", "w", "h", "seats": true or false}  tables laid out across the room, with chairs unless seats is false
+- {"pile": 1, "role", "w", "h", "nx", "ny", "corner": 0-3}  a block of the same thing built out from a corner; {"heap": 1, ...,"n"} a loose heap
+- {"centre": 1, "role", "w", "h"}  one object in the middle;  {"lights": true}  wall lights
+"building.ground" lists the rooms of the ground floor, most important first: [room, where, big]. where is front (near the entrance), back, any, or near:<room>. "big" (1) asks for a large room. Rooms may be your own or built in (built-in room ids: ${Object.keys(PURPOSES).filter(k => !PURPOSES[k].custom).join(", ")}).
+Keep a kit to 3 to 8 rooms with 3 to 8 steps each. Then fill the furniture kinds your rooms use (including new roles) in "kinds".`);
+  out.push(`# Layouts\n- house: hallways with rooms off them, an entrance, rooms that suit the building type. Can have floors above and levels underneath.\n- building: rooms that share walls, no hallways.\n- dungeon: rooms joined by corridors.`);
+  const slugsUsed = [...new Set(use.map(i => i.packSlug))];
+  out.push(`# Pack profiles\n${slugsUsed.map(s => { const p = profileOf(profiles, s); return `- ${s}: quality rank ${p.rank}/5, ${p.view}, shadows ${p.shadows}${p.group ? `, style group "${p.group}"` : ""}`; }).join("\n")}`);
+  for (const [cat, label] of [["patterns", "PATTERNS (floors)"], ["walls", "WALLS"], ["objects", "OBJECTS"]]) {
+    for (const s of slugsUsed) {
+      let list = group(use.filter(i => i.packSlug === s), cat); if (!list.length) continue;
+      const total = list.length;
+      if (list.length > maxPerPack) list = list.map((g, i) => ({ g, i })).sort((a, b) => relevance(a.g) - relevance(b.g) || a.i - b.i).slice(0, maxPerPack).map(x => x.g);
+      out.push(`# ${label} from "${s}"${list.length < total ? ` (${list.length} of ${total} shown, building-related first)` : ""}\n${list.map(g => `${g.name}${g.n > 1 ? ` (x${g.n} variants)` : ""}${g.tags.length ? ` [${g.tags.join(", ")}]` : ""}`).join("\n")}`);
+    }
+  }
+  return out.join("\n\n");
+}
+
+/** Find the JSON object in whatever the AI wrote (code fences, chatter before and after). */
+export function parseAnswer(text) {
+  const t = String(text ?? ""); const start = t.indexOf("{"); if (start < 0) throw new Error("There is no JSON in that text.");
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { const o = JSON.parse(t.slice(start, i + 1)); if (o.format !== FORMAT) throw new Error(`This is not a ${FORMAT} answer.`); return o; }
+  }
+  throw new Error("The JSON in that text is cut off. Ask the AI to continue and paste the whole answer.");
+}
+
+const tokens = s => new Set(norm(s).split(" ").filter(Boolean));
+function matcher(items) {
+  const byNorm = new Map(); for (const i of items) { const k = `${i.category ?? "objects"}|${norm(i.name)}`; if (!byNorm.has(k)) byNorm.set(k, i); }
+  return (name, cats) => {
+    for (const c of cats) { const hit = byNorm.get(`${c}|${norm(name)}`); if (hit) return { item: hit, how: "exact" }; }
+    const want = tokens(name); let best = null;
+    for (const i of items) { if (!cats.includes(i.category ?? "objects")) continue; const have = tokens(i.name); let inter = 0; for (const w of want) if (have.has(w)) inter++; const score = inter / (want.size + have.size - inter || 1); if (score >= 0.6 && (!best || score > best.score)) best = { item: i, how: "close", score }; }
+    return best;
+  };
+}
+
+/** Check an answer against the real assets. Returns { theme, start, report } (nothing is saved here). */
+export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
+  const kitRes = ans.kit ? cleanKit(ans.kit) : null;
+  if (kitRes?.kit) registerKit(kitRes.kit);
+  const find = matcher(items), report = { exact: 0, close: [], missing: [], dropped: [], notes: [] };
+  const get = (name, cats, where) => { const r = find(String(name ?? ""), cats); if (!r) { report.missing.push(`${where}: "${name}"`); return null; } if (r.how === "close") report.close.push(`${where}: "${name}" became "${r.item.name}"`); else report.exact++; return r.item; };
+  if (kitRes) { report.notes.push(...kitRes.problems); if (kitRes.kit) report.notes.push(`New room types: ${Object.values(kitRes.kit.rooms).map(r => r.name).join(", ")}.`); }
+  const look = {};
+  for (const [key, cat, as] of [["floor", "patterns", "room"], ["corridor", "patterns", "corridor"], ["wall", "walls", "wall"]]) { const n = ans.look?.[key]; if (n) { const it = get(n, [cat], `look ${key}`); if (it) look[as] = toPayload(it); } }
+  if (!look.corridor && look.room) look.corridor = look.room;
+  const assigns = [];
+  for (const [kind, names] of Object.entries(ans.kinds ?? {})) {
+    if (!SLOT_KINDS[kind]) { report.notes.push(`Unknown kind "${kind}" was skipped.`); continue; }
+    let found = (Array.isArray(names) ? names : []).slice(0, 8).map(n => get(n, ["objects"], kind)).filter(Boolean);
+    const ranked = found.filter(i => profileOf(profiles, i.packSlug).rank >= minRank);
+    if (ranked.length < found.length) report.dropped.push(`${kind}: ${found.length - ranked.length} asset(s) from packs ranked below ${minRank}`);
+    found = ranked.length ? ranked : found;
+    const top = Math.max(0, ...found.map(i => profileOf(profiles, i.packSlug).rank));
+    const keep = found.filter(i => profileOf(profiles, i.packSlug).rank >= top - 1); // do not mix the best art with the worst
+    if (keep.length < found.length && keep.length) report.dropped.push(`${kind}: ${found.length - keep.length} asset(s) from a much lower-ranked pack`);
+    const use = keep.length ? keep : found;
+    if (use.length) assigns.push({ kind, chance: DEFAULT_CHANCE[kind] ?? 0.8, assets: use.map(toPayload) });
+  }
+  const b = ans.building ?? {}, size = SIZE_MAP[b.size] ?? SIZE_MAP.medium;
+  const layout = ["house", "building", "dungeon"].includes(b.layout) ? b.layout : "house";
+  const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
+  const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
+  const name = String(ans.name ?? "AI theme").slice(0, 60);
+  const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
+  if (opts.basements) opts.levels[-1] = { layout: opts.basementType === "cave" ? "cave" : "dungeon", type: "dungeon" };
+  const theme = { name, assigns, look, doorOpts: { locked: 15, secret: 5, hallSecret: null }, ...(kitRes?.kit ? { kit: kitRes.kit } : {}) };
+  const has = Object.keys(ans.kinds ?? {}).filter(k => assigns.some(a => a.kind === k)).slice(0, 6).map(k => SLOT_KINDS[k]);
+  const start = { id: "u:" + name, name, text: String(ans.description ?? "Designed with AI from your own assets.").slice(0, 160), opts, preset: "u:" + name, belowTheme: "dungeon", ai: true, has };
+  if (!assigns.length && !Object.keys(look).length) report.notes.push("None of the names in that answer match your assets, so nothing was imported. Check that you pasted the list from the same packs.");
+  return { theme, start, report };
+}
+
+export function reportText(r) {
+  const parts = [`${r.exact} names matched exactly.`];
+  if (r.close.length) parts.push(`Matched by closest name (check these): ${r.close.slice(0, 6).join("; ")}${r.close.length > 6 ? "…" : ""}`);
+  if (r.missing.length) parts.push(`Not found and left out: ${r.missing.slice(0, 6).join("; ")}${r.missing.length > 6 ? ` (+${r.missing.length - 6} more)` : ""}`);
+  if (r.dropped.length) parts.push(`Left out because of pack ranks: ${r.dropped.join("; ")}`);
+  return [...parts, ...r.notes].join("\n");
+}

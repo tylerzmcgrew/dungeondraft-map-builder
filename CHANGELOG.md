@@ -1,0 +1,288 @@
+## 0.35.2
+- Chimneys: a chimney stack runs up through the floors above it, so nothing (such as a chest) is placed where it passes on those floors.
+
+## 0.35.1
+- Stairs: after a token changes floor the module now waits for the move to finish before placing it at the end of the flight, so the rest of a dragged path cannot undo it. It writes a line starting "Map Builder stairs:" to the browser console each time (where the token arrived, where it was put, the flight's direction), to help find out what is going wrong.
+
+## 0.35.0
+- Stairs: a flight between two floors is now one straight flight. Going down, the token lands at the far end of the flight (the end against the wall) on the floor below; going up, it lands at the top. The flight drawn on the lower floor is turned around to match, so it rises out of the wall toward the room. (Foundry keeps a token's x and y when it changes level, so the module now moves it along the flight after the level change.) The stair regions remember which way their flight runs.
+- Chimneys: a roof now always gets at least one chimney. Chimneys also count fireplaces, forges, stoves and ovens on the upper floors, not only the ground floor. When a building has none at all, one is put over the back wall of its biggest room. Chimneys only show when the building has a roof (Roof in the wizard or Advanced) and "Chimneys" is on.
+- Pack files: building no longer asks for the same pack file again and again. The module now asks once for every pack whose objects have not been copied into Foundry yet, tells you which pack it is, and if a file is not chosen it offers to build without that pack's objects (or stops with a clear message if the floors or walls need it).
+
+## 0.34.0
+- Stairs now work the way Foundry v14 itself (and Better Levels) does them: one region per staircase, listed on both levels it joins, with an elevation band from the lower floor to the upper floor and a Change Level behavior. Before, each flight was a separate one-level region with no destination, which would not have moved anyone. Found by reading the Baileywiki Better Levels code. If this Foundry has no Change Level behavior, the old teleport stairs are still used. Half-made stairs are removed if Foundry refuses part of them.
+- Mass Edit presets: before saving a building the module now asks Mass Edit to prepare the preset index for its working compendium (Baileywiki's own content module does the same), in case the new preset was not being listed. The building shows in the Preset Browser's main list; the EXTERNAL section is for presets from other compendiums and folders of images, not for presets saved in your world.
+
+## 0.33.0
+- Fixed the white glow around the roof. The soft shadow under the eaves was being drawn in white instead of black. It is now a dark, soft shadow. Rebuild the roof (build the building again) to see it.
+- Chimneys: roofs get a chimney stack (brick on clay tile, stone on the others, with a dark flue and a shadow) over every fireplace, forge, stove and oven, at most five and never two close together. Switch them off with "Chimneys" under Roof in Simple, or "Chimneys over fireplaces" next to the roof material in Advanced.
+- Simple: the "Level shown in the preview" buttons are now at the top of the Size and Look steps instead of the bottom.
+- Packs & AI: Download .txt now uses Foundry's own save function (the plain download link did nothing in some setups). There is also a "Show text" button that shows the whole bundle in a box you can select and copy, and pressing "Check and import" with an empty box now says to paste the answer first.
+
+## 0.32.0
+- New room types can be made from data. A "kit" holds its own furniture kinds, its own room types (a name, a smallest size, a line of story and a short list of steps such as "beds along the long walls, one gurney against a short wall, wall lights") and which rooms the building has on each floor. The AI answer (Packs & AI) can now include a kit, so a "sci-fi hospital" gets wards, laboratories and a reception instead of the nearest built-in rooms. Kits are saved inside the theme and loaded with it. The bundle for the AI explains the format. Everything in a kit is checked and trimmed when imported.
+- Lights: torches, wall lights, braziers, candelabras, fireplaces, forges and lamps now become real Foundry lights (warm and flickering for fire, cool and steady for sci-fi lights and screens), and the scene is darkened so they matter. The Build tab (and the last step of Simple) has an "Add lights" switch.
+- GM notes: each building gets a Journal with a page for every room (what it is for, what stands in it, its doors including locked and secret ones, and its stairs) and a pin on every room that opens that page. Players do not see them. Switch off with "Add GM notes".
+- Reroll and lock: select a room and press Lock to keep it as it is. The Fill tab has "Furniture in unlocked rooms" (new furniture everywhere else, same walls and doors) and, for dungeons and caves, "Furniture and room types". Locked rooms show a padlock on the preview. On a basement or an upper floor, the Levels tab has "Reroll this level's layout", which changes only that level (levels based on it follow, and the stairs are lined up again).
+
+## 0.31.0
+- Design from your own asset packs with an AI. New "Packs & AI" tab in Advanced, and a "Design with AI…" entry at the top of the starting-point list in Simple. Describe the building (for example "sci-fi horror hospital"), pick which of your packs to use, and Copy bundle (or Download .txt). The bundle is one text: instructions for the AI, the module's room and furniture vocabulary, your pack profiles and the NAMES of your assets (no pictures). Paste it into any AI, paste its JSON answer back and press "Check and import".
+- The import checks every name against your real packs (exact name first, then closest name), leaves out anything it cannot find, shows a report, and makes a theme plus a starting point card (size, floors, basements, roof and roof material come from the answer). Known limit: the AI can only choose among the building types and room types the module already has, and rename the theme.
+- Pack profiles: for each pack you set a quality rank (1 to 5), top-down or angled, drawn-in shadows, a style group and a stairs turn. The AI is asked to prefer high ranks and one style, and the import will not mix the best pack with a much lower-ranked one inside the same kind of spot. Profiles are saved in the data folder, so every world shares them.
+- Stairs from another pack: when the picture is close to the shape the layout reserved (within 1.6 times) it is stretched to fit, otherwise it is fitted inside; "Stairs turn" rotates stairs that are drawn running the other way.
+
+## 0.30.0
+- Simple mode restyled after the DC20 character creation wizard: a title bar, a strip of icon tabs for the four steps (Start, Size, Look, Build), a list of starting points on the left with a big description pane on the right, stepper boxes for floors and levels, tile buttons for size, roof and theme, and wide Back / Next buttons at the bottom. The preview stays on the right. Starting points are chosen with Next (nothing is rebuilt while you browse the list).
+- Starting points now list the rooms they will have, and your own saved starting points can be deleted from the list.
+
+## 0.29.0
+- Simple mode is now a four-step guided screen: 1. pick a starting point, 2. size and levels, 3. look (with a New building button), 4. build. Advanced mode stays the full editor with tabs, and "Fine-tune it in Advanced" moves the same building across without losing anything.
+- Starting points (each one sets the rooms, floors, roof and look of every level): Tavern, Tavern over a dungeon, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon, Cave system. New building types behind them: Cottage, Smithy, Alchemist's shop, Wizard tower. In Advanced, Build tab, "Save as my starting point" adds your own card to the first screen.
+- Many more levels: up to 12 floors above ground (a tower) and up to 10 levels underneath, in Simple and Advanced. Underground levels can be rooms and hallways or caves, and each level gets its own look.
+- Stairs now line up on every level of a stack: a flight stands in the same place on the floor below and the floor above (houses and towers as well as dungeons). Stairwells for floors with flights both up and down are chosen big enough, and a flight that has no room in the stairwell is moved to a wall of the biggest room instead of being left out.
+
+## 0.28.0
+- Levels can be based on another level. On every level above or below the ground floor, the Levels tab has "Based on": pick a level, then choose Fit inside its outline (a basement stays under the house), Copy its rooms and walls (same walls, different insides) and Line up the stairs. A basement under a house or block building now fits inside the building by default, and its stair room is bigger so the door is not right beside the stairs.
+- Roof: one big gable per wing of the building (main roof plus one or two crossing wings) instead of one per room, with quieter shingle lines.
+- Simple mode is now one short panel: what to build, size, floors, basement, roof, theme, then New building and Build. Advanced mode has tabs: Layout, Levels, Doors, Look, Fill, Build.
+- Mass Edit: after a building is added, the Preset Browser opens on Tiles with the building searched. The browser only lists one type at a time and can be locked to one type (the lock icon); the building is a Tile preset in the main list, not under External.
+
+## 0.27.1
+- Doors tool: the Wall brush now also removes doorways that belong to hallways and corridors. It removes that connection (the corridor and its doors) when every room can still be reached another way, and says so; if walling it up would cut rooms off, it tells you and leaves it.
+
+## 0.27.0
+- Fixed: a dungeon (or any bigger) basement was cut off at the edge of the scene. The scene now fits the biggest level.
+- Stairs now line up between levels: on a dungeon or cave level the stairs stand exactly where the stairs of the level next to it (toward the ground floor) stand, in a stair room made for them. Levels built as House or Block layouts are not aligned yet.
+- Roof redrawn: pitched gables with a lit and a shaded slope, courses of shingles along the ridge and a ridge cap, in slate, clay, thatch or shake.
+- Small buildings: ask for 2-6 rooms and you get about that many. New shapes: One row of rooms, Small L; block buildings get a corner cut away and different proportions, so they are no longer always square.
+- Simple and Advanced modes in the builder window. Simple shows size (Small to Huge), layout, building type, shape, floors, basements and roof; Advanced shows every setting.
+- Adding a building to Mass Edit's presets now checks that it worked and says why if it did not (see the Preset Browser, Tile type).
+
+## 0.26.1
+- Baileywiki Mass Edit (when enabled): every building is linked with Mass Edit's Linker. The floor pieces and the roof are two-way linked, walls, props, secret-door tiles and stair regions only receive. Moving the building (any floor piece) moves everything; moving or deleting a prop, wall or door leaves the building where it is. Deleting a floor piece deletes the building.
+- Every finished building is added to Mass Edit's preset browser (tagged "building"), levels included, so it can be dropped into any scene. Untick "Link the building and add it to Mass Edit presets" to skip both.
+
+## 0.26.0
+- Multi-level buildings are now ONE scene using Foundry's own Scene Levels: every floor and basement is a level, stairs are Change Level regions (falls back to teleport regions if Foundry refuses). Turn on "One scene per level" for the old way. Baileywiki Better Levels and Mass Edit are recommended, not required.
+- Roof level: tick "Roof level" and pick slate, clay, thatch or wooden shakes. The roof is its own level above the building and fades when someone is under it.
+- Hallways can be made wider (up to 4 squares) or narrower: click a corridor in the Corridors tool.
+- Sacks, hay and other loose props no longer poke into walls. Size variation stays inside the space a prop was given.
+- The level buttons wrap instead of running off the window.
+- Cave entrance is now one asset (the arch and rocks variants are gone): a ring of grey boulders with a soft darkness inside that fades toward the opening and stays within the rocks.
+- Statue knight holds its sword point-down in both hands.
+- Bedroll renamed "Sleeping roll" so beds in buildings are real beds.
+
+## 0.25.0
+- Every level now has its own layout and type: pick House, Building, Dungeon or Cave per floor/basement, then its theme. A cave basement under a tavern no longer turns the tavern into a cave.
+- Cave entrance redrawn as arches of grey boulders (three variants). Cave pit removed.
+- Stairs art has no arrows. Stacks of levels get stairs up/down on every level, for any layout.
+- Redrawn props: bed (longer), bar counter, long table, locker, wardrobe (top-down), wine rack, stove, throne, treasure pile, well (no rings), rope coil, hay pile, fruit bowl, bread basket, apple crate, herb rack, cage (no bone), ladder hatch (top-down), statue.
+- New: statue knight, gargoyle, lion; potted plant, fern and flowers (plants inside buildings are now potted).
+- Many props vary in size from room to room.
+
+## 0.24.0
+- Caves: new Cave entrance art (a rock mouth opening into the dark) replaces the hole.
+- Stairs: new Stairs up and Stairs down art (up = lighter treads and an arrow toward the wall, down = treads sinking into the dark). Stairwells and basement stairs pick the right one. New Ladder hatch art.
+- Multi-level buildings: Basements (0-2) under a House. Basements are a Dungeon (or Cave) as big as the building, with their own stairs up; the ground floor stairwell gets stairs down. Level tabs run from Basement to the top floor, and building makes one scene per level.
+- Shadows are stronger (default raised, slider goes to 2).
+- Locked doors: rooms that would be kept shut (storage, armory, treasure, prison, torture, alchemist, ritual, war room) have all their ordinary doors locked if one is.
+- 13 new props: bread basket, cheese wheel, meat pie, cutting board, plates, apple crate, brick oven, herb rack, spit roast. Kitchens and pantries use them (oven by the hearth, herbs on the wall, food on the tables, a spit in big kitchens).
+- Fixed: loading a theme with saved door settings no longer fails.
+
+## 0.23.0
+- Caves: the entrance is now a hole in the floor (Cave pit) instead of stairs. New stalagmite spire, cluster and group art for caves.
+- Wall torches are never hung over furniture (bookcases, beds, shelves) and reserve their spot so nothing is put under them later.
+- More natural rooms: sacks and odds and ends lie in loose heaps at random angles, chairs and crates sit slightly off square, tables carry mugs, bottles, fruit and books. Rooms get more small household items (rope, broom, pot, hay, floor lantern). 12 new props.
+- Wall shadows: soft shadows on the floor along every wall (slider in the doors section, 0 turns them off). Shadows stop at door frames; closed secret doors still count as wall so they stay hidden.
+- Multi-floor houses: set Floors (1-4) for the House layout. Every floor has the same walls and halls, a stairwell room in the same place with a flight up and a flight down, and different rooms per floor (bedrooms upstairs). Building makes one scene per floor and links the stairs with teleport regions (untested in Foundry; if refused you get a warning).
+- House layout no longer puts random stairs in halls.
+
+# Changelog
+
+## 0.22.0
+- New layout: House. A hallway (or several, for L, T and U shaped buildings) with rooms off it, one door from the hall into each room, openings where halls meet, an entrance from outside and a back door from the kitchen. Pick the shape and the building type (inn, manor, keep, temple, workshop) in the Layout section.
+- Rooms are chosen to make sense together: the kitchen next to the dining room or tavern, a pantry next to the kitchen, bedrooms and bathrooms at the back, a guard post by the door in a keep. No room is left without a purpose. Hover a room number to see what it is for.
+- The old layout is now called Block (rooms share walls, no hallways).
+- Doors off a house hallway are not secret unless you tick "Secret doors in hallways too"; the entrance is never secret.
+- Furnishing with a reason: taverns have a bar with barrels and a wine rack behind it and stools in front; storage has crates stacked in blocks, rows of barrels and sacks piled together instead of scattered; kitchens have a stove or hearth, a chopping block and a work table; every room gets a few small touches so none is bare.
+- New room types: hallway, entrance hall, parlor, study, pantry, shared bedroom, washroom, war room, weaver's workshop.
+- 15 new props: writing desk, sofa, wardrobe, bath tub, bar counter, stove, butcher block, loom, map table, chess table, wine rack, wash basin, hall runner, cave steps and cave pit.
+- Caves use rough rock steps instead of clean stone stairs.
+
+## 0.21.0
+- Buildings: the map is cropped to the building plus a small margin, so the preview and the scene are no longer mostly empty grid.
+- Rooms are furnished toward the middle: central tables, pillars, statues, work islands and aisles instead of everything against the walls. Tables are staggered and some are turned.
+- New room types: Dining hall / banquet (long tables), Training hall (dummies, racks, armor stands), Ritual chamber (circle, candelabras, altar).
+- New props: long table, training dummy, lectern, globe, ritual circle, candelabra, armor stand.
+- Existing types reworked: armory, treasury, library, alchemist, smithy, prison, statue hall, crypt, shrine, throne room, fountain court.
+
+## 0.20.0
+- New Layout setting: Dungeon (rooms and hallways, as before) or Building. A building is one block of rooms that share walls, cut up like a floor plan, with doors in the shared walls and no hallways. Every room can be reached, Loops adds extra doors, and every door can be secret. Room shapes and Corridor shapes are hidden in building mode.
+
+## 0.19.4
+- "Secret doors in hallways too" ticks itself above 15% Secret but can now be unticked (and stays as you set it).
+- Hovering a room's number in the preview shows its type, size and shape.
+
+## 0.19.3
+- A Secret % above 15 always counts hallway doors too, even when the value was already saved from before (the box shows as ticked).
+
+## 0.19.2
+- Setting Secret % above 15 now turns on "Secret doors in hallways too" by itself, so 100% really makes every door secret.
+
+## 0.19.1
+- Room types now work in round, cut-corner, cross and L shaped rooms: the room is furnished inside the biggest plain rectangle that fits in it (no wall lights there, since the outline is not straight). A room that is too small for the chosen type says so instead of silently doing nothing.
+- "Secret doors in hallways too" option. Random secret doors normally only go between rooms that share a wall, so Secret % did nothing in layouts without any. The Doors section now says how many such doors the layout has, and the option lets any door be secret.
+
+## 0.19.0
+- New Doors tool. Pick Door, Locked, Secret, Archway, Opening or Wall, then click a doorway to change it, or click a wall to add one (a preview shows what you will get). Shift-click a doorway to step through the kinds. Doorways are outlined on the map and hovering shows what a click will do. No more pop-up menus.
+- "All doors" list in the Doors section: every door by the rooms it joins, with a drop-down for its kind. Hovering a row lights the door up on the map.
+- Room type: pick a room (Fill & edit points) and choose its type from "Room type" next to the map, or under "Fill the rooms". The room is laid out again for that type. "Shuffle layout" keeps the type and tries a new arrangement.
+- Furniture you walk up to (chests, shelves, racks, cages, altars, forges, fireplaces) keeps a clear space in front, so a pillar can no longer stand in front of a chest.
+- Plants only appear in themes where they fit (tavern, library, temple), not in dungeons or crypts.
+
+## 0.18.0
+- The map is now cut into one tile per room and one per hallway instead of a grid of 1000 px pieces, so moving or swapping a room is a single tile. Tiles overlap by 2 px, so no hairline seams show between them. Cave maps are still cut into large pieces.
+- The map is painted at up to twice the grid resolution (capped for big maps) and shown scaled down, so it stays sharp when zoomed in.
+- Floor patterns now shift by whole squares, so floor lines continue from a room into its hallway (no more mismatched patches).
+- Wall textures are fixed to the map, so overlapping wall pieces agree. New brick wall: two even courses, so it reads the same on every wall.
+- Doors that touch (the mouth of a two wide hallway) become one wide door.
+- 13 new props: cauldron, anvil, forge, well, fountain, statue, cage, torture table, throne, workbench, brazier, alchemy table, fireplace.
+- 6 new room purposes: alchemist's lab, smithy, fountain court, torture chamber, guard post, statue hall. Taverns, libraries, storerooms, kitchens, prisons and throne rooms have new layouts too (bars, free-standing stacks, shelving in rows, fireplaces, cages, thrones). A purpose is less likely to repeat in the same map.
+
+## 0.17.0
+- Room purposes: every rectangular room gets a purpose (barracks, library, crypt, tavern, kitchen, bedroom, armory, prison, shrine, treasure, storage, throne room) and its furniture is laid out to suit it: beds in rows, tables with chairs around them, coffins in lines, pillars either side of a rug. Set the mix for the whole map (or pick a theme) or choose a purpose for one room under "Fill the rooms".
+- Furniture from purposes is listed in its own group in "Fill the rooms", so each role (beds, tables, shelves...) can be given other objects.
+- Rooms can now sit side by side and share a wall and a door, so not every pair of rooms needs a hallway.
+- Secret doors only appear between rooms that share a wall (no more hallways ending at a blank wall). They are no longer animated: a tile cut from the map's own wall covers the gap and is hidden when the door is opened.
+
+## 0.16.0
+- **Secret doors** are now cut out of the map's own wall (the same pixels), so a closed one cannot be told from the wall around it.
+- **Torches** are fixed to the wall (a new torch picture that hangs off the wall edge) and are bigger. In corridors they go on the corridor wall, never on the floor.
+- **Placing objects**: crates, tables, beds, chests and the like always sit square to the room; bones, rubble and plants lie at any angle; chairs turn to face the middle of the room. No more crooked jitter on wall objects.
+- **Stairs**: 5 new kinds (narrow, wide, descending into darkness, wood, spiral), a sensible size (1 or 2 squares wide, 1.5 deep), each theme picks its own, and nothing is placed next to them.
+- Two doors in the same wall between the same two rooms, a few squares apart, are now one door.
+- Cave dungeons: wall objects sit against the real cave wall; no corner objects.
+
+## 0.15.1
+- Top-down fixes: no handle dot on the wood and iron doors, cabinet and locker redrawn as seen from above (no knobs), chest has a small iron hasp instead of a gold plate.
+
+## 0.15.0
+- 12 new props: stalagmite, stalagmite cluster, boulder, crystals (blue and purple), puddle, moss, cobweb, campfire, bedroll, ore rock, treasure pile. The Cave theme uses them.
+
+## 0.14.0
+- Redrawn, shaded props: chair, stool, bed, chest, torch, candle, rug, sack, urn, pillar, altar, bucket, bones, skull, rubble, stairs.
+- Four new plant variants: fern, bush, flowers, mushrooms (and a nicer leafy plant). Themes pick between them.
+
+## 0.13.1
+- New **Rock wall** (rough natural stone, no bricks), used by the Cave theme.
+
+## 0.13.0
+- Cave-only dungeons (Cave rooms) are now built as one cave: the whole floor is a single shape with a single rough outline wall. No more straight leftover walls, square corridor bits, gaps or sealed rooms, and no doors.
+
+## 0.12.0
+- **Cave only** now makes every room a cave (rooms are at least 6 wide so they have room to be rock-like), not just some of them.
+- A cave passage that causes trouble is re-rolled up to twice before it falls back to a plain bend, so fewer passages end up straight.
+- Doors: "Remove all doors" and "Bring doors back" buttons in the Doors section on the left, and a "No doors" button above the map.
+- Removed the corridor width setting from the left panel (corridors are 1 square wide).
+
+## 0.11.1
+- Cave passages no longer leave stray wall pieces inside floors or seal rooms off. If a cave passage would cause that, that one passage is drawn as a plain bend instead (about 1 in 10).
+
+## 0.11.0
+- Cave passages are smoother and look like rock instead of a zigzag.
+- Picking **Cave only** room shapes now also picks cave passages. The Corridor shapes dropdown sits right under Corridors in the left panel (the one above the map is gone).
+- Doors: cave rooms and passages have **no doors** (plain openings). Click any door to change it or remove it (plain opening). Click a wall between two rooms, or a room and a corridor, to add a door, archway or opening there. New door state: plain opening (no door, no frame).
+
+## 0.10.1
+- New **Corridor shapes** setting in the Layout panel (left side): Mixed, Match the rooms (cave rooms get cave passages), One bend, Two bends, Diagonal steps, Winding cave. It changes every corridor at once without making a new layout, and new layouts use it too. Hand-drawn corridors are replaced when you change it.
+
+## 0.10.0
+- **Cave passages are now real caves**: the hallway outline is rough and wobbly (walls and floor follow the same crooked edge), not just a bendy straight corridor. Corridors tool > "Set every corridor to…" > Winding cave passage, or one corridor at a time from its popup.
+- Walls on round, octagon and other slanted rooms are drawn as one band with clean mitred corners (no more pieces poking out).
+- Secret doors: the door picture Foundry shows is now cut from this map's own wall, and the wall at both ends of the door is painted, so a closed secret door blends in.
+
+## 0.9.0
+- Removed the dark patch under doors.
+- Curved and slanted walls are drawn as one even band instead of jagged pieces.
+- Secret doors now look exactly like wall on the map (animated ones use a stone-wall door picture).
+- Draw your own corridors: in the Corridors tool click a corridor, then **Edit its shape**. Drag bends, click the corridor to add one, move where it enters a room. "Set every corridor to…" replaces the old Corridor shapes setting.
+- Edit the objects of one room: zoomed view where you drag, turn, change, add and remove objects. Moving a generated object makes it your own object. Undo now covers object changes.
+- Object pictures in the preview keep their real proportions.
+
+## 0.8.0
+- Shape editor is zoomed in on the room you are editing, with bigger handles and a fit/zoom control for the preview.
+- New corridor shape: **Winding cave passage**. Twisting, uneven passages that open straight into rooms (no door). Choose it in Corridor shapes, or per corridor with the "Make it" buttons.
+
+## 0.7.0
+- Real circles: round rooms are true circles with smooth walls. Cut-corner, cross, L and cave rooms also have exact outlines (diagonal walls, no stair-steps). Walls, doors, floors and object points follow the outline.
+- Draw your own room shape: in the Rooms tool, select a room and press **Draw shape**. Drag points, click a line to add a point, Delete removes the selected point.
+- Doors are smaller and sit in a stone frame; the animated door picture is thinner. Foundry's door animation now opens onto floor instead of leaving a painted wall behind it (secret doors included when animated).
+- Fixed black patches in the built-in art (stone wall strip and the dark planks floor).
+- Built-in themes use the same floor for rooms and corridors.
+
+## 0.6.0
+- Fixed the object points in the editor preview being drawn in the wrong place (all piled in the top-left corner), and a stray "null" in the toolbar.
+- Room shapes: round, cut corners, cross, L shape and cave, as well as rectangles. Choose "Room shapes" in the layout settings, or select a room in the Rooms tool and change its shape (and turn it). Walls, doors, floors, object points and the painted map all follow the shape.
+- Corridor shapes: one bend, two bends (Z) and diagonal steps. Choose them in the layout settings, or change a single corridor from its popup in the Corridors tool.
+- Animated doors: the scene's doors use Foundry's own door animation (swing, slide, swivel, ascend or descend), door pictures that come with this module (wood, iron-banded for locked, stone for secret) and a door sound. Turn it off under Doors to paint the doors into the map as before.
+
+## 0.5.0
+- Edit the layout by hand. New tool bar above the preview: **Rooms** (drag a room to move it, drag its yellow handles to resize, Add room, Delete room), **Corridors** (click two rooms to connect or disconnect them; click a corridor to flip its bend, move its ends or remove it), **Add object**, and **Undo** (Ctrl+Z).
+- New door art: wooden doors with posts, hinges and a handle, iron bands and a padlock for locked doors, a dashed "S" for secret doors, and a new **open archway** type (no wall, no door). Click a door in the preview to cycle its type.
+- Hover any coloured point or door in the preview for a popup that explains what it is and what it will get. A colour legend sits under the preview.
+- Click a point to choose its own object, leave it empty, go back to the normal choice, or remove it. Add your own objects anywhere (hold Shift for fine placement) and turn or remove them.
+- The same seed always gives the same dungeon, and points and doors keep their choices when you edit the layout.
+
+## 0.4.5
+- Correctly fixed the painted map and objects being shifted up and left. In Foundry v14 a tile's x,y is where its anchor sits (the middle by default). Tiles are now created with `texture.anchorX/anchorY = 0.5` and their centre as x,y. (0.4.4 set the wrong field.)
+
+## 0.4.4
+- Fixed the painted map and the objects being shifted up and left of the walls. Tiles are now created with their anchor at the top-left corner, so they sit exactly where the layout says (Foundry v14 can otherwise treat the position as the tile centre).
+
+## 0.4.3
+- After creating the scene, the builder checks that Foundry kept the full map size, sets it again if not, and warns with the real numbers if it still differs.
+
+## 0.4.2
+- Themes are now only the built-in ones made from the included art. A look made from your own packs is saved with **Save as my theme…** and listed under "My themes".
+- The painted map is cut into 1000 px pieces (was 2000) for graphics drivers with small texture limits.
+
+## 0.4.1
+- Fixed big maps showing floors and walls only in the top-left corner on some computers. The painted map is now cut into locked tiles of at most 2000 px, so graphics drivers with a 2048 px texture limit show all of it.
+
+## 0.4.0
+- Ships its own starter art ("Map Builder Basics", made for this module, MIT): 9 floors, 4 wall strips and 26 simple top-down objects. It shows up in every picker next to your own packs and needs no pack file.
+- New **Themes** presets (Dungeon, Crypt, Tavern, Library, Barracks, Storage, Cave, Temple) that set room floor, corridor floor, walls and objects in one click.
+- Pick **Edit: one room / one corridor** (or click it in the preview) to give it its own floor and walls, from any pack. Presets apply to whatever is selected there.
+- The preview now shows the chosen floors.
+
+## 0.3.0
+
+- Presets. Seven built-in presets (Tavern, Crypt / Tomb, Library / Study, Barracks, Storage / Warehouse, Sci-fi lab, Prison / Cells) fill every kind of spot with objects found by name in the packs you have imported, so they work with any pack.
+- Save your own presets: the objects for each kind of spot, plus floors, walls and door settings. They are stored in your data folder next to your packs, so every world can use them.
+
+## 0.2.0
+
+- Each kind of spot can have several objects. Each spot gets one of them, so a wall can mix shelves, crates and barrels.
+- Doors: set the share of locked and secret doors, then click a door in the preview to change it (normal, locked, secret). Locked doors are drawn in red with a lock. Secret doors are drawn as wall and are real Foundry secret doors.
+- Stairs: a new kind of spot (set how many in the layout settings). Pick a stairs object for it.
+- The painted map is now a locked tile at the bottom of the scene instead of the scene background.
+
+## 0.1.3
+
+- Requires Dungeondraft Asset Tiles 1.1.6 (fixes the pack file window).
+
+## 0.1.2
+
+- Building asks for the needed pack files once, in one window, instead of once per pack. Requires Dungeondraft Asset Tiles 1.1.6.
+
+## 0.1.1
+
+- Fixes the painted floors and walls not showing up in Foundry V14. V14 keeps the scene background on the scene's level, so the image is now set there.
+
+## 0.1.0
+
+First version. Requires Foundry V14 and Dungeondraft Asset Tiles 1.1.0 or newer.
+
+- Generates a seeded layout of rooms and corridors, with doors where corridors meet rooms.
+- Paints floors and walls from your Dungeondraft packs into one background image, and creates real Foundry walls and doors.
+- Marks spots for props (along walls, corners, room centres, scattered, corridors). You pick an object for each kind of spot, for all rooms or for a single room, and it is placed as tiles.
