@@ -1136,13 +1136,15 @@ export function mountBuilder(root, ctx) {
     notify(`Saved theme "${name}". It is available in every world.`);
   }
 
-  async function deletePreset() {
-    if (!S.preset.startsWith("u:")) return notify("Built-in themes cannot be deleted.", true);
-    const name = S.preset.slice(2);
-    if (!(await ctx.confirm?.(`Delete the theme "${name}"?`))) return;
+  async function deletePreset(name = S.preset.startsWith("u:") ? S.preset.slice(2) : null) {
+    if (!name) return notify("Built-in themes cannot be deleted.", true);
+    if (!(await ctx.confirm?.(`Delete the theme "${name}"? Levels that use it keep their look until you change it.`))) return;
+    await dropTheme(name); drawLeft();
+  }
+  async function dropTheme(name) {
     S.userPresets = S.userPresets.filter(p => p.name !== name);
     await ctx.presets.save(S.userPresets);
-    S.preset = ""; drawLeft();
+    if (S.preset === "u:" + name) S.preset = "";
   }
 
   function presetBar() {
@@ -1343,6 +1345,19 @@ export function mountBuilder(root, ctx) {
     S.preset = r.mine ? (r.preset ?? "") : "t:" + (r.theme ?? "");
     drawLeft();
   }
+  /** Delete one of your own starting points, and the theme it uses if no other starting point needs it (asked separately). */
+  async function deleteStart(r) {
+    if (!(await ctx.confirm?.(`Delete your starting point "${r.name}"? This cannot be undone.`, "Delete starting point"))) return;
+    const rest = loadStarts().filter(x => x.id !== r.id); saveStarts(rest);
+    if (S.pick === r.id) S.pick = null;
+    const theme = r.preset?.startsWith("u:") ? r.preset.slice(2) : null;
+    if (theme && S.userPresets.some(p => p.name === theme) && !rest.some(x => x.preset === r.preset)
+      && await ctx.confirm?.(`Also delete the theme "${theme}" that this starting point used? Keep it if you use it on its own.`, "Delete its theme too?")) {
+      try { await dropTheme(theme); } catch (e) { notify("The starting point was deleted, but its theme could not be removed from the data folder.", true); }
+    }
+    notify(`Deleted "${r.name}".`); drawLeft();
+  }
+  const delBtn = (title, fn) => el("a", { class: "wz-del", title, onclick: ev => { ev.stopPropagation(); fn(); } }, el("i", { class: "fa-solid fa-trash" }));
   async function saveStart() {
     const name = await ctx.askName?.("Save starting point", ""); if (!name) return;
     const opts = {}; for (const k of [...RESET_KEYS, "rooms", "cols", "rows", "buildingType"]) if (S.opts[k] !== undefined) opts[k] = JSON.parse(JSON.stringify(S.opts[k]));
@@ -1371,7 +1386,9 @@ export function mountBuilder(root, ctx) {
       wzHead("Pick a starting point"),
       wzSub("It decides which rooms the building has. You can change the size, floors and look next."),
       el("div", { class: "wz-pick" },
-        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), ...list.map(r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name)))),
+        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), ...(() => { const row = r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name), r.mine ? delBtn("Delete this starting point", () => deleteStart(r)) : null);
+          const own = list.filter(r => r.mine);
+          return [...list.filter(r => !r.mine).map(row), own.length ? el("div", { class: "wz-glabel wz-listhead" }, "My starting points") : null, ...own.map(row)]; })()),
         el("div", { class: "wz-detail" }, sel ? [
           el("div", { class: "wz-dhead" }, el("div", { class: "wz-ico big" }, el("i", { class: `fa-solid ${sel.icon ?? "fa-star"}` })), el("div", { class: "wz-dname" }, sel.name)),
           el("div", { class: "wz-dbody" },
@@ -1379,7 +1396,7 @@ export function mountBuilder(root, ctx) {
             sel.has ? el("div", { class: "wz-chips" }, ...sel.has.map(h => el("span", { class: "wz-chip" }, h))) : null,
             el("div", { class: "wz-facts" }, ...(() => { const o = { ...RECIPE_RESET, ...sel.opts }, lay = o.layout === "dungeon" ? "dungeon" : "building";
               return [`${o.rooms} rooms`, lay === "building" ? `${o.floors} floor${o.floors > 1 ? "s" : ""}` : null, o.basements ? `${o.basements} level${o.basements > 1 ? "s" : ""} underneath` : null, o.roof ? "roof" : null].filter(Boolean).map(t => el("span", {}, t)); })()),
-            sel.mine ? el("button", { type: "button", class: "wz-small", onclick: () => { saveStarts(loadStarts().filter(x => x.id !== sel.id)); S.pick = null; drawLeft(); } }, el("i", { class: "fa-solid fa-trash" }), " Delete this starting point") : null)
+            sel.mine ? el("button", { type: "button", class: "wz-small", onclick: () => deleteStart(sel) }, el("i", { class: "fa-solid fa-trash" }), " Delete this starting point") : null)
         ] : el("div", { class: "wz-empty" }, "Choose a starting point from the list.")))
     ];
   };
@@ -1414,7 +1431,7 @@ export function mountBuilder(root, ctx) {
       el("button", { type: "button", class: "wz-big", onclick: () => regenerate(false) }, el("i", { class: "fa-solid fa-dice" }), " New building"),
       el("div", { class: "wz-glabel", style: "margin-top:8px" }, `Theme of this level (${levelName(S.opts.floor ?? 0)})`),
       el("div", { class: "wz-themes" }, ...THEMES.map(t => el("div", { class: "wz-row" + (S.preset === "t:" + t.id ? " selected" : ""), onclick: async () => { S.preset = "t:" + t.id; await applyPreset(); drawLeft(); } }, el("div", { class: "wz-rname" }, t.name))),
-        ...mine.map(t => el("div", { class: "wz-row" + (S.preset === "u:" + t.name ? " selected" : ""), onclick: async () => { S.preset = "u:" + t.name; await applyPreset(); drawLeft(); } }, el("div", { class: "wz-rname" }, t.name, " ", el("i", { class: "fa-solid fa-star" })))))
+        ...mine.map(t => el("div", { class: "wz-row" + (S.preset === "u:" + t.name ? " selected" : ""), onclick: async () => { S.preset = "u:" + t.name; await applyPreset(); drawLeft(); } }, el("div", { class: "wz-rname" }, t.name, " ", el("i", { class: "fa-solid fa-star" })), delBtn("Delete this theme", () => deletePreset(t.name)))))
     ];
   };
   const stepBuild = () => {

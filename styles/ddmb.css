@@ -142,3 +142,9 @@
 .ddmb-packrow label { display: flex; align-items: center; gap: .25em; }
 .ddmb-report { white-space: pre-wrap; font-size: .85em; padding: .5em; border-radius: 6px; background: rgba(128,128,128,.15); margin: .5em 0; }
 .ddmb-reroll { margin: .4em 0; padding-bottom: .4em; border-bottom: 1px solid rgba(128,128,128,.35); }
+
+/* delete button on your own starting points and themes */
+.wz-row .wz-del { margin-left: auto; padding: 0 10px; align-self: stretch; display: flex; align-items: center; color: var(--wz-sec-lighter); opacity: 0.45; }
+.wz-row:hover .wz-del { opacity: 0.8; }
+.wz-row .wz-del:hover { opacity: 1; color: #ff8a80; }
+.wz-listhead { margin: 8px 0 2px; }

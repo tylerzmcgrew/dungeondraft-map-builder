@@ -7,8 +7,6 @@ export const RECIPE_RESET = { levelSalt: {}, layout: "house", buildingType: "aut
 export const RECIPES = [
   { id: "tavern", has: ["Common room", "Kitchen and pantry", "Rooms to rent", "Cellar storage"], name: "Tavern", icon: "fa-beer-mug-empty", text: "Common room, kitchen, rooms to rent upstairs and a cellar.", theme: "tavern", belowTheme: "storage",
     opts: { buildingType: "inn", rooms: 8, cols: 40, rows: 30, floors: 2, basements: 1, roof: true, roofStyle: "shake", levels: { [-1]: { layout: "dungeon", type: "storage" } } } },
-  { id: "tavern-dungeon", has: ["Common room", "Kitchen", "Rooms to rent", "Cellar door", "A dungeon four levels deep"], name: "Tavern over a dungeon", icon: "fa-dungeon", text: "A tavern with a cellar door that leads down into a deep dungeon.", theme: "tavern", belowTheme: "dungeon",
-    opts: { buildingType: "inn", rooms: 7, cols: 40, rows: 30, floors: 2, basements: 4, roof: true, roofStyle: "shake", levels: { [-1]: { layout: "dungeon", type: "storage" } } } },
   { id: "cottage", has: ["Main room", "Kitchen", "One or two bedrooms", "Thatched roof"], name: "Cottage", icon: "fa-house-chimney", text: "A small home: a main room, kitchen and a bedroom or two.", theme: "tavern",
     opts: { buildingType: "cottage", rooms: 4, cols: 30, rows: 24, floors: 1, basements: 0, roof: true, roofStyle: "thatch" } },
   { id: "manor", has: ["Parlour", "Dining hall", "Kitchen", "Library and study", "Bedrooms upstairs", "Storage cellar"], name: "Manor", icon: "fa-landmark", text: "A large house: parlour, dining hall, library, bedrooms upstairs, a cellar.", theme: "library", belowTheme: "storage",

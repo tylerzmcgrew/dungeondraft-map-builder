@@ -492,7 +492,7 @@ function presetApi() {
       window: { title }, content: `<p>Name for this theme (saving with an existing name replaces it):</p><input type="text" name="name" value="${foundry.utils.escapeHTML(value ?? "")}" autofocus>`,
       ok: { label: "Save", callback: (ev, btn, dialog) => (dialog.element ?? btn.form).querySelector("input[name=name]")?.value.trim() || null }, rejectClose: false
     }).catch(() => null),
-    confirm: content => DialogV2.confirm({ window: { title: "Delete theme" }, content: `<p>${foundry.utils.escapeHTML(content)}</p>` }).catch(() => false)
+    confirm: (content, title = "Delete theme") => DialogV2.confirm({ window: { title }, content: `<p>${foundry.utils.escapeHTML(content)}</p>` }).catch(() => false)
   };
 }
 

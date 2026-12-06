@@ -14,7 +14,7 @@ As the GM, open it from the **Map Builder** button in the Scenes tab, or from th
 
 Four steps, with the preview on the right:
 
-1. **Start.** Pick a starting point: Tavern, Tavern over a dungeon, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon or Cave system. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed too.
+1. **Start.** Pick a starting point: Tavern, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon or Cave system. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed under **My starting points**, each with a trash button to delete it.
 2. **Size.** Size, floors above ground (up to 12) and levels underneath (up to 10).
 3. **Look.** Theme and roof. Press **New building** until you like it.
 4. **Build.** Choose whether to add lights and GM notes, then build.
