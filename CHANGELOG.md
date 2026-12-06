@@ -1,3 +1,5 @@
+# Changelog
+
 ## 0.35.2
 - Chimneys: a chimney stack runs up through the floors above it, so nothing (such as a chest) is placed where it passes on those floors.
 
@@ -96,8 +98,6 @@
 - Wall shadows: soft shadows on the floor along every wall (slider in the doors section, 0 turns them off). Shadows stop at door frames; closed secret doors still count as wall so they stay hidden.
 - Multi-floor houses: set Floors (1-4) for the House layout. Every floor has the same walls and halls, a stairwell room in the same place with a flight up and a flight down, and different rooms per floor (bedrooms upstairs). Building makes one scene per floor and links the stairs with teleport regions (untested in Foundry; if refused you get a warning).
 - House layout no longer puts random stairs in halls.
-
-# Changelog
 
 ## 0.22.0
 - New layout: House. A hallway (or several, for L, T and U shaped buildings) with rooms off it, one door from the hall into each room, openings where halls meet, an entrance from outside and a back door from the kitchen. Pick the shape and the building type (inn, manor, keep, temple, workshop) in the Layout section.

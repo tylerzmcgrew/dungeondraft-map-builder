@@ -1,26 +1,64 @@
 # Dungeondraft Map Builder
 
-A Foundry VTT module that builds dungeon and building maps for you from your own Dungeondraft asset packs. It makes the layout, floors, walls and doors. You choose the objects that fill the rooms.
+**Version 0.35.2** · Foundry VTT V14
 
-Requires Foundry V14 and [Dungeondraft Asset Tiles](https://github.com/tylerzmcgrew/dungeondraft-tiles) 1.1.6 or newer (with at least one pack imported).
+A Foundry VTT module that builds dungeons, caves and buildings for you: the layout, floors, walls, doors, stairs, furniture, lights and roof, using the module's own art and your Dungeondraft asset packs. A building with several floors and basements becomes one scene with Foundry's own Scene Levels.
+
+Requires Foundry V14 and [Dungeondraft Asset Tiles](https://github.com/tylerzmcgrew/dungeondraft-tiles) 1.1.6 or newer. Your own packs are optional: the module ships its own starter art. Recommended: Baileywiki Better Levels and Baileywiki Mass Edit.
 
 ## How to use
 
-Open it from the **Map Builder** button in the Scenes tab, or from the Tiles controls.
+As the GM, open it from the **Map Builder** button in the Scenes tab, or from the dungeon button in the Tiles controls. The builder has two modes.
 
-1. **Layout.** Set the size, number of rooms, room shapes (squares, round, cross, L, cave and more), corridor shapes and corridor width, then press **New** until you like the layout. The same seed and settings always give the same dungeon.
-2. **Look.** Pick a floor for rooms, a floor for corridors and a wall style from your packs. Floors use a pack's patterns or terrain. Walls can use a pack's wall strips, or any pattern. Anything you leave empty gets a plain colour.
-3. **Fill the rooms.** The preview shows spots where props can go. Pick an object for each kind of spot (along the walls, corners, room centre, scattered, corridors). Use the **Fill** list, or click a room in the preview, to set a single room instead of all of them. Add several objects to one kind and each spot gets one of them at random. Each kind has a slider for how many of its spots get an object.
-   Stairs are their own kind of spot: set how many in the layout settings, then pick a stairs object. Doors: set the share of locked and secret doors, and click any door in the preview to cycle door, locked, secret and open archway.
-   **Edit by hand.** Use the tool bar above the preview: **Rooms** to move, resize, add and delete rooms, **Corridors** to connect rooms or change a corridor, **Add object** to place your own objects, and **Undo**. Hover any coloured point or door to see what it is, and click a point to give just that one a different object, leave it empty or remove it.
-**Presets.** Above the kinds of spots, pick a preset and press **Apply** to fill them all at once. The built-in presets look for objects by name (for example "barrel", "table", "torch") in whatever packs you have imported, so how well they fill depends on your packs. After applying one you can still add or remove objects. **Save…** stores your current objects, floors, walls and door settings under a name, and they show up in every world.
-4. **Build.** Creates a new scene. The painted map is one locked tile at the bottom, and the walls, doors and props are placed on top.
+### Simple
 
-Full-size images are unpacked from your pack files when you build, the same way Dungeondraft Asset Tiles does it. You may be asked for a pack file once per pack.
+Four steps, with the preview on the right:
 
-## Coming later
+1. **Start.** Pick a starting point: Tavern, Tavern over a dungeon, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon or Cave system. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed too.
+2. **Size.** Size, floors above ground (up to 12) and levels underneath (up to 10).
+3. **Look.** Theme and roof. Press **New building** until you like it.
+4. **Build.** Choose whether to add lights and GM notes, then build.
 
-Upper floors and roofs, caves, and saving room "kits" so rooms can be filled automatically.
+**Fine-tune it in Advanced** moves the same building into Advanced mode without losing anything.
+
+### Advanced
+
+The full editor, in tabs:
+
+- **Layout.** Layout type (House with hallways and rooms, Block building, Dungeon or Cave), size, room and corridor shapes, corridor width. The tool bar above the preview edits by hand: **Rooms** (move, resize, add, delete, draw a room's shape), **Corridors** (connect rooms, change a corridor's shape or width), **Doors** (click a doorway to make it a door, locked, secret, archway, opening or wall), **Add object** and **Undo**.
+- **Levels.** Floors and basements, each with its own layout type and look. A level can be **Based on** another one (fit inside its outline, copy its walls, line up the stairs). **Reroll this level's layout** changes just that level.
+- **Doors.** Share of locked and secret doors, door animation, and a list of every door.
+- **Look.** Floors and walls from the built-in art or your packs, for the whole map or for one room or corridor. Roof material (slate, clay, thatch, wooden shakes) and chimneys.
+- **Fill.** Room types (tavern, kitchen, library, barracks, crypt and many more) furnish each room to suit it. Change what goes in each kind of spot, or give one spot its own object. **Lock** a room to keep it while rerolling the furniture everywhere else.
+- **Packs & AI.** Pack profiles and AI design (see below).
+- **Build.** Lights, GM notes, Mass Edit, one scene per level, and **Save as my starting point**.
+
+### What a build makes
+
+- One scene. Each floor and basement is a Scene Level, and the roof is its own level that fades when someone is under it.
+- The painted map as locked tiles (one per room and hallway), real walls and doors (locked and secret doors included), and the furniture as tiles.
+- Stairs as Change Level regions, the same way Foundry and Better Levels do them.
+- With **Add lights**, torches, braziers, fireplaces and lamps become real Foundry lights, and the scene is darkened.
+- With **Add GM notes**, a Journal with a page for every room and a pin on each room. Players do not see them.
+- With Mass Edit enabled, the building is linked so it moves as one, and it is added to Mass Edit's Preset Browser (Tiles, tagged "building").
+
+Full-size images are unpacked from your pack files when you build, the same way Dungeondraft Asset Tiles does it. The module asks once for every pack it still needs.
+
+## Designing with an AI
+
+In **Packs & AI** (or **Design with AI…** in Simple), describe the building, for example "sci-fi horror hospital", pick which of your packs to use and press **Copy bundle** (or **Download .txt**, or **Show text**). Paste the bundle into any AI, paste its JSON answer back and press **Check and import**. The bundle holds the module's instructions, its room and furniture vocabulary, your pack profiles and the *names* of your assets, never the pictures.
+
+The import checks every name against your real packs, leaves out what it cannot find and shows a report. The answer can include a **kit**: new room types with their own furniture, so the building is not limited to the built-in rooms. The result is saved as a theme and a starting point.
+
+Pack profiles (quality rank, top-down or angled, drawn-in shadows, style group, stairs turn) tell the AI which packs to prefer and keep very different styles apart. They are saved in your data folder and shared by every world.
+
+## Included art
+
+The module ships a small set of original floors, wall strips, doors and objects ("Map Builder Basics", in `assets/`, MIT license). They show up in every picker next to your own packs and need no pack file. The built-in themes use them.
+
+## Known limits
+
+- Stairs between floors are still being tested. After a token takes the stairs, the module writes a line starting "Map Builder stairs:" to the browser console (F12) to help find where it lands.
 
 ## AI assistance
 
@@ -29,10 +67,3 @@ This module was written with AI assistance (Claude, by Anthropic). The author de
 ## License
 
 MIT. See [LICENSE](LICENSE). Asset packs you use keep their own licenses.
-
-
-## Included art and per-room looks
-
-The module ships a small set of original floors, wall strips and objects (folder `assets/`, generated by `tools/gen_assets.py`, MIT license). Use the **Themes** presets to get a complete look in one click, or choose any floor and wall from your own packs.
-
-To make one room or corridor different, choose it under **Edit** (or click it in the preview) and pick its own floor and walls. Different rooms can use different packs.
