@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.3
+- Stairs: a token that takes the stairs now always comes off at the other end of the flight from where it stepped on, going up or going down. Before, going up from the room side left it about half a square from where it started, so it looked as if it had not moved. Tested both ways in Foundry 14.371.
+- The "Map Builder stairs:" lines in the browser console are gone.
+
 ## 0.35.2
 - Chimneys: a chimney stack runs up through the floors above it, so nothing (such as a chest) is placed where it passes on those floors.
 

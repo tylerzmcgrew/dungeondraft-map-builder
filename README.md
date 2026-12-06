@@ -1,6 +1,6 @@
 # Dungeondraft Map Builder
 
-**Version 0.35.2** · Foundry VTT V14
+**Version 0.35.3** · Foundry VTT V14
 
 A Foundry VTT module that builds dungeons, caves and buildings for you: the layout, floors, walls, doors, stairs, furniture, lights and roof, using the module's own art and your Dungeondraft asset packs. A building with several floors and basements becomes one scene with Foundry's own Scene Levels.
 
@@ -37,7 +37,7 @@ The full editor, in tabs:
 
 - One scene. Each floor and basement is a Scene Level, and the roof is its own level that fades when someone is under it.
 - The painted map as locked tiles (one per room and hallway), real walls and doors (locked and secret doors included), and the furniture as tiles.
-- Stairs as Change Level regions, the same way Foundry and Better Levels do them.
+- Stairs as Change Level regions, the same way Foundry and Better Levels do them. A token that takes the stairs comes off at the other end of the flight.
 - With **Add lights**, torches, braziers, fireplaces and lamps become real Foundry lights, and the scene is darkened.
 - With **Add GM notes**, a Journal with a page for every room and a pin on each room. Players do not see them.
 - With Mass Edit enabled, the building is linked so it moves as one, and it is added to Mass Edit's Preset Browser (Tiles, tagged "building").
@@ -55,10 +55,6 @@ Pack profiles (quality rank, top-down or angled, drawn-in shadows, style group, 
 ## Included art
 
 The module ships a small set of original floors, wall strips, doors and objects ("Map Builder Basics", in `assets/`, MIT license). They show up in every picker next to your own packs and need no pack file. The built-in themes use them.
-
-## Known limits
-
-- Stairs between floors are still being tested. After a token takes the stairs, the module writes a line starting "Map Builder stairs:" to the browser console (F12) to help find where it lands.
 
 ## AI assistance
 

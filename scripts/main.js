@@ -522,28 +522,30 @@ class OpenerMenu extends ApplicationV2 {
 
 /**
  * Foundry keeps a token's x and y when it changes level, so a token that stepped onto a flight would come out at the same end it went in.
- * A flight is one straight run: the top is toward the room and the bottom against the wall. Going down, the token arrives at the bottom; going up, at the top.
+ * Taking the stairs carries the token along the flight: it arrives at the end opposite to the one it stepped on at, going up or down.
+ * (Tokens almost always step on from the room end, so a fixed "up lands here, down lands there" rule left one direction barely moving.)
  */
 Hooks.on("updateToken", async (doc, changes, options, userId) => {
   try {
     if (userId !== game.user.id || options?.ddmbStairs || !foundry.utils.hasProperty(changes, "level")) return;
     const scene = doc.parent, lvl = doc.level?.id ?? doc.level ?? changes.level; if (!scene || !lvl) return;
     const g = scene.grid.size;
+    // where the token stood on the flight when it changed level: Foundry moves it just inside the region first, at the end it came from
+    const cx = doc.x + doc.width * g / 2, cy = doc.y + doc.height * g / 2;
     // let a move that is still running finish, so the nudge is not undone by the rest of the path
     let lx = NaN, ly = NaN;
     for (let i = 0; i < 20; i++) { await new Promise(r => setTimeout(r, 100)); if (doc.x === lx && doc.y === ly) break; lx = doc.x; ly = doc.y; }
     if ((doc.level?.id ?? doc.level) !== lvl) return; // it moved on to another floor
-    const cx = doc.x + doc.width * g / 2, cy = doc.y + doc.height * g / 2;
     for (const reg of scene.regions ?? []) {
       const f = reg.flags?.[MOD]?.stairs === "pair" ? reg.flags[MOD] : null; if (!f || (f.lo !== lvl && f.hi !== lvl)) continue;
       const sh = reg.shapes?.[0]; if (!sh || cx < sh.x - 1 || cx > sh.x + sh.width + 1 || cy < sh.y - 1 || cy > sh.y + sh.height + 1) continue;
-      const e = Math.max(0, f.len / 2 - g / 2), sign = f.lo === lvl ? -1 : 1, mx = sh.x + sh.width / 2, my = sh.y + sh.height / 2;
+      const e = Math.max(0, f.len / 2 - g / 2), mx = sh.x + sh.width / 2, my = sh.y + sh.height / 2;
+      // which end it stepped on at, along the flight (nx, ny points from the wall into the room); dead centre counts as the room end
+      const along = (cx - mx) * f.nx + (cy - my) * f.ny, sign = along < -0.5 ? 1 : -1;
       const tx = Math.round(mx + sign * f.nx * e - doc.width * g / 2), ty = Math.round(my + sign * f.ny * e - doc.height * g / 2);
-      console.info("Map Builder stairs:", { token: doc.name, arrivedOn: f.lo === lvl ? "lower floor" : "upper floor", from: [doc.x, doc.y], to: [tx, ty], region: [sh.x, sh.y, sh.width, sh.height], flight: { nx: f.nx, ny: f.ny, len: f.len } });
       if (Math.hypot(tx - doc.x, ty - doc.y) > g * 0.3) await doc.update({ x: tx, y: ty }, { animate: false, ddmbStairs: true });
       return;
     }
-    console.info("Map Builder stairs: the token changed floor outside a Map Builder stair region", { token: doc.name, at: [cx, cy], level: lvl });
   } catch (e) { console.warn("Map Builder: could not move the token along the stairs", e); }
 });
 
