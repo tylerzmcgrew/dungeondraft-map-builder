@@ -365,31 +365,50 @@ async function buildLevels(S) {
  */
 async function linkStairsCore(scene, made, cell, S) {
   if (!CONFIG.RegionBehavior?.dataModels?.changeLevel) return false;
-  const sorted = [...made].sort((a, b) => a.level.f - b.level.f), docs = [];
+  const sorted = [...made].sort((a, b) => a.level.f - b.level.f), docs = [], rails = [];
   for (let i = 0; i + 1 < sorted.length; i++) {
     const lo = sorted[i], hi = sorted[i + 1];
     if (hi.level.f !== lo.level.f + 1) continue;
     for (const s of (lo.L.slots ?? []).filter(q => q.kind === "stairs" && q.dir === "up")) {
-      const fw = s.fit?.w ?? 1.6, fh = s.fit?.h ?? 2.2, turned = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 2 === 1;
+      const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, name = `Stairs ${levelLabel(lo.level.f)} <-> ${levelLabel(hi.level.f)}`;
+      const base = { name, color: "#4aa3ff", levels: [lo.level.id, hi.level.id], elevation: { bottom: lo.level.bottom, top: hi.level.bottom, topInclusive: true }, _lo: lo };
+      if (s.along) {
+        // a flight along a wall: hv points from the bottom step to the top step, nv from the wall into the room
+        const hv = [[1, 0], [0, 1], [-1, 0], [0, -1]][q], nv = s.nx || s.ny ? [Math.sign(s.nx || 0), Math.sign(s.ny || 0)] : [[0, 1], [-1, 0], [0, -1], [1, 0]][q];
+        const FL = s.fit?.w ?? 3, D = s.fit?.h ?? 1.1, cx = s.mode === "free" ? s.ax : s.ax + nv[0] * D / 2, cy = s.mode === "free" ? s.ay : s.ay + nv[1] * D / 2;
+        const w = Math.abs(hv[0]) * FL + Math.abs(nv[0]) * D, h = Math.abs(hv[1]) * FL + Math.abs(nv[1]) * D;
+        docs.push({ ...base, shapes: [{ type: "rectangle", x: Math.round((cx - w / 2) * cell), y: Math.round((cy - h / 2) * cell), width: Math.round(w * cell), height: Math.round(h * cell), rotation: 0, hole: false }],
+          flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: hv[0], ny: hv[1], len: Math.round(FL * cell) } }, _hi: hi });
+        // railings, as walls that stop movement but not sight: below, the flight can only be stepped on at its bottom step;
+        // above, the opening is railed along its open side and its bottom end, leaving the square at the top step as the way in
+        const pt = (a, b) => [Math.round((cx + hv[0] * a + nv[0] * b) * cell), Math.round((cy + hv[1] * a + nv[1] * b) * cell)];
+        const F0 = pt(-FL / 2, -D / 2), F1 = pt(-FL / 2, D / 2), H0 = pt(FL / 2, -D / 2), H1 = pt(FL / 2, D / 2), H1in = pt(FL / 2 - 1, D / 2);
+        rails.push({ lv: lo, c: [...F1, ...H1] }, { lv: lo, c: [...H1, ...H0] }, { lv: hi, c: [...F1, ...H1in] }, { lv: hi, c: [...F0, ...F1] });
+        continue;
+      }
+      const fw = s.fit?.w ?? 1.6, fh = s.fit?.h ?? 2.2, turned = q % 2 === 1;
       const w = Math.max(1, turned ? fh : fw), h = Math.max(1, turned ? fw : fh);
       const cx = s.mode === "free" ? s.ax : s.ax + (s.nx || 0) * (turned ? w : h) / 2, cy = s.mode === "free" ? s.ay : s.ay + (s.ny || 0) * (turned ? w : h) / 2;
-      const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, nv = s.nx || s.ny ? [Math.sign(s.nx || 0), Math.sign(s.ny || 0)] : [[0, 1], [-1, 0], [0, -1], [1, 0]][q]; // from the wall into the room
-      docs.push({
-        name: `Stairs ${levelLabel(lo.level.f)} <-> ${levelLabel(hi.level.f)}`, color: "#4aa3ff", levels: [lo.level.id, hi.level.id],
-        elevation: { bottom: lo.level.bottom, top: hi.level.bottom, topInclusive: true },
-        shapes: [{ type: "rectangle", x: Math.round((cx - w / 2) * cell), y: Math.round((cy - h / 2) * cell), width: Math.round(w * cell), height: Math.round(h * cell), rotation: 0, hole: false }],
-        flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: nv[0], ny: nv[1], len: Math.round((turned ? w : h) * cell) } }, _lo: lo
-      });
+      const nv = s.nx || s.ny ? [Math.sign(s.nx || 0), Math.sign(s.ny || 0)] : [[0, 1], [-1, 0], [0, -1], [1, 0]][q]; // from the wall into the room
+      docs.push({ ...base, shapes: [{ type: "rectangle", x: Math.round((cx - w / 2) * cell), y: Math.round((cy - h / 2) * cell), width: Math.round(w * cell), height: Math.round(h * cell), rotation: 0, hole: false }],
+        flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: nv[0], ny: nv[1], len: Math.round((turned ? w : h) * cell) } } });
     }
   }
   if (!docs.length) return true;
-  const created = await scene.createEmbeddedDocuments("Region", withFlags(docs.map(({ _lo, ...d }) => d), S, LINK_RECEIVE));
+  const created = await scene.createEmbeddedDocuments("Region", withFlags(docs.map(({ _lo, _hi, ...d }) => d), S, LINK_RECEIVE));
   try {
     for (const [i, reg] of created.entries()) {
       await reg.createEmbeddedDocuments("RegionBehavior", [{ name: "Change Level", type: "changeLevel", system: { movementActions: [] } }]);
       docs[i]._lo.docs.Region.push(reg);
     }
   } catch (e) { await scene.deleteEmbeddedDocuments("Region", created.map(r => r.id)).catch(() => {}); throw e; } // do not leave half-made stairs behind
+  if (rails.length) { // only once the stairs themselves are made
+    const WS = CONST.WALL_SENSE_TYPES ?? {}, WM = CONST.WALL_MOVEMENT_TYPES ?? {}, none = WS.NONE ?? 0;
+    for (const l of new Set(rails.map(r => r.lv))) {
+      const data = rails.filter(r => r.lv === l).map(r => ({ c: r.c, move: WM.NORMAL ?? 20, sight: none, light: none, sound: none, levels: [l.level.id], flags: { [MOD]: { part: "railing" } } }));
+      try { l.docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(data, S, LINK_RECEIVE))); } catch (e) { console.warn("Map Builder: could not add the stair railings", e); }
+    }
+  }
   return true;
 }
 

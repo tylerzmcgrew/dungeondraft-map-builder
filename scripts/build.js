@@ -58,7 +58,8 @@ const SEAT = /chair/;
 export function placeSlot(s, asset, w, h, wallIn = 0) {
   const r = placeSlot0(s, asset, w, h, wallIn);
   // a flight between two floors is one straight flight: it heads into the wall going down, so the same flight seen from below rises out of it, its top toward the room
-  if (r && s?.kind === "stairs" && s.dir === "up") r.rot = (r.rot || 0) + 180;
+  // a flight run along a wall (s.along) is drawn the same way up and down, so it needs no turn
+  if (r && s?.kind === "stairs" && s.dir === "up" && !s.along) r.rot = (r.rot || 0) + 180;
   return r;
 }
 function placeSlot0(s, asset, w, h, wallIn = 0) {

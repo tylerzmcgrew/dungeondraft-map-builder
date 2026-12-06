@@ -336,7 +336,7 @@ export function stairAnchors(seed, opts = {}) {
   }
   if (!hit) return [];
   const { sl, n } = hit, c = sl.mode === "free" ? { x: sl.ax, y: sl.ay } : { x: sl.ax + n[0] * 1.1, y: sl.ay + n[1] * 1.1 };
-  return [{ dir: f > nf ? "down" : "up", slot: { mode: sl.mode, ax: sl.ax, ay: sl.ay, nx: sl.nx, ny: sl.ny, rot: sl.rot, fit: sl.fit }, n, c }];
+  return [{ dir: f > nf ? "down" : "up", slot: { mode: sl.mode, ax: sl.ax, ay: sl.ay, nx: sl.nx, ny: sl.ny, rot: sl.rot, fit: sl.fit, ...(sl.along ? { along: true } : {}) }, n, c }];
 }
 
 /** Put a room of the given size into a plan, clearing out whatever it would run into and joining it to the rest. */
@@ -1183,7 +1183,7 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
   for (const [si, r] of stairRooms.entries()) {
     const cand = pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall");
     if (cand.length) {
-      const st = cand[Math.floor(cand.length / 2)]; st.kind = "stairs";
+      const st = cand[Math.floor(cand.length / 2)]; st.kind = "stairs"; st.along = true; st.fit = { w: 2.5, h: 1.1 }; // a flight along the wall, one square deep
       if (dirs[si]) { st.dir = dirs[si]; st.floor = floor + (dirs[si] === "up" ? 1 : -1); } // on a level in a stack: the first stairs go up (if there is a level above), the next go down
       if (pool.has(r.id)) { st.id = slots.length; slots.push(st); }
       // stairs are up to two squares wide and a square and a half deep: clear the spots next to them

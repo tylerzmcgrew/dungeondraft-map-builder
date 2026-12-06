@@ -37,7 +37,7 @@ The full editor, in tabs:
 
 - One scene. Each floor and basement is a Scene Level, and the roof is its own level that fades when someone is under it.
 - The painted map as locked tiles (one per room and hallway), real walls and doors (locked and secret doors included), and the furniture as tiles.
-- Stairs as Change Level regions, the same way Foundry and Better Levels do them. A token that takes the stairs comes off at the other end of the flight.
+- Stairs the way real houses have them: a flight runs along a wall, with its top step in a corner. The floor below shows the flight with a handrail; the floor above shows the opening, railed off, with the steps going down into the dark. The stairs are Change Level regions (the same way Foundry and Better Levels do them), and the railings are walls that stop movement but not sight, so a token steps on at the bottom step going up, or at the top step going down. It comes off at the other end of the flight.
 - With **Add lights**, torches, braziers, fireplaces and lamps become real Foundry lights, and the scene is darkened.
 - With **Add GM notes**, a Journal with a page for every room and a pin on each room. Players do not see them.
 - With Mass Edit enabled, the building is linked so it moves as one, and it is added to Mass Edit's Preset Browser (Tiles, tagged "building").

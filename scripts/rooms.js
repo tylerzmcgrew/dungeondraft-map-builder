@@ -88,6 +88,8 @@ function board(r, blocked, R, emit, opts = {}) {
       for (let y = Math.floor(y0 + 0.05); y <= Math.floor(y1 - 0.05); y++) for (let x = Math.floor(x0 + 0.05); x <= Math.floor(x1 - 0.05); x++) if (blocked(x, y)) return false;
       return true;
     },
+    /** keep an area free of furniture (rugs and other low things may still go there) */
+    keepClear(x0, y0, x1, y1) { clear.push({ x0, y0, x1, y1 }); },
     /** put an object (iw x ih before turning) at a centre; returns false if it does not fit */
     put(role, cx, cy, iw, ih, rot = 0, o = {}) {
       const square = rot % 90 === 0, sw = !square ? (iw + ih) / 2 * (o.shrink ?? 1) : (rot % 180 === 0 ? iw : ih) * (o.shrink ?? 1), sh = !square ? sw : (rot % 180 === 0 ? ih : iw) * (o.shrink ?? 1);
@@ -250,14 +252,29 @@ export const PURPOSES = {
     const r = b.r, h = horizOf(r), opt = b.opts ?? {}, floor = opt.floor ?? 0, floors = opt.floors ?? 1, below = opt.basements ?? 0;
     const A = h ? "N" : "W", B = h ? "S" : "E", T1 = h ? "W" : "N", T2 = h ? "E" : "S";
     const used = new Set();
+    // A flight runs ALONG a wall, the way houses are built: one square deep, two to three long, its top step toward a corner and
+    // free floor in front of its bottom step. The picture is drawn with the wall at its top and the bottom step on its left,
+    // so turned to a side its top step points along HEAD[side]. The same footprint is the opening in the floor above.
+    const HEAD = { N: [1, 0], E: [0, 1], S: [-1, 0], W: [0, -1] }, DEPTH = 1.1;
     const stair = (dir, prefer) => {
       for (const side of prefer) {
         if (used.has(side)) continue;
-        const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h;
-        for (const off of [0, -0.9, 0.9, -1.8, 1.8]) {
-          if (Math.abs(off) > span / 2 - 1) continue;
-          const c = span / 2 + off, cx = horiz ? r.x + c : side === "W" ? r.x + M + 1.1 : r.x + r.w - M - 1.1, cy = !horiz ? r.y + c : side === "N" ? r.y + M + 1.1 : r.y + r.h - M - 1.1;
-          if (b.put("stairs", cx, cy, 1.6, 2.2, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1) } })) { used.add(side); return true; }
+        const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h, len = Math.min(3, span - 1.4);
+        if (len < 2) continue;
+        const head = HEAD[side][0] + HEAD[side][1]; // +1: the top step is toward the east or south end of the wall, -1: toward the west or north end
+        const dc = DEPTH / 2 + M, depthC = side === "N" ? r.y + dc : side === "S" ? r.y + r.h - dc : side === "W" ? r.x + dc : r.x + r.w - dc;
+        const lo = horiz ? r.x : r.y, hi = lo + span;
+        for (const slide of [0, 0.5, 1, 1.5, 2]) { // start with the top step in the corner, then slide toward the bottom step if something is in the way
+          const along = head > 0 ? hi - M - len / 2 - slide : lo + M + len / 2 + slide;
+          const footEnd = along - head * len / 2;
+          if (footEnd - head < lo - 0.05 || footEnd - head > hi + 0.05) break; // no square left in front of the bottom step
+          const cx = horiz ? along : depthC, cy = horiz ? depthC : along;
+          if (b.put("stairs", cx, cy, len, DEPTH, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true } })) {
+            // keep the square in front of the bottom step, and the square beside the top step (the landing above), free of furniture
+            const fa = footEnd - head * 0.5, ta = along + head * (len / 2 - 0.5), out = side === "N" || side === "W" ? 1 : -1, beside = depthC + out * DEPTH;
+            for (const [px, py] of horiz ? [[fa, depthC], [ta, beside]] : [[depthC, fa], [beside, ta]]) b.keepClear(px - 0.5, py - 0.5, px + 0.5, py + 0.5);
+            used.add(side); return true;
+          }
         }
       }
       return false;
