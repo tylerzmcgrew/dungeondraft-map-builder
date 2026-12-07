@@ -965,6 +965,15 @@ function caveUnion(L, seed, rings, o) {
   let m = new Float32Array(W * H);
   const mark = (x, y, v = 1) => { const i = Math.round(x * F), j = Math.round(y * F); if (i >= 0 && j >= 0 && i < W && j < H) m[j * W + i] = v; };
   for (const r of rooms) for (let y = Math.floor(r.y * F); y <= (r.y + r.h) * F; y++) for (let x = Math.floor(r.x * F); x <= (r.x + r.w) * F; x++) if (pointInPoly(r.poly, x / F, y / F)) m[y * W + x] = 1;
+  // the stairs and both their landings are cut out of the rock (half a square more all round, so the rough wall stays clear of them),
+  // so a token can always step on at the bottom going up and at the top going down
+  for (const st of L.slots.filter(q => q.kind === "stairs" && q.along)) {
+    const g = stairGeoOf(st); if (!g) continue;
+    for (const [x0, y0, x1, y1] of [...g.shapes, g.landLow, g.landHigh]) {
+      for (let y = Math.max(0, Math.floor((y0 - 0.5) * F)); y <= Math.min(H - 1, Math.ceil((y1 + 0.5) * F)); y++) for (let x = Math.max(0, Math.floor((x0 - 0.5) * F)); x <= Math.min(W - 1, Math.ceil((x1 + 0.5) * F)); x++) m[y * W + x] = 1;
+      for (let y = Math.max(0, Math.floor(y0 + 0.05)); y <= Math.min(rows - 1, Math.floor(y1 - 0.05)); y++) for (let x = Math.max(0, Math.floor(x0 + 0.05)); x <= Math.min(cols - 1, Math.floor(x1 - 0.05)); x++) if (!type[y * cols + x]) type[y * cols + x] = 2;
+    }
+  }
   const roomAtPt = (x, y) => rooms.find(r => pointInPoly(r.poly, x, y));
   for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
     if (type[cy * cols + cx] !== 2) continue;
@@ -1033,7 +1042,8 @@ function caveUnion(L, seed, rings, o) {
   L.slots = [];
   for (const s0 of sl) {
     if (s0.kind === "corner") continue;
-    if (s0.mode === "wall") { const w = nearestWall(walls, s0.ax, s0.ay, 0.9, [s0.nx, s0.ny]); if (!w) continue; Object.assign(s0, { ax: w.ax, ay: w.ay, nx: w.nx, ny: w.ny, rot: w.rot }); s0.key = `${s0.mode}:${r2(s0.ax)},${r2(s0.ay)}`; }
+    // stairs keep the spot the grid gave them: their Change Level area, railings and landings are square to the grid, so the picture must be too
+    if (s0.mode === "wall" && !(s0.kind === "stairs" && s0.along)) { const w = nearestWall(walls, s0.ax, s0.ay, 0.9, [s0.nx, s0.ny]); if (!w) continue; Object.assign(s0, { ax: w.ax, ay: w.ay, nx: w.nx, ny: w.ny, rot: w.rot }); s0.key = `${s0.mode}:${r2(s0.ax)},${r2(s0.ay)}`; }
     s0.id = L.slots.length; L.slots.push(s0);
   }
   L.floorExt = [{ owner: "c" + Math.max(0, L.corrAt.find(v => v >= 0) ?? 0), loops: floorLoops }]; L.caveCell = caveCell; L.union = true;
@@ -1254,10 +1264,12 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
     const ty0 = dir ? stairOf(dir === "up" ? floor : floor - 1) : "straight", ty = ty0 === "ladder" || ty0 === "spiral" ? ty0 : "straight";
     const fit = ty === "ladder" ? { w: 1, h: 1 } : ty === "spiral" ? { w: 2, h: 2 } : { w: 2.5, h: STAIRS.straight.depth };
     const taken = slots.filter(q => q.kind === "stairs"), busy = taken.flatMap(q => { const g = stairGeoOf(q); return g ? [...g.shapes, g.landLow, g.landHigh] : [[q.ax - 1.6, q.ay - 1.6, q.ax + 1.6, q.ay + 1.6]]; });
-    let pick = null, last = null;
+    let pick = null, last = null, slanted = null;
     for (const r of dir ? bySize : bySize.slice(si, si + 1)) {
-      const cand = (pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall")).filter(sl => sl.kind === "wall");
-      if (!cand.length) continue;
+      // only a wall square to the grid: the stairs, their landings, railings and the Change Level area are all square to it
+      const all = (pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall")).filter(sl => sl.kind === "wall");
+      const cand = all.filter(sl => Math.abs((sl.rot || 0) - Math.round((sl.rot || 0) / 90) * 90) < 0.5);
+      if (!cand.length) { if (all.length) slanted ??= { r, st: all[Math.floor(all.length / 2)] }; continue; }
       last ??= { r, st: cand[Math.floor(cand.length / 2)] };
       if (!dir) break;
       const inRoom = ([x0, y0, x1, y1]) => {
@@ -1272,9 +1284,27 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
       const mid = (cand.length - 1) / 2, sl = cand.map((c, i) => [c, Math.abs(i - mid)]).sort((p, q) => p[1] - q[1]).map(p => p[0]).find(roomy);
       if (sl) { pick = { r, st: sl }; break; }
     }
-    pick ??= last; if (!pick) continue;
+    pick ??= last ?? slanted; if (!pick) continue;
     const { r, st } = pick;
     st.kind = "stairs"; st.along = true; st.fit = fit; // a flight along the wall
+    const q90 = ((Math.round((st.rot || 0) / 90) * 90) % 360 + 360) % 360, back = ROT_N[q90][1] ? st.ay : st.ax;
+    if (Math.abs((st.rot || 0) - Math.round((st.rot || 0) / 90) * 90) > 0.01 || Math.abs(back - Math.round(back)) > 0.02) {
+      // no straight wall anywhere (a cave, a round room): the stairs still stand square to the grid, their back on the grid line
+      // nearest the wall, where the flight and both landings are on the floor
+      const rot = ((Math.round((st.rot || 0) / 90) * 90) % 360 + 360) % 360, n = ROT_N[rot], onFloor = ([x0, y0, x1, y1]) => {
+        for (let y = Math.floor(y0 + 0.05); y <= Math.floor(y1 - 0.05); y++) for (let x = Math.floor(x0 + 0.05); x <= Math.floor(x1 - 0.05); x++) if (x < 0 || y < 0 || x >= cols || y >= rows || !(type[y * cols + x] > 0)) return false;
+        return true;
+      };
+      const tries = [];
+      for (const dn of [0, 1, -1, 2, -2]) for (const dt of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
+        const ax = n[0] ? Math.round(st.ax) + dn * n[0] : Math.round(st.ax * 2) / 2 + dt, ay = n[1] ? Math.round(st.ay) + dn * n[1] : Math.round(st.ay * 2) / 2 + dt;
+        const g = stairGeometry(ty, fit.w, fit.h, ax + n[0] * fit.h / 2, ay + n[1] * fit.h / 2, rot);
+        const parts = [...g.shapes, g.landLow, g.landHigh];
+        tries.push({ ax, ay, ok: parts.every(onFloor) && !parts.some(p => busy.some(q => boxesMeet(p, q))) });
+      }
+      const best = tries.find(t => t.ok) ?? tries[0];
+      Object.assign(st, { ax: best.ax, ay: best.ay, nx: n[0], ny: n[1], rot }); st.key = `${st.mode}:${r2(st.ax)},${r2(st.ay)}`;
+    }
     if (dir) { st.dir = dir; st.floor = floor + (dir === "up" ? 1 : -1); st.stairType = ty; } // on a level in a stack: the first stairs go up (if there is a level above), the next go down
     if (pool.has(r.id)) { st.id = slots.length; slots.push(st); }
     // nothing may stand on the stairs or their landings, or crowd them
