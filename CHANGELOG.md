@@ -7,6 +7,8 @@ Stairs redesigned from how real buildings are built (researched: Wikipedia "Stai
 - Stair type by building: a ladder through a hatch (cottage, smithy), a spiral stair (tower, keep), an L-shaped stair turning on a corner landing (inn), a carpeted grand stair and U-shaped back stairs (manor), a straight flight elsewhere. Change it with **Stairs** in Advanced > Levels. New built-in art for each.
 - The stairwell is off the entrance hall, near the front door.
 - Caves and round rooms: stairs stand square to the grid, and the rock is cut back around them and their landings.
+- Two flights in one small space (towers, caves) no longer put a landing on the other flight or in a doorway.
+- Round and angled rooms: a door that missed the room's outline no longer leaves a gap to the outside; the room now reaches out to the door.
 - Your packs: built-in art is now the same size as your packs' objects (it is drawn at 160 px a square, packs at 256). Stair pictures drawn the other way round from their spot are turned to fit (pack profile "Stairs turn": Automatic). A stepladder, bunk ladder, car hatchback or map label is no longer taken for a ladder or hatch.
 - Building wizard: your own starting points have a trash button. "Tavern over a dungeon" is gone (build a tavern with levels underneath instead).
 
