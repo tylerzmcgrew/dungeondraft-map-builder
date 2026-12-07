@@ -47,7 +47,8 @@ export function chooseAsset(entry, slot) {
 }
 const DIR_RE = { up: /\bup\b|ascend/i, down: /\bdown\b|descend/i };
 // "spiral" alone also names shells and decorations: only a spiral that is a stair counts
-const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral.*(stair|step)|(stair|step).*spiral/i, grand: /grand.*(stair|step)|(stair|step).*grand/i,
+const STAIR_RE = { ladder: /^(?!text\b|.*(step ?ladder|bunk|library|shelf)).*(ladder|\bhatch(es)?\b|trap ?door)/i, // not a stepladder, a bunk bed's ladder, a car hatchback or a map label
+  spiral: /spiral.*(stair|step)|(stair|step).*spiral/i, grand: /grand.*(stair|step)|(stair|step).*grand/i,
   lshape: /\bl.?shaped?\b|quarter.?turn|corner.*(stair|step)/i, ushape: /\bu.?shaped?\b|dog.?leg|half.?turn|switchback/i };
 const NOT_SPECIAL = { test: n => !/ladder|hatch|trap ?door|spiral|grand|corner|l.?shaped|u.?shaped|dog.?leg|turn/i.test(n) };
 const art = (name, file, w, h) => ({ type: "DDTile", src: `modules/dungeondraft-map-builder/assets/props/${file}.png`, thumb: null, pack: "map-builder-basics", orig: `props/${file}.png`, w, h, scale: 1, tint: null, name, category: "objects" });
@@ -64,7 +65,17 @@ const STAIR_ART = {
 /** Per-pack facts the generator needs (set by the UI from the pack profiles): { [packSlug]: { stairRot: 0|90|180|270 } } */
 let PACKS = {};
 export const setPackProfiles = p => { PACKS = p ?? {}; };
-const stairRotOf = a => (((Number(PACKS[a?.pack ?? a?.packSlug]?.stairRot) || 0) % 360) + 360) % 360;
+const packStairRot = a => (((Number(PACKS[a?.pack ?? a?.packSlug]?.stairRot) || 0) % 360) + 360) % 360;
+/**
+ * How far to turn a stair picture so it lies the way the spot does. A pack profile's "stairs turn" wins; otherwise, packs draw stairs both
+ * ways round (some flights across the picture, some up it), so a picture whose long side is across the spot's long side gets a quarter turn.
+ */
+const stairRotOf = (a, s = null) => {
+  const set = packStairRot(a); if (set) return set; // 0 (the default) means automatic
+  if (!s?.fit || !a?.w || !a?.h || a?.pack === "map-builder-basics") return 0;
+  const pa = a.w / a.h, sa = s.fit.w / s.fit.h;
+  return (pa > 1.15 && sa < 1 / 1.15) || (pa < 1 / 1.15 && sa > 1.15) ? 90 : 0;
+};
 
 const nameOf = a => `${a?.name ?? ""} ${a?.src ?? ""}`.toLowerCase();
 /** Things that hang on a wall (they are never put out on the floor). */
@@ -93,8 +104,8 @@ function placeSlot0(s, asset, w, h, wallIn = 0) {
     if (!m) return null;
     return { cx: m.ax + m.nx * (h / 2 + wallIn), cy: m.ay + m.ny * (h / 2 + wallIn), rot: m.rot ?? s.rot ?? 0 };
   }
-  if (s.kind === "stairs" && stairRotOf(asset)) { // a pack whose stairs are drawn turned a different way: turn them back
-    const q = stairRotOf(asset), sw = q === 90 || q === 270, r = placeSlot({ ...s, kind: "stairs-x" }, asset, sw ? h : w, sw ? w : h, wallIn); if (r) r.rot += stairRotOf(asset); return r;
+  if (s.kind === "stairs" && stairRotOf(asset, s)) { // a pack whose stairs are drawn turned a different way: turn them back
+    const q = stairRotOf(asset, s), sw = q === 90 || q === 270, r = placeSlot({ ...s, kind: "stairs-x" }, asset, sw ? h : w, sw ? w : h, wallIn); if (r) r.rot += q; return r;
   }
   if (s.mode === "wall") return { cx: s.ax + s.nx * (h / 2 + wallIn), cy: s.ay + s.ny * (h / 2 + wallIn), rot: s.rot };
   if (s.mode === "corner") return { cx: s.ax + s.nx * (w / 2 + wallIn), cy: s.ay + s.ny * (h / 2 + wallIn), rot: s.rot };
@@ -109,9 +120,16 @@ function placeSlot0(s, asset, w, h, wallIn = 0) {
 /** An object's size in cells at a spot: its own size, or scaled to sit inside the box the room's layout gave the spot. */
 const VARY = /\b(scatter|corner|decor|household|crate|sack|keg)\b|boulder|rock|stalag|crystal|rubble|bush|tree|statue|crate|sack|potted|plant|moss|bone|skull|mushroom|pillar|urn|hay|rope|barrel/i;
 
+/**
+ * Pixels a square for a picture. Dungeondraft packs are drawn at 256 (the Asset Tiles setting); the module's own art
+ * ("Map Builder Basics") is drawn at 160, so it comes out the same size as the same object from a pack.
+ */
+export const BASICS_PX = 160;
+export const pxPerSquareOf = (asset, ppsq = 256) => (asset?.pack === "map-builder-basics" || asset?.packSlug === "map-builder-basics" ? BASICS_PX : ppsq);
+
 export function slotSize(s, asset, ppsq = 256) {
-  const k = (asset?.scale || 1) / ppsq; let w = (asset?.w || 64) * k, h = (asset?.h || 64) * k;
-  const turned = s?.kind === "stairs" && (stairRotOf(asset) === 90 || stairRotOf(asset) === 270);
+  const k = (asset?.scale || 1) / pxPerSquareOf(asset, ppsq); let w = (asset?.w || 64) * k, h = (asset?.h || 64) * k;
+  const turned = s?.kind === "stairs" && (stairRotOf(asset, s) === 90 || stairRotOf(asset, s) === 270);
   if (turned) [w, h] = [h, w]; // measure in the room's frame
   if (s?.fit && s.kind === "stairs") {
     // stairs from another pack rarely match the size the layout reserved: stretch them to fill it when the shape is close, otherwise fit them inside
@@ -150,7 +168,7 @@ export function slotFill(L, assigns, slotOv, slot, seed = "props") {
 export function propTiles(L, { cellPx, ppsq = 256, assigns, slotOv = {}, custom = [], seed = "props", wallInset = 0, sortBase = 100 }) {
   const tiles = [];
   const make = (asset, cx, cy, rot, size = null) => {
-    const k = (cellPx / ppsq) * (asset.scale || 1);
+    const k = (cellPx / pxPerSquareOf(asset, ppsq)) * (asset.scale || 1);
     const w = size?.w ?? asset.w * k, h = size?.h ?? asset.h * k;
     const t = {
       texture: { src: asset.src, anchorX: 0.5, anchorY: 0.5 }, x: Math.round(cx), y: Math.round(cy),

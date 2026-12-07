@@ -10,7 +10,7 @@
 import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
 import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL } from "./layout.js";
-import { slotFill, placeSlot, slotSize, setPackProfiles } from "./build.js";
+import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
 import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor } from "./bake.js";
@@ -310,7 +310,7 @@ export function mountBuilder(root, ctx) {
     const inOE = (room) => S.oedit && room === S.oedit.id;
     const prop = (im, asset, x, y, rot, exact) => {
       const iw = im.naturalWidth, ih = im.naturalHeight; let w, h;
-      if (exact && asset) { const k = (cell * (asset.scale || 1)) / 256; w = (asset.w || iw) * k; h = (asset.h || ih) * k; } else { const f = (cell * 0.8) / Math.max(iw, ih); w = iw * f; h = ih * f; }
+      if (exact && asset) { const k = (cell * (asset.scale || 1)) / pxPerSquareOf(asset); w = (asset.w || iw) * k; h = (asset.h || ih) * k; } else { const f = (cell * 0.8) / Math.max(iw, ih); w = iw * f; h = ih * f; }
       g.save(); g.translate(x, y); g.rotate(((rot || 0) * Math.PI) / 180); g.drawImage(im, -w / 2, -h / 2, w, h); g.restore();
       return { w, h };
     };
@@ -1311,7 +1311,7 @@ export function mountBuilder(root, ctx) {
           el("label", {}, "View ", sel(slug, "view", [["top-down", "Top-down"], ["angled", "Angled"]])),
           el("label", { title: "Whether the pictures have shadows drawn into them" }, "Shadows ", sel(slug, "shadows", [["none", "None"], ["baked", "Drawn in"]])),
           el("label", { title: "Packs with the same name here are meant to be mixed. Leave empty to let the AI decide." }, "Style ", el("input", { type: "text", size: 8, placeholder: "e.g. scifi", value: profileOf(S.packProfiles, slug).group, onchange: e => setProfile(slug, "group", e.target.value.trim()) })),
-          el("label", { title: "If this pack's stairs are drawn running another way than the standard ones, turn them." }, "Stairs turn ", sel(slug, "stairRot", [[0, "0°"], [90, "90°"], [180, "180°"], [270, "270°"]]))))),
+          el("label", { title: "Automatic: a stair picture drawn the other way round from the spot (tall where the spot is wide) gets a quarter turn. Pick a turn if every stair in this pack is drawn another way." }, "Stairs turn ", sel(slug, "stairRot", [[0, "Automatic"], [90, "90°"], [180, "180°"], [270, "270°"]]))))),
       el("div", { class: "ddmb-row" },
         el("button", { type: "button", disabled: !packs.length, onclick: async () => notify((await copyText(bundleText())) ? "Bundle copied. Paste it into your AI chat." : "Could not copy. Use Download instead.", false) }, el("i", { class: "fa-solid fa-copy" }), " Copy bundle"),
         el("button", { type: "button", disabled: !packs.length, onclick: () => download("map-builder-bundle.txt", bundleText()) }, el("i", { class: "fa-solid fa-download" }), " Download .txt"),
