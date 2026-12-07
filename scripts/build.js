@@ -26,6 +26,8 @@ export function wallData(L, cellPx, doorStates = [], fx = null, { distance = 5 }
     if (st === 2) w.flags = { "dungeondraft-map-builder": { secretAt: `${Math.round((x1 + x2) / 2)},${Math.round((y1 + y2) / 2)}` } };
     out.push(w);
   });
+  // a chimney breast from a fire below: solid stone, so its three open sides stop movement and sight
+  for (const r of L.chimneys ?? []) { const [x0, y0, x1, y1] = [r.x0, r.y0, r.x1, r.y1].map(v => Math.round(v * cellPx * 100) / 100); out.push({ c: [x0, y0, x1, y0] }, { c: [x1, y0, x1, y1] }, { c: [x1, y1, x0, y1] }, { c: [x0, y1, x0, y0] }); }
   // windows: Foundry's own Window wall (stops movement and sound; sight and light pass only within two squares of it)
   for (const r of L.windows ?? []) out.push({ c: seg(r).map(v => Math.round(v * 100) / 100), move: 20, sound: 20, sight: 30, light: 30, threshold: { sight: 2 * distance, light: 2 * distance, attenuation: true }, flags: { "dungeondraft-map-builder": { window: true } } });
   return out;

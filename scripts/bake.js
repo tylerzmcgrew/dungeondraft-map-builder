@@ -229,6 +229,7 @@ export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = 
     drawWindow(ctx, Math.hypot(w.x2 - w.x1, w.y2 - w.y1) * cellPx, th);
     ctx.restore();
   }
+  for (const r of L.chimneys ?? []) drawStack(ctx, r, cellPx); // the stack of a chimney from a fire on a floor below
   return cv;
 }
 
@@ -452,19 +453,80 @@ function coneRoof(r, { W, H, c, col, style, rnd, mk }) {
 }
 
 /** Where chimneys go: over every fireplace, forge, stove and oven (at the wall they stand against), never two within three squares, at most five; none when there is no fire. */
-export function chimneyPlaces(L, more = []) {
+export function chimneyPlaces(L, more = []) { return chimneyStacks([L, ...more]); }
+
+/**
+ * The chimneys of a building, ground floor first: Ls[0] is the ground floor, Ls[1] the floor above and so on.
+ * Each: { x, y } where it comes out of the roof, `from` the floor its fire is on, and `rect` (in squares) the stack's breast
+ * against the wall on every floor above that one: the smoke has to get from the fire to the roof somehow.
+ */
+export function chimneyStacks(Ls) {
   const HEAT = new Set(["hearth", "forge", "stove", "oven"]), out = [];
-  for (const s of [...(L.slots ?? []), ...more.flatMap(m => m?.slots ?? [])]) {
-    if (!HEAT.has(s.kind)) continue;
-    const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, d = [[0, -1], [1, 0], [0, 1], [-1, 0]][q]; // 0 north wall, 90 east, 180 south, 270 west
-    const x = s.ax + d[0] * 0.05, y = s.ay + d[1] * 0.05;
-    if (out.some(o => Math.hypot(o.x - x, o.y - y) < 3)) continue;
-    out.push({ x, y });
-    if (out.length >= 5) break;
-  }
+  Ls.forEach((L, f) => {
+    for (const s of L?.slots ?? []) {
+      if (!HEAT.has(s.kind) || out.length >= 5) continue;
+      const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, d = [[0, -1], [1, 0], [0, 1], [-1, 0]][q]; // 0 north wall, 90 east, 180 south, 270 west
+      const x = s.ax + d[0] * 0.05, y = s.ay + d[1] * 0.05;
+      if (out.some(o => Math.hypot(o.x - x, o.y - y) < 3)) continue;
+      // the breast: from the wall behind the fire into the room, deep enough to hold the flue that comes out of the roof above it
+      const half = (s.mode === "free" ? (s.fit?.h ?? 1) : 0) / 2, horiz = d[0] !== 0;
+      const wallAt = Math.round(horiz ? s.ax + d[0] * half : s.ay + d[1] * half), along = horiz ? s.ay : s.ax;
+      const depth = Math.min(1.2, Math.max(0.6, Math.abs(wallAt - (horiz ? x : y)) + 0.55)), wide = 1.2;
+      const a0 = wallAt, a1 = wallAt - (horiz ? d[0] : d[1]) * depth;
+      const [i0, i1] = [Math.min(a0, a1), Math.max(a0, a1)], [b0, b1] = [along - wide / 2, along + wide / 2];
+      const rect = horiz ? { x0: i0, x1: i1, y0: b0, y1: b1 } : { x0: b0, x1: b1, y0: i0, y1: i1 };
+      out.push({ x, y, from: f, d, rect });
+    }
+  });
   // no fireplace, forge, stove or oven anywhere: no chimney (a chimney with no fire under it makes no sense)
   return out;
 }
+
+/**
+ * Which chimney stacks pass through floor `f` of a building (Ls ground floor first): every stack from a fire on a lower floor, where this floor has floor
+ * under it. Returns copies whose `rect` may be moved along the wall (up to a square, as a real flue can lean) so the breast keeps clear of this floor's
+ * doors, windows and stairs; a stack that cannot keep clear is left out.
+ */
+export function stacksOnFloor(stacks, Ls, f) {
+  const L = Ls[f]; if (!L) return [];
+  const HEAT = new Set(["hearth", "forge", "stove", "oven"]), out = [];
+  const near = (w, r, m) => { for (let i = 0; i <= 16; i++) { const x = w.x1 + (w.x2 - w.x1) * i / 16, y = w.y1 + (w.y2 - w.y1) * i / 16; if (x > r.x0 - m && x < r.x1 + m && y > r.y0 - m && y < r.y1 + m) return true; } return false; };
+  const stairs = (L.slots ?? []).filter(s => s.kind === "stairs" && s.dir);
+  const stairBox = s => { const fw = s.fit?.w ?? 1, fh = s.fit?.h ?? 1, side = ((s.rot ?? 0) / 90) % 2 ? [fh, fw] : [fw, fh], ext = Math.max(...side) / 2 + 1; return { x0: s.ax - ext, x1: s.ax + ext, y0: s.ay - ext, y1: s.ay + ext }; };
+  const over = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const floorUnder = r => { const cx = Math.floor((r.x0 + r.x1) / 2), cy = Math.floor((r.y0 + r.y1) / 2); return cx >= 0 && cy >= 0 && cx < L.cols && cy < L.rows && !!L.type[cy * L.cols + cx]; };
+  const clear = r => floorUnder(r) && ![...L.doors, ...(L.windows ?? [])].some(w => near(w, r, 0.35)) && !stairs.some(s => over(stairBox(s), r)) && !L.walls.some(w => { for (let i = 1; i < 16; i++) { const x = w.x1 + (w.x2 - w.x1) * i / 16, y = w.y1 + (w.y2 - w.y1) * i / 16; if (x > r.x0 + 0.02 && x < r.x1 - 0.02 && y > r.y0 + 0.02 && y < r.y1 - 0.02) return true; } return false; });
+  for (const c of stacks) {
+    if (c.from >= f) continue;
+    if ((L.slots ?? []).some(s => HEAT.has(s.kind) && Math.hypot(s.ax - c.x, s.ay - c.y) < 1.7)) continue; // a fire of this floor shares the flue
+    const horiz = c.d[0] !== 0;
+    for (const sh of [0, 0.4, -0.4, 0.8, -0.8, 1.1, -1.1]) {
+      const r = horiz ? { ...c.rect, y0: c.rect.y0 + sh, y1: c.rect.y1 + sh } : { ...c.rect, x0: c.rect.x0 + sh, x1: c.rect.x1 + sh };
+      if (clear(r)) { out.push({ ...c, rect: r }); break; }
+    }
+  }
+  return out;
+}
+
+/** A chimney breast seen from above, on a floor the chimney passes through: a block of stone or brick standing out from the wall. */
+function drawStack(g, r, c) {
+  const x = r.x0 * c, y = r.y0 * c, w = (r.x1 - r.x0) * c, h = (r.y1 - r.y0) * c;
+  g.save();
+  g.shadowColor = "rgba(0,0,0,.5)"; g.shadowBlur = c * 0.12; g.shadowOffsetX = c * 0.06; g.shadowOffsetY = c * 0.08;
+  g.fillStyle = "rgb(104,98,92)"; g.fillRect(x, y, w, h);
+  g.shadowColor = "transparent";
+  g.fillStyle = "rgb(126,120,113)"; g.fillRect(x + c * 0.04, y + c * 0.04, w - c * 0.08, h - c * 0.08);
+  g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = Math.max(1, c * 0.012); // courses of stone, laid across the breast
+  const rows = Math.max(2, Math.round(h / (c * 0.22)));
+  for (let k = 1; k < rows; k++) { g.beginPath(); g.moveTo(x, y + k * h / rows); g.lineTo(x + w, y + k * h / rows); g.stroke(); }
+  const cols = Math.max(2, Math.round(w / (c * 0.4)));
+  for (let k = 0; k < rows; k++) for (let j = 0; j < cols; j++) { const px = x + (j + (k % 2 ? 0.5 : 1)) * w / cols; if (px >= x + w - 1) continue; g.beginPath(); g.moveTo(px, y + k * h / rows); g.lineTo(px, y + (k + 1) * h / rows); g.stroke(); }
+  g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(x, y, w, c * 0.05); g.fillRect(x, y, c * 0.05, h); // lit edges (top, left)
+  g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(x, y + h - c * 0.05, w, c * 0.05); g.fillRect(x + w - c * 0.05, y, c * 0.05, h); // shaded edges
+  g.strokeStyle = "rgba(0,0,0,.45)"; g.lineWidth = c * 0.025; g.strokeRect(x, y, w, h);
+  g.restore();
+}
+
 const CHIMNEY_COL = { shingle: [120, 118, 114], tile: [150, 92, 70], thatch: [128, 122, 112], shake: [128, 122, 112] };
 /** A chimney stack seen from above: a stone or brick block with a lit rim, a dark flue and a shadow thrown toward the lower right. */
 function drawChimney(g, x, y, c, style, rnd) {

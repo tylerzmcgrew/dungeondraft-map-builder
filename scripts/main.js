@@ -1,5 +1,5 @@
 import { mountBuilder } from "./ui.js";
-import { bakeMap, bakeRoof, chimneyPlaces, canvasToBlob, wallThickness, secretDoorTexture, WALL_FRAC } from "./bake.js";
+import { bakeMap, bakeRoof, chimneyStacks, stacksOnFloor, canvasToBlob, wallThickness, secretDoorTexture, WALL_FRAC } from "./bake.js";
 import { wallData, propTiles, propLights } from "./build.js";
 import { makePlan, buildLayout, rollDoors } from "./layout.js";
 import { stairGeometry } from "./stairs.js";
@@ -323,10 +323,15 @@ async function buildLevels(S) {
   if (scene.width !== SC * cellPx || scene.height !== SR * cellPx) await scene.update({ width: SC * cellPx, height: SR * cellPx, padding: 0 });
   if (!scene.levels?.size && !scene.levels?.length) ui.notifications.warn("This Foundry did not keep the levels. Turn on 'One scene per level' to build separate scenes instead.");
   for (const l of lv) for (const sl of l.S2.L.slots ?? []) sl.skip = false;
-  if (roofId && S.opts.chimneys !== false && !(L0.rooms?.length === 1 && L0.rooms[0].shape === "round")) { // (a round tower's cone roof has no chimney) // the stack of a chimney runs up through the floors above: nothing is placed where it passes
-    const HEAT = new Set(["hearth", "forge", "stove", "oven"]);
-    const stack = chimneyPlaces(L0, lv.filter(l => l.f > 0).map(l => l.S2.L));
-    for (const l of lv) if (l.f > 0) for (const sl of l.S2.L.slots ?? []) if (!HEAT.has(sl.kind) && sl.kind !== "stairs" && stack.some(c => Math.hypot(c.x - sl.ax, c.y - sl.ay) < 1.7)) sl.skip = true;
+  // chimneys: the stack of every fireplace, forge, stove and oven runs up through the floors above it to the roof, so each of those floors shows the
+  // stone breast round the flue, with nothing placed in it (a round tower's cone roof has no chimney)
+  const upper = lv.filter(l => l.f >= 0).sort((a, b) => a.f - b.f);
+  if (S.opts.chimneys !== false && upper.length && !(L0.rooms?.length === 1 && L0.rooms[0].shape === "round")) {
+    const HEAT = new Set(["hearth", "forge", "stove", "oven"]), Ls = upper.map(l => l.S2.L), stacks = chimneyStacks(Ls);
+    upper.forEach((l, f) => {
+      const mine = stacksOnFloor(stacks, Ls, f), L = l.S2.L; l.S2 = { ...l.S2, L: { ...L, chimneys: mine.map(c => c.rect) } }; // a copy: the editor's own layout stays as it was
+      for (const sl of L.slots ?? []) if (!HEAT.has(sl.kind) && sl.kind !== "stairs" && mine.some(c => sl.ax > c.rect.x0 - 0.7 && sl.ax < c.rect.x1 + 0.7 && sl.ay > c.rect.y0 - 0.7 && sl.ay < c.rect.y1 + 0.7)) sl.skip = true;
+    });
   }
   const made = [];
   for (const l of lv) {
