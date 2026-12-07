@@ -738,6 +738,8 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
     if (!lanes.length || !hits[0] || !hits[1] || Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) < 0.2) { // could not find the outline: plain door on the cell edge
       doorEdges.add(between(pd.a.x, pd.a.y, pd.b.x, pd.b.y));
       solid.add(`${pd.a.x},${pd.a.y}`);
+      const nx = 2 * pd.a.x - pd.b.x, ny = 2 * pd.a.y - pd.b.y; // and the cell behind it, so the nub reaches well into the room
+      if (inside(nx, ny) && roomAt[idx(nx, ny)] === pd.room) solid.add(`${nx},${ny}`);
       continue;
     }
     for (const l of lanes) polyOpen.add(l.key);
@@ -770,6 +772,37 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
       for (const k of (f.len <= b.len ? f : b).out) ring[k].gap = true;
     }
     rings.set(r.id, ring);
+  }
+  // a door that could not be put on the outline opens into its cell, which becomes a square nub of the room: the nub gets a floor,
+  // the outline is cut where it runs through the nub, and the nub's sides toward the rest of the room are walled where they lie outside the outline
+  for (const key of solid) {
+    const [cx, cy] = key.split(",").map(Number), rid = roomAt[idx(cx, cy)], poly = polys[rid];
+    let ring = rings.get(rid);
+    if (!ring) continue;
+    floorExt.push({ owner: "r" + rid, pts: [{ x: cx, y: cy }, { x: cx + 1, y: cy }, { x: cx + 1, y: cy + 1 }, { x: cx, y: cy + 1 }] });
+    for (const [x1, y1, x2, y2, nx, ny] of [[cx, cy, cx + 1, cy, cx, cy - 1], [cx + 1, cy, cx + 1, cy + 1, cx + 1, cy], [cx, cy + 1, cx + 1, cy + 1, cx, cy + 1], [cx, cy, cx, cy + 1, cx - 1, cy]]) {
+      const ts = [], out = [];
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length], ex = b.x - a.x, ey = b.y - a.y, sx = x2 - x1, sy = y2 - y1, den = sx * ey - sy * ex;
+        out.push(a);
+        if (Math.abs(den) < 1e-9) return;
+        const t = ((a.x - x1) * ey - (a.y - y1) * ex) / den, s = ((a.x - x1) * sy - (a.y - y1) * sx) / den;
+        if (t < -1e-9 || t > 1 + 1e-9 || s < -1e-9 || s > 1 + 1e-9) return;
+        ts.push(Math.min(1, Math.max(0, t)));
+        if (s > 1e-6 && s < 1 - 1e-6) out.push({ x: a.x + s * ex, y: a.y + s * ey, gap: a.gap });
+      });
+      ring = out;
+      if (!(inside(nx, ny) && roomAt[idx(nx, ny)] === rid && !solid.has(`${nx},${ny}`))) continue;
+      const exts = floorExt.filter(e => e.owner[0] === "c" && e.pts).map(e => e.pts); // the floor a corridor adds where it meets the outline
+      for (const pts of exts) pts.forEach((a, i) => { const h = rayHit([a, pts[(i + 1) % pts.length]], x1, y1, x2 - x1, y2 - y1, 1); if (h && h.t >= 0) ts.push(h.t); });
+      const cuts = [0, ...ts.sort((p, q) => p - q), 1];
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const t0 = cuts[k], t1 = cuts[k + 1], mx = x1 + (x2 - x1) * (t0 + t1) / 2, my = y1 + (y2 - y1) * (t0 + t1) / 2;
+        if (t1 - t0 > 1e-3 && !pointInPoly(poly, mx, my) && !exts.some(pts => pointInPoly(pts, mx, my))) extraWalls.push({ dir: "d", x1: r2(x1 + (x2 - x1) * t0), y1: r2(y1 + (y2 - y1) * t0), x2: r2(x1 + (x2 - x1) * t1), y2: r2(y1 + (y2 - y1) * t1), owner: "r" + rid });
+      }
+    }
+    ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; if (mx > cx + 1e-6 && mx < cx + 1 - 1e-6 && my > cy + 1e-6 && my < cy + 1 - 1e-6) a.gap = true; });
+    rings.set(rid, ring);
   }
 
   for (const k of plan.extraDoors ?? []) doorEdges.add(k); // doors the user added in the preview
