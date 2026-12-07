@@ -64,7 +64,7 @@ function makeBuildingPlan(seed, o, R) {
   const joined = ls => { const ovl = (a0, a1, b0, b1) => Math.min(a1, b1) - Math.max(a0, b0), seen = new Set([0]); for (let ch = true; ch;) { ch = false; ls.forEach((A, i) => { if (seen.has(i)) return; if (ls.some((B, j) => seen.has(j) && (((A.x + A.w === B.x || B.x + B.w === A.x) && ovl(A.y, A.y + A.h, B.y, B.y + B.h) >= 3) || ((A.y + A.h === B.y || B.y + B.h === A.y) && ovl(A.x, A.x + A.w, B.x, B.x + B.w) >= 3)))) { seen.add(i); ch = true; } }); } return seen.size === ls.length; };
   for (let c = 0; c < cutsPlan; c++) {
     const bx0 = Math.min(...leaves.map(l => l.x)), by0 = Math.min(...leaves.map(l => l.y)), bx1 = Math.max(...leaves.map(l => l.x + l.w)), by1 = Math.max(...leaves.map(l => l.y + l.h));
-    const corners = leaves.filter(l => (l.x === bx0 || l.x + l.w === bx1) && (l.y === by0 || l.y + l.h === by1)).sort(() => R() - 0.5);
+    const corners = leaves.filter(l => (l.x === bx0 || l.x + l.w === bx1) && (l.y === by0 || l.y + l.h === by1)).map(l => [l, R()]).sort((u, v) => u[1] - v[1]).map(u => u[0]); // one draw per corner: a sort that draws while comparing gives different orders on different runs
     for (const k of corners) { const rest = leaves.filter(l => l !== k); if (rest.length >= 3 && joined(rest)) { leaves.splice(leaves.indexOf(k), 1); break; } }
   }
   leaves.sort((a, b) => a.y - b.y || a.x - b.x);
@@ -271,7 +271,8 @@ function makeHousePlan(seed, o, R) {
     const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30)); if (!cand.length) continue;
     const near = where.startsWith("near:") ? list.filter(r => r.hint === where.slice(5)) : [];
     const score = r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
-    give(cand.sort((u, v) => score(v) - score(u))[0], p);
+    const sc = new Map(cand.map(r => [r, score(r)])); // score each room once: drawing inside the comparator made the pick depend on how the sort ran
+    give(cand.sort((u, v) => sc.get(v) - sc.get(u) || u.id - v.id)[0], p);
   }
   for (const r of free()) { // nothing may be left empty: fill what is left with rooms that suit the building
     const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => p !== "stairwell" && fits(r, p)).concat(KITS.has(ptype) ? [] : ["storage", "pantry"].filter(p => fits(r, p))); if (!opts.length) continue;

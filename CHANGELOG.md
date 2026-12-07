@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- The same seed now always gives the same building. Before, a building's room types (and on some floors where the stairs went) could come out differently depending on what had been built before in the same session, so now and then the stairs on one floor did not meet the stairs on the next. Two places drew random numbers while sorting, and how often the sort asked for one could change from run to run. Each room or corner now gets its number once, before the sort. In 1,100 test levels built in different orders, none differ and every pair of stairs meets. Buildings from a given seed look different from 0.39.0.
+
 ## 0.39.0
 - Thicker walls. Walls are now at least 0.3 of a square thick (before, a pack wall was drawn as thin as its picture, often about a tenth of a square). A thin pack wall is widened in step, so its stone or brick is not stretched. A new **Wall thickness** slider (in the Doors section, beside Wall shadows) sets the least thickness, from 0.1 to 0.4 of a square. Wall shadows are a little darker by default.
 - Doors have a stone sill across the opening, between the stone posts, so an open door still reads as a doorway.
