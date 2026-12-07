@@ -47,15 +47,18 @@ export function chooseAsset(entry, slot) {
 }
 const DIR_RE = { up: /\bup\b|ascend/i, down: /\bdown\b|descend/i };
 // "spiral" alone also names shells and decorations: only a spiral that is a stair counts
-const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral.*(stair|step)|(stair|step).*spiral/i, grand: /grand.*(stair|step)|(stair|step).*grand/i };
-const NOT_SPECIAL = { test: n => !/ladder|hatch|trap ?door|spiral|grand/i.test(n) };
+const STAIR_RE = { ladder: /ladder|hatch|trap ?door/i, spiral: /spiral.*(stair|step)|(stair|step).*spiral/i, grand: /grand.*(stair|step)|(stair|step).*grand/i,
+  lshape: /\bl.?shaped?\b|quarter.?turn|corner.*(stair|step)/i, ushape: /\bu.?shaped?\b|dog.?leg|half.?turn|switchback/i };
+const NOT_SPECIAL = { test: n => !/ladder|hatch|trap ?door|spiral|grand|corner|l.?shaped|u.?shaped|dog.?leg|turn/i.test(n) };
 const art = (name, file, w, h) => ({ type: "DDTile", src: `modules/dungeondraft-map-builder/assets/props/${file}.png`, thumb: null, pack: "map-builder-basics", orig: `props/${file}.png`, w, h, scale: 1, tint: null, name, category: "objects" });
 /** the module's own stairs, used when the theme has none of the kind a building needs */
 const STAIR_ART = {
   straight: { up: art("Stairs up", "stairs_up", 480, 176), down: art("Stairs down", "stairs_down", 480, 176) },
   grand: { up: art("Grand stairs up", "grand_stairs_up", 640, 256), down: art("Grand stairs down", "grand_stairs_down", 640, 256) },
   spiral: { up: art("Spiral stairs up", "spiral_stairs_up", 320, 320), down: art("Spiral stairs down", "spiral_stairs_down", 320, 320) },
-  ladder: { up: art("Ladder up", "ladder_up", 160, 160), down: art("Hatch down", "hatch_down", 160, 160) }
+  ladder: { up: art("Ladder up", "ladder_up", 160, 160), down: art("Hatch down", "hatch_down", 160, 160) },
+  lshape: { up: art("L-shaped stairs up", "lshape_stairs_up", 480, 480), down: art("L-shaped stairs down", "lshape_stairs_down", 480, 480) },
+  ushape: { up: art("U-shaped stairs up", "ushape_stairs_up", 560, 320), down: art("U-shaped stairs down", "ushape_stairs_down", 560, 320) }
 };
 
 /** Per-pack facts the generator needs (set by the UI from the pack profiles): { [packSlug]: { stairRot: 0|90|180|270 } } */

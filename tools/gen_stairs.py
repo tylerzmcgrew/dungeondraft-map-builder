@@ -212,6 +212,77 @@ def hatch(rng):
     return img
 
 
+# ---- stairs that turn on a landing, drawn from the same frame and railings as scripts/stairs.js ----
+def flight_box(img, rng, box, rise, n, t0, t1, colour_of):
+    """n treads filling box (in squares), climbing in direction rise ('+u', '-u', '+v'); colour by height t0..t1."""
+    d = ImageDraw.Draw(img)
+    u0, v0, u1, v1 = [c * SQ * S for c in box]
+    for i in range(n):
+        t = t0 + (t1 - t0) * i / max(1, n - 1); c = colour_of(t)
+        if rise in ("+u", "-u"):
+            a = u0 + (u1 - u0) * (i if rise == "+u" else n - 1 - i) / n; b = u0 + (u1 - u0) * (i + 1 if rise == "+u" else n - i) / n
+            r = (round(a), v0, round(b), v1); nose = (r[0], v0, r[0], v1) if rise == "+u" else (r[2], v0, r[2], v1)
+        else:
+            a = v0 + (v1 - v0) * i / n; b = v0 + (v1 - v0) * (i + 1) / n
+            r = (u0, round(a), u1, round(b)); nose = (u0, r[1], u1, r[1])
+        d.rectangle(r, fill=c + (255,))
+        mottle(img, r, rng, 6, (255, 230, 190), (40, 20, 5)); d = ImageDraw.Draw(img)
+        if i > 0:  # the shadow of this step's nosing on the step below, then the lit nosing itself
+            sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).line(nose, fill=(10, 5, 0, 150), width=8 * S)
+            img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(2 * S))); d = ImageDraw.Draw(img)
+            d.line(nose, fill=lerp(c, (255, 240, 210), 0.5) + (255,), width=3 * S)
+        d.line(nose, fill=OUT, width=S)
+
+
+def landing_box(img, rng, box, c):
+    d = ImageDraw.Draw(img); r = tuple(v * SQ * S for v in box)
+    d.rectangle(r, fill=c + (255,)); mottle(img, r, rng, 8, (255, 230, 190), (40, 20, 5)); d = ImageDraw.Draw(img)
+    for k in range(1, 4):  # floor boards
+        y = r[1] + (r[3] - r[1]) * k / 4; d.line((r[0], y, r[2], y), fill=lerp(c, (30, 18, 8), 0.4) + (120,), width=S)
+    d.rectangle(r, outline=OUT, width=S)
+
+
+def rails(img, segs):
+    d = ImageDraw.Draw(img); w = 7 * S
+    for (a, b, c2, e) in segs:
+        x0, y0, x1, y1 = [v * SQ * S for v in (a, b, c2, e)]
+        # a railing on the picture's edge is drawn just inside it
+        x0, x1 = [min(max(x, w), img.width - w) for x in (x0, x1)]; y0, y1 = [min(max(y, w), img.height - w) for y in (y0, y1)]
+        box = (min(x0, x1) - w, min(y0, y1) - w, max(x0, x1) + w, max(y0, y1) + w)
+        wood(d, box, (98, 62, 32), r=2)
+        steps = max(1, round(math.hypot(x1 - x0, y1 - y0) / (SQ * S * 0.6)))
+        for k in range(steps + 1):
+            post(d, x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps, 11 if k in (0, steps) else 8, (86, 54, 28))
+
+
+def turning(rng, kind, down):
+    W, H = (3.5, 2) if kind == "u" else (3, 3)
+    img = Image.new("RGBA", (int(W * SQ * S), int(H * SQ * S)), (0, 0, 0, 0))
+    col = (lambda t: lerp((16, 11, 8), (190, 136, 80), t ** 1.6)) if down else (lambda t: lerp((92, 58, 30), (205, 150, 90), t))
+    if kind == "u":
+        parts = [("f", (0, 1, W - 1, 2), "+u", 0.0, 0.45), ("l", (W - 1, 0, W, 2), 0.5), ("f", (0, 0, W - 1, 1), "-u", 0.55, 1.0)]
+        low = [(0, H, W, H), (W, H, W, 0), (0, 0, 0, H / 2), (0, H / 2, W - 1, H / 2)]
+        high = [(0, H, W, H), (W, H, W, 0), (0, H / 2, 0, H)]
+        shapes = [(0, 0, W, H)]
+    else:
+        parts = [("f", (0, 0, W - 1, 1), "+u", 0.0, 0.45), ("l", (W - 1, 0, W, 1), 0.5), ("f", (W - 1, 1, W, H), "+v", 0.55, 1.0)]
+        low = [(W, H, W - 1, H), (W - 1, H, W - 1, 1), (W - 1, 1, 0, 1)]
+        high = [(W - 1, H, W - 1, 1), (W - 1, 1, 0, 1), (0, 1, 0, 0)]
+        shapes = [(0, 0, W, 1), (W - 1, 1, W, H)]
+    if down:
+        d = ImageDraw.Draw(img)
+        for b in shapes: d.rectangle(tuple(v * SQ * S for v in b), fill=(14, 11, 9, 255))
+    for p in parts:
+        if p[0] == "f": flight_box(img, rng, p[1], p[2], 7, p[3], p[4], col)
+        else: landing_box(img, rng, p[1], col(p[2]))
+    if down:  # the floor edge throws shadow into the opening
+        sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ds = ImageDraw.Draw(sh)
+        for b in shapes: ds.rectangle(tuple(v * SQ * S for v in b), outline=(0, 0, 0, 170), width=14 * S)
+        img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * S)))
+    rails(img, high if down else low)
+    return img, (int(W * SQ), int(H * SQ))
+
+
 def save(img, path, size):
     img.resize(size, Image.LANCZOS).save(path, optimize=True)
 
@@ -227,4 +298,9 @@ if __name__ == "__main__":
     save(spiral(random.Random(12), True), "assets/props/spiral_stairs_down.png", (2 * SQ, 2 * SQ))
     save(ladder(random.Random(13)), "assets/props/ladder_up.png", (SQ, SQ))
     save(hatch(random.Random(14)), "assets/props/hatch_down.png", (SQ, SQ))
+    SQ = 160
+    for kind in ("l", "u"):
+        for down in (False, True):
+            im, size = turning(random.Random(20 + down + (2 if kind == "u" else 0)), kind, down)
+            save(im, f"assets/props/{kind}shape_stairs_{'down' if down else 'up'}.png", size)
     print("wrote the stair art")

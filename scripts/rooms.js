@@ -69,20 +69,11 @@ export const ROLES = {
 /** Things you walk up to: nothing tall may be put in front of them. */
 const CLEAR = { chest: 0.9, shelf: 0.9, rack: 0.9, cage: 0.8, hearth: 1, alchemy: 0.8, workbench: 0.8, forge: 1, altar: 1, anvil: 0.6, seatOfPower: 1, stove: 0.9, wardrobe: 0.8, winerack: 0.8, loom: 0.7, bath: 0.6 };
 const LOW = new Set(["rug", "debris", "ritual", "runner"]); // lying on the floor: may go anywhere
+import { STAIRS, stairGeometry } from "./stairs.js";
+
 const RSIDE = { N: 0, S: 180, W: 270, E: 90 };
 
-/** The kinds of stairs, and which one a building uses between two floors (fLow = the lower of the two). */
-export const STAIR_TYPES = { auto: "Suit the building", straight: "Straight flight", grand: "Grand stair", spiral: "Spiral stair", ladder: "Ladder and hatch" };
-export function stairTypeFor(o = {}, fLow = 0) {
-  if (STAIR_TYPES[o.stairType] && o.stairType !== "auto") return o.stairType;
-  const t = o.buildingType;
-  if (t === "cottage" || t === "smithy") return "ladder";  // a loft or a cellar under a small home: a ladder through a hatch
-  if (t === "tower" || t === "keep") return "spiral";      // a narrow stair winding up inside the walls
-  if (t === "manor" && fLow === 0) return "grand";         // the show stair from the hall to the first floor (the floors above use a plain flight)
-  return "straight";
-}
-/** each kind's footprint along the wall: length range and depth, in squares */
-const STAIR_SIZE = { straight: { min: 2, max: 3, d: 1.1 }, grand: { min: 3, max: 4, d: 1.6 }, spiral: { min: 2, max: 2, d: 2 }, ladder: { min: 1, max: 1, d: 1 } };
+export { STAIR_TYPES, stairTypeFor } from "./stairs.js";
 const M = 0.1; // how far furniture stands from the wall line
 /** how far (degrees) each kind of thing is knocked off square: chairs are pushed back, crates are stacked by hand, loose things lie at any angle */
 const JIT = { foodcrate: 5, seat: 12, crate: 5, bench: 2, table: 1.5, keg: 0, sack: 360, decor: 360, tabletop: 360, household: 360, debris: 360 };
@@ -99,6 +90,13 @@ function board(r, blocked, R, emit, opts = {}) {
       if (hit(x0, y0, x1, y1)) return false;
       if (!low && clear.some(p => x0 < p.x1 - 0.04 && x1 > p.x0 + 0.04 && y0 < p.y1 - 0.04 && y1 > p.y0 + 0.04)) return false;
       for (let y = Math.floor(y0 + 0.05); y <= Math.floor(y1 - 0.05); y++) for (let x = Math.floor(x0 + 0.05); x <= Math.floor(x1 - 0.05); x++) if (blocked(x, y)) return false;
+      return true;
+    },
+    /** is this area inside the room, and not in a doorway? (a stair landing: people walk across it, so it may be near a door, never in one) */
+    open(x0, y0, x1, y1) {
+      if (x0 < r.x - 0.05 || y0 < r.y - 0.05 || x1 > r.x + r.w + 0.05 || y1 > r.y + r.h + 0.05) return false;
+      const door = opts.doorAt ?? blocked;
+      for (let y = Math.floor(y0 + 0.05); y <= Math.floor(y1 - 0.05); y++) for (let x = Math.floor(x0 + 0.05); x <= Math.floor(x1 - 0.05); x++) if (door(x, y)) return false;
       return true;
     },
     /** keep an area free of furniture (rugs and other low things may still go there) */
@@ -265,31 +263,31 @@ export const PURPOSES = {
     const r = b.r, h = horizOf(r), opt = b.opts ?? {}, floor = opt.floor ?? 0, floors = opt.floors ?? 1, below = opt.basements ?? 0;
     const A = h ? "N" : "W", B = h ? "S" : "E", T1 = h ? "W" : "N", T2 = h ? "E" : "S";
     const used = new Set();
-    // A flight runs ALONG a wall, the way houses are built: one square deep, two to three long, its top step toward a corner and
-    // free floor in front of its bottom step. The picture is drawn with the wall at its top and the bottom step on its left,
-    // so turned to a side its top step points along HEAD[side]. The same footprint is the opening in the floor above.
+    // Stairs run ALONG a wall, the way houses are built, their top step toward a corner (see stairs.js for each kind). They go only
+    // where both landings fit: the floor in front of the bottom step and the floor at the top step, inside the room and clear of
+    // doorways. The same footprint is the opening in the floor above.
     const HEAD = { N: [1, 0], E: [0, 1], S: [-1, 0], W: [0, -1] };
     const stair = (dir, prefer) => {
-      const want = (opt.stairOf ?? (() => "straight"))(dir === "up" ? floor : floor - 1);
-      for (const type of want === "grand" ? ["grand", "straight"] : want === "spiral" ? ["spiral", "straight"] : [want]) { // too little room for a grand or spiral stair: a plain flight
-        const { min, max, d: DEPTH } = STAIR_SIZE[type] ?? STAIR_SIZE.straight;
+      const types = []; for (let t = (opt.stairOf ?? (() => "straight"))(dir === "up" ? floor : floor - 1); t && !types.includes(t); t = STAIRS[t]?.fallback) types.push(t);
+      for (const type of types) { // too little room for an L, a U, a grand or a spiral stair: a plain flight
+        const spec = STAIRS[type] ?? STAIRS.straight, H = spec.depth;
         for (const side of prefer) {
           if (used.has(side)) continue;
-          const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h, across = horiz ? r.h : r.w, len = Math.min(max, span - 1.4);
-          if (len < min || across < DEPTH + 1) continue;
+          const horiz = side === "N" || side === "S", span = horiz ? r.w : r.h, across = horiz ? r.h : r.w;
+          if (across < H + 1) continue;
           const head = HEAD[side][0] + HEAD[side][1]; // +1: the top step is toward the east or south end of the wall, -1: toward the west or north end
-          const dc = DEPTH / 2 + M, depthC = side === "N" ? r.y + dc : side === "S" ? r.y + r.h - dc : side === "W" ? r.x + dc : r.x + r.w - dc;
+          const dc = H / 2 + M, depthC = side === "N" ? r.y + dc : side === "S" ? r.y + r.h - dc : side === "W" ? r.x + dc : r.x + r.w - dc;
           const lo = horiz ? r.x : r.y, hi = lo + span;
-          for (const slide of [0, 0.5, 1, 1.5, 2]) { // start with the top step in the corner, then slide toward the bottom step if something is in the way
-            const along = head > 0 ? hi - M - len / 2 - slide : lo + M + len / 2 + slide;
-            const footEnd = along - head * len / 2;
-            if (footEnd - head < lo - 0.05 || footEnd - head > hi + 0.05) break; // no square left in front of the bottom step
-            const cx = horiz ? along : depthC, cy = horiz ? depthC : along;
-            if (b.put("stairs", cx, cy, len, DEPTH, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true, stairType: type } })) {
-              // keep the square in front of the bottom step, and the square beside the top step (the landing above), free of furniture
-              const fa = footEnd - head * 0.5, ta = along + head * (len / 2 - 0.5), out = side === "N" || side === "W" ? 1 : -1, beside = depthC + out * (DEPTH / 2 + 0.5);
-              for (const [px, py] of horiz ? [[fa, depthC], [ta, beside]] : [[depthC, fa], [beside, ta]]) b.keepClear(px - 0.5, py - 0.5, px + 0.5, py + 0.5);
-              used.add(side); return true;
+          for (const W of spec.lens) {
+            if (W + 1 + 2 * M > span + 0.01) continue;
+            for (const slide of spec.corner ? [0] : [0, 0.5, 1, 1.5, 2]) { // start with the top step in the corner, then slide toward the bottom step if something is in the way
+              const along = head > 0 ? hi - M - W / 2 - slide : lo + M + W / 2 + slide;
+              const cx = horiz ? along : depthC, cy = horiz ? depthC : along, geo = stairGeometry(type, W, H, cx, cy, RSIDE[side]);
+              if (!b.open(...geo.landLow) || !b.open(...geo.landHigh)) continue;
+              if (b.put("stairs", cx, cy, W, H, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true, stairType: type } })) {
+                b.keepClear(...geo.landLow); b.keepClear(...geo.landHigh);
+                used.add(side); return true;
+              }
             }
           }
         }

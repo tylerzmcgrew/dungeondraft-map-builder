@@ -16,6 +16,7 @@ export function rng(seed) {
 }
 
 import { furnishRoom, autoPurpose, PURPOSES, PURPOSE_SETS, ROLES, CUSTOM, cleanRoom, registerRooms, stairTypeFor } from "./rooms.js";
+import { STAIRS, stairGeometry } from "./stairs.js";
 import { pointInPoly, distToPoly, rayHit, nearestOnPoly, centroid, cellTouched, shapePoly, segDist, r2 } from "./geom.js";
 
 export const DEFAULTS = { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, corridor: 1, loops: 0.2, stairs: 2, shapes: "mixed", hall: "mixed", purposeSet: "mixed", layout: "dungeon", footprint: "auto", floors: 1, floor: 0, basements: 0, basementType: "dungeon", buildingType: "auto" };
@@ -249,7 +250,13 @@ function makeHousePlan(seed, o, R) {
     const both = floors > 2 || (o.basements | 0) > 1 || (floors > 1 && (o.basements | 0) > 0); // a floor with flights both up and down needs a roomier stairwell
     let cand = list.filter(r => !r.hall && ((r.w >= 3 && r.h >= 4) || (r.w >= 4 && r.h >= 3)) && list.some(h => h.hall && shared(r, h) >= 3));
     if (both && cand.some(r => (r.w >= 4 && r.h >= 5) || (r.w >= 5 && r.h >= 4))) cand = cand.filter(r => (r.w >= 4 && r.h >= 5) || (r.w >= 5 && r.h >= 4));
-    cand.sort((u, v) => dOf(u) - dOf(v) || Math.abs(u.w * u.h - 20) - Math.abs(v.w * v.h - 20) || u.id - v.id);
+    // an L, a U or a grand stair, with its landings, needs a stairwell of at least 5 x 4 (6 x 5 when it also holds a second flight)
+    const types = new Set(); for (let fl2 = -(o.basements | 0); fl2 < floors - 1; fl2++) types.add(stairTypeFor(o, fl2));
+    const big = ["lshape", "ushape", "grand"].some(t => types.has(t)), need = both ? [6, 5] : [5, 4];
+    const roomyEnough = r => Math.max(r.w, r.h) >= need[0] && Math.min(r.w, r.h) >= need[1];
+    if (big && cand.some(roomyEnough)) cand = cand.filter(roomyEnough);
+    const aim = big ? need[0] * need[1] : 20;
+    cand.sort((u, v) => dOf(u) - dOf(v) || Math.abs(u.w * u.h - aim) - Math.abs(v.w * v.h - aim) || u.id - v.id);
     if (cand.length) give(cand[0], "stairwell");
   }
   for (const [p, where, big] of (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn) {
@@ -1052,15 +1059,25 @@ function nearestWall(walls, x, y, maxD = 1.0, hint = null) {
   return best ? { ax: best.ax, ay: best.ay, nx: best.nx, ny: best.ny, rot: best.rot } : null;
 }
 
+/** where a stairs spot's stairs and landings are (null for older, non-along stairs) */
+const stairGeoOf = q => {
+  if (!q?.along || !q.fit) return null;
+  const n = [q.nx || 0, q.ny || 0], cx = q.mode === "free" ? q.ax : q.ax + n[0] * q.fit.h / 2, cy = q.mode === "free" ? q.ay : q.ay + n[1] * q.fit.h / 2;
+  return stairGeometry(q.stairType ?? "straight", q.fit.w, q.fit.h, cx, cy, q.rot);
+};
+const boxesMeet = (a, b) => a[0] < b[2] - 0.05 && a[2] > b[0] + 0.05 && a[1] < b[3] - 0.05 && a[3] > b[1] + 0.05;
+
 function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs = 0, walls = [], purposeSet = "mixed", floor = 0, floors = 1, basements = 0, dirs = [], anchors = [], stairOf = () => "straight" }) {
   const SR = rng(`${seed}:slots`);
   const keep = new Set(); // cells next to a door must stay free
+  const doorCell = new Set(); // the squares on either side of a doorway: no stair landing may be one of them
+  const doorAt = (x, y) => doorCell.has(`${x},${y}`);
   const doorMid = [];
   for (const d of doors) {
     const mx = (d.x1 + d.x2) / 2, my = (d.y1 + d.y2) / 2;
     doorMid.push([mx, my]);
     const cells = d.dir === "h" ? [[d.x1, d.y1 - 1], [d.x1, d.y1]] : d.dir === "v" ? [[d.x1 - 1, d.y1], [d.x1, d.y1]] : [[Math.floor(mx), Math.floor(my)]];
-    for (const [cx, cy] of cells) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) keep.add(`${cx + dx},${cy + dy}`);
+    for (const [cx, cy] of cells) { doorCell.add(`${cx},${cy}`); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) keep.add(`${cx + dx},${cy + dy}`); }
   }
   const nearDoor = (x, y, d = 1.4) => doorMid.some(([mx, my]) => Math.hypot(mx - x, my - y) < d);
   const slots = [], pool = new Map(), made = new Map(); // made: how many rooms already got each purpose // pool: a purposed room's wall spots, used only to place stairs
@@ -1078,7 +1095,7 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
       if (box && pu !== "general" && PURPOSES[pu] && box.w >= PURPOSES[pu].min[0] && box.h >= PURPOSES[pu].min[1]) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf })) add(s0);
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) add(s0);
       }
     }
     const oldStart = slots.length;
@@ -1173,38 +1190,56 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
     if (rid === undefined || rid < 0) continue;
     const st = { id: slots.length, room: rid, kind: "stairs", ...a.slot, dir: a.dir, floor: floor + (a.dir === "up" ? 1 : -1) };
     st.key = `${st.mode}:${r2(st.ax)},${r2(st.ay)}`;
-    for (let k = slots.length - 1; k >= 0; k--) { const o2 = slots[k]; if ((o2.kind === "stairs" && o2.dir === a.dir) || (o2.room === rid && o2.kind !== "centre" && Math.hypot(o2.ax - a.c.x, o2.ay - a.c.y) < 2.4)) slots.splice(k, 1); }
+    // nothing may stand on the stairs or on either landing (a table from the room's own plan included)
+    let keepOff = [];
+    { const g = stairGeoOf(st); if (g) keepOff = [...g.shapes, g.landLow, g.landHigh]; }
+    const onIt = o2 => keepOff.some(([x0, y0, x1, y1]) => o2.ax > x0 - 0.3 && o2.ax < x1 + 0.3 && o2.ay > y0 - 0.3 && o2.ay < y1 + 0.3);
+    // a flight going the other way that would stand on these stairs or their landings, or have its landings on them, goes elsewhere
+    const clash = o2 => { const g = stairGeoOf(o2); return !!g && [...g.shapes, g.landLow, g.landHigh].some(p => keepOff.some(q => boxesMeet(p, q))); };
+    for (let k = slots.length - 1; k >= 0; k--) { const o2 = slots[k]; if ((o2.kind === "stairs" && (o2.dir === a.dir || clash(o2))) || (o2.room === rid && o2.kind !== "centre" && o2.kind !== "stairs" && Math.hypot(o2.ax - a.c.x, o2.ay - a.c.y) < 2.4) || (o2.kind !== "stairs" && o2.kind !== "light" && onIt(o2))) slots.splice(k, 1); }
     slots.push(st); slots.forEach((q, i) => (q.id = i)); doneDirs.add(a.dir);
   }
   dirs = dirs.filter(d => !doneDirs.has(d)); stairs = Math.max(0, stairs - doneDirs.size);
   if (dirs.length) { const have = new Set(slots.filter(q => q.kind === "stairs" && q.dir).map(q => q.dir)); dirs = dirs.filter(d => !have.has(d)); stairs = dirs.length; } // a stairwell that had no room for a flight: put it on a wall of the biggest room instead
-  // stairs: turn one wall spot in each of the biggest rooms into a stairs spot
-  const stairRooms = [...rooms].sort((a, b) => b.w * b.h - a.w * a.h).slice(0, stairs);
-  for (const [si, r] of stairRooms.entries()) {
-    const taken = slots.filter(q => q.kind === "stairs"); // never on top of (or right beside) the stairs already on this level
-    const cand = (pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall")).filter(sl => !taken.some(q => Math.hypot(q.ax - sl.ax, q.ay - sl.ay) < 3.2));
-    if (cand.length) {
-      // on a plain wall there is room for a ladder or a spiral stair, but not for a grand one
-      const ty0 = dirs[si] ? stairOf(dirs[si] === "up" ? floor : floor - 1) : "straight", ty = ty0 === "grand" ? "straight" : ty0;
-      const fit = ty === "ladder" ? { w: 1, h: 1 } : ty === "spiral" ? { w: 2, h: 2 } : { w: 2.5, h: 1.1 };
-      // the wall spot nearest the middle of the wall where the whole flight, and a square in front of its bottom step, are inside the room
-      const HV = [[1, 0], [0, 1], [-1, 0], [0, -1]], mid = (cand.length - 1) / 2;
-      const roomy = sl => {
-        const h = HV[Math.round((((sl.rot || 0) % 360) + 360) % 360 / 90) % 4], n = [sl.nx || 0, sl.ny || 0], cx = sl.ax + n[0] * fit.h / 2, cy = sl.ay + n[1] * fit.h / 2;
-        for (let a = -fit.w / 2 - 1 + 0.25; a < fit.w / 2; a += 0.5) for (let b = -fit.h / 2 + 0.25; b < fit.h / 2; b += 0.5) {
-          const x = Math.floor(cx + h[0] * a + n[0] * b), y = Math.floor(cy + h[1] * a + n[1] * b);
-          if (x < 0 || y < 0 || x >= cols || y >= rows || roomAt[y * cols + x] !== r.id) return false;
-        }
+  // stairs still to place (no stairwell, or no room in it): a wall spot, in the biggest room that has one where the stairs and both
+  // landings are inside the room, out of doorways and clear of the other stairs and their landings
+  const bySize = [...rooms].sort((a, b) => b.w * b.h - a.w * a.h);
+  for (let si = 0; si < stairs; si++) {
+    const dir = dirs[si];
+    // on a plain wall there is room for a ladder or a spiral stair, but not for a grand, L or U stair (those need a stairwell)
+    const ty0 = dir ? stairOf(dir === "up" ? floor : floor - 1) : "straight", ty = ty0 === "ladder" || ty0 === "spiral" ? ty0 : "straight";
+    const fit = ty === "ladder" ? { w: 1, h: 1 } : ty === "spiral" ? { w: 2, h: 2 } : { w: 2.5, h: STAIRS.straight.depth };
+    const taken = slots.filter(q => q.kind === "stairs"), busy = taken.flatMap(q => { const g = stairGeoOf(q); return g ? [...g.shapes, g.landLow, g.landHigh] : [[q.ax - 1.6, q.ay - 1.6, q.ax + 1.6, q.ay + 1.6]]; });
+    let pick = null, last = null;
+    for (const r of dir ? bySize : bySize.slice(si, si + 1)) {
+      const cand = (pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall")).filter(sl => sl.kind === "wall");
+      if (!cand.length) continue;
+      last ??= { r, st: cand[Math.floor(cand.length / 2)] };
+      if (!dir) break;
+      const inRoom = ([x0, y0, x1, y1]) => {
+        for (let y = Math.floor(y0 + 0.05); y <= Math.floor(y1 - 0.05); y++) for (let x = Math.floor(x0 + 0.05); x <= Math.floor(x1 - 0.05); x++)
+          if (x < 0 || y < 0 || x >= cols || y >= rows || roomAt[y * cols + x] !== r.id || doorAt(x, y)) return false;
         return true;
       };
-      const order = cand.map((sl, i) => [sl, Math.abs(i - mid)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
-      const st = (dirs[si] && order.find(roomy)) || cand[Math.floor(cand.length / 2)]; st.kind = "stairs"; st.along = true; st.fit = fit; // a flight along the wall
-      if (dirs[si]) { st.dir = dirs[si]; st.floor = floor + (dirs[si] === "up" ? 1 : -1); st.stairType = ty; } // on a level in a stack: the first stairs go up (if there is a level above), the next go down
-      if (pool.has(r.id)) { st.id = slots.length; slots.push(st); }
-      // stairs are up to two squares wide and a square and a half deep: clear the spots next to them
-      for (let k = slots.length - 1; k >= 0; k--) { const o2 = slots[k]; if (o2.room === r.id && o2.kind !== "centre" && o2.kind !== "stairs" && Math.hypot(o2.ax - st.ax - st.nx * 0.8, o2.ay - st.ay - st.ny * 0.8) < 2.1) slots.splice(k, 1); }
-      slots.forEach((q, i) => (q.id = i));
+      const roomy = sl => {
+        const n = [sl.nx || 0, sl.ny || 0], g = stairGeometry(ty, fit.w, fit.h, sl.ax + n[0] * fit.h / 2, sl.ay + n[1] * fit.h / 2, sl.rot), parts = [...g.shapes, g.landLow, g.landHigh];
+        return parts.every(inRoom) && !parts.some(p => busy.some(q => boxesMeet(p, q)));
+      };
+      const mid = (cand.length - 1) / 2, sl = cand.map((c, i) => [c, Math.abs(i - mid)]).sort((p, q) => p[1] - q[1]).map(p => p[0]).find(roomy);
+      if (sl) { pick = { r, st: sl }; break; }
     }
+    pick ??= last; if (!pick) continue;
+    const { r, st } = pick;
+    st.kind = "stairs"; st.along = true; st.fit = fit; // a flight along the wall
+    if (dir) { st.dir = dir; st.floor = floor + (dir === "up" ? 1 : -1); st.stairType = ty; } // on a level in a stack: the first stairs go up (if there is a level above), the next go down
+    if (pool.has(r.id)) { st.id = slots.length; slots.push(st); }
+    // nothing may stand on the stairs or their landings, or crowd them
+    const g = stairGeoOf(st), parts = g ? [...g.shapes, g.landLow, g.landHigh] : [];
+    for (let k = slots.length - 1; k >= 0; k--) {
+      const o2 = slots[k]; if (o2.kind === "stairs" || o2.kind === "light") continue;
+      if (parts.some(([x0, y0, x1, y1]) => o2.ax > x0 - 0.3 && o2.ax < x1 + 0.3 && o2.ay > y0 - 0.3 && o2.ay < y1 + 0.3) || (o2.room === r.id && o2.kind !== "centre" && Math.hypot(o2.ax - st.ax - st.nx * 0.8, o2.ay - st.ay - st.ny * 0.8) < 2.1)) slots.splice(k, 1);
+    }
+    slots.forEach((q, i) => (q.id = i));
   }
   // corridors: one slot every fourth cell along the middle of the run
   let n = 0;

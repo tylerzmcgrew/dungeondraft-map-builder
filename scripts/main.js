@@ -2,6 +2,7 @@ import { mountBuilder } from "./ui.js";
 import { bakeMap, bakeRoof, chimneyPlaces, canvasToBlob, wallThickness, secretDoorTexture } from "./bake.js";
 import { wallData, propTiles, propLights } from "./build.js";
 import { makePlan, buildLayout, rollDoors } from "./layout.js";
+import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 
@@ -373,18 +374,15 @@ async function linkStairsCore(scene, made, cell, S) {
       const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, name = `Stairs ${levelLabel(lo.level.f)} <-> ${levelLabel(hi.level.f)}`;
       const base = { name, color: "#4aa3ff", levels: [lo.level.id, hi.level.id], elevation: { bottom: lo.level.bottom, top: hi.level.bottom, topInclusive: true }, _lo: lo };
       if (s.along) {
-        // a flight along a wall: hv points from the bottom step to the top step, nv from the wall into the room
-        const hv = [[1, 0], [0, 1], [-1, 0], [0, -1]][q], nv = s.nx || s.ny ? [Math.sign(s.nx || 0), Math.sign(s.ny || 0)] : [[0, 1], [-1, 0], [0, -1], [1, 0]][q];
-        const FL = s.fit?.w ?? 3, D = s.fit?.h ?? 1.1, cx = s.mode === "free" ? s.ax : s.ax + nv[0] * D / 2, cy = s.mode === "free" ? s.ay : s.ay + nv[1] * D / 2;
-        const w = Math.abs(hv[0]) * FL + Math.abs(nv[0]) * D, h = Math.abs(hv[1]) * FL + Math.abs(nv[1]) * D;
-        docs.push({ ...base, shapes: [{ type: "rectangle", x: Math.round((cx - w / 2) * cell), y: Math.round((cy - h / 2) * cell), width: Math.round(w * cell), height: Math.round(h * cell), rotation: 0, hole: false }],
-          flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, nx: hv[0], ny: hv[1], len: Math.round(FL * cell), ox: nv[0], oy: nv[1], depth: Math.round(D * cell) } }, _hi: hi });
-        // railings, as walls that stop movement but not sight: below, the flight can only be stepped on at its bottom step;
-        // above, the opening is railed along its open side and its bottom end, leaving the square at the top step as the way in
-        const pt = (a, b) => [Math.round((cx + hv[0] * a + nv[0] * b) * cell), Math.round((cy + hv[1] * a + nv[1] * b) * cell)];
-        const F0 = pt(-FL / 2, -D / 2), F1 = pt(-FL / 2, D / 2), H0 = pt(FL / 2, -D / 2), H1 = pt(FL / 2, D / 2), H1in = pt(FL / 2 - 1, D / 2);
-        // (a ladder needs none: it is climbed from in front, and the hatch above is a hole you step into from any side)
-        if (s.stairType !== "ladder") for (const [lv, c] of [[lo, [...F1, ...H1]], [lo, [...H1, ...H0]], [hi, [...F1, ...H1in]], [hi, [...F0, ...F1]]]) if (c[0] !== c[2] || c[1] !== c[3]) rails.push({ lv, c });
+        // a stair along a wall, laid out by stairs.js: its region (one rectangle, or two for an L), the railings on each floor,
+        // and where a token comes off at the top and at the bottom
+        const type = s.stairType ?? "straight", W = s.fit?.w ?? 3, H = s.fit?.h ?? 1.1, nv = s.nx || s.ny ? [Math.sign(s.nx || 0), Math.sign(s.ny || 0)] : null;
+        const cx = s.mode === "free" || !nv ? s.ax : s.ax + nv[0] * H / 2, cy = s.mode === "free" || !nv ? s.ay : s.ay + nv[1] * H / 2;
+        const g = stairGeometry(type, W, H, cx, cy, s.rot), px = v => Math.round(v * cell);
+        docs.push({ ...base, shapes: g.shapes.map(([x0, y0, x1, y1]) => ({ type: "rectangle", x: px(x0), y: px(y0), width: px(x1) - px(x0), height: px(y1) - px(y0), rotation: 0, hole: false })),
+          flags: { [MOD]: { stairs: "pair", lo: lo.level.id, hi: hi.level.id, kind: type, up: g.up.map(px), down: g.down.map(px) } }, _hi: hi });
+        // railings stop movement but not sight; they are drawn in the pictures in the same places
+        for (const [lv, list] of [[lo, g.railsLow], [hi, g.railsHigh]]) for (const c of list.map(v => v.map(px))) if (c[0] !== c[2] || c[1] !== c[3]) rails.push({ lv, c });
         continue;
       }
       const fw = s.fit?.w ?? 1.6, fh = s.fit?.h ?? 2.2, turned = q % 2 === 1;
@@ -545,6 +543,15 @@ class OpenerMenu extends ApplicationV2 {
  * Taking the stairs carries the token along the flight: it arrives at the end opposite to the one it stepped on at, going up or down.
  * (Tokens almost always step on from the room end, so a fixed "up lands here, down lands there" rule left one direction barely moving.)
  */
+/** Put a token on a spot of the stairs at once. A plain update counts as walking there, so a railing in between (the inner rail of an
+ * L or a U) would stop it partway: "displace" moves it without walls, the way Foundry moves a token that is pushed. */
+async function placeOnStairs(doc, x, y) {
+  if (typeof doc.move === "function" && CONFIG.Token?.movement?.actions?.displace) {
+    try { await doc.move([{ x, y, action: "displace" }], { animate: false, ddmbStairs: true }); return; } catch (e) { console.warn("Map Builder: could not displace the token, moving it instead", e); }
+  }
+  await doc.update({ x, y }, { animate: false, ddmbStairs: true });
+}
+
 Hooks.on("updateToken", async (doc, changes, options, userId) => {
   try {
     if (userId !== game.user.id || options?.ddmbStairs || !foundry.utils.hasProperty(changes, "level")) return;
@@ -558,14 +565,20 @@ Hooks.on("updateToken", async (doc, changes, options, userId) => {
     if ((doc.level?.id ?? doc.level) !== lvl) return; // it moved on to another floor
     for (const reg of scene.regions ?? []) {
       const f = reg.flags?.[MOD]?.stairs === "pair" ? reg.flags[MOD] : null; if (!f || (f.lo !== lvl && f.hi !== lvl)) continue;
-      const sh = reg.shapes?.[0]; if (!sh || cx < sh.x - 1 || cx > sh.x + sh.width + 1 || cy < sh.y - 1 || cy > sh.y + sh.height + 1) continue;
+      if (!(reg.shapes ?? []).some(sh => cx >= sh.x - 1 && cx <= sh.x + sh.width + 1 && cy >= sh.y - 1 && cy <= sh.y + sh.height + 1)) continue;
+      if (f.up && f.down) { // arrive on the top step going up, on the bottom step going down
+        const [ax, ay] = lvl === f.hi ? f.up : f.down, tx = Math.round(ax - doc.width * g / 2), ty = Math.round(ay - doc.height * g / 2);
+        if (Math.hypot(tx - doc.x, ty - doc.y) > g * 0.3) await placeOnStairs(doc, tx, ty);
+        return;
+      }
+      const sh = reg.shapes[0]; // stairs built by 0.35: carry the token to the other end of the flight
       const e = Math.max(0, f.len / 2 - g / 2), mx0 = sh.x + sh.width / 2, my0 = sh.y + sh.height / 2;
       // a flight along a wall: come off on its open side (the room side), where the way on and off is, not against the wall
       const o = f.depth ? Math.max(0, f.depth / 2 - g / 2) : 0, mx = mx0 + (f.ox ?? 0) * o, my = my0 + (f.oy ?? 0) * o;
       // which end it stepped on at, along the flight (nx, ny: from the bottom step to the top step, or for older stairs from the wall into the room)
       const along = (cx - mx0) * f.nx + (cy - my0) * f.ny, sign = along < -0.5 ? 1 : -1;
       const tx = Math.round(mx + sign * f.nx * e - doc.width * g / 2), ty = Math.round(my + sign * f.ny * e - doc.height * g / 2);
-      if (Math.hypot(tx - doc.x, ty - doc.y) > g * 0.3) await doc.update({ x: tx, y: ty }, { animate: false, ddmbStairs: true });
+      if (Math.hypot(tx - doc.x, ty - doc.y) > g * 0.3) await placeOnStairs(doc, tx, ty);
       return;
     }
   } catch (e) { console.warn("Map Builder: could not move the token along the stairs", e); }
