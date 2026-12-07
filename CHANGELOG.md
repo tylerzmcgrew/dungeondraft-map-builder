@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.38.0
+- Caves: every cave level, basements included, is now one cave with one rough outline. Before, a cave basement was cave rooms joined by straight hallways, and in about a third of them a room was cut off. The room the stairs come down into is roughened with the rest, with straight walls kept round the stairs and their landings.
+- Caves: the rough edge can no longer pinch a passage shut. Every passage keeps a clear core about two thirds of a square wide.
+- Round rooms in dungeons: a doorway that a corridor meets at a slant, or right beside another doorway, is now opened out too, stopping short of the other doorway. Where two corridors reach the same part of a round room, the side wall of one no longer runs across the other's floor.
+- In tests of 300 cave levels and 200 other dungeons, compared with 0.36.0: cave levels with a room cut off went from 70 to 2, cave levels with a stray wall piece from 144 to 0 (most of those were the checker reading cave outlines wrong, now fixed), and round-room dungeons with a sealed room from 19 in 100 to 1.
+- Better Levels: with Baileywiki Better Levels on, 0.37.0's floor surfaces drew grey square blocks over every level. The surfaces now mark only the floor of each level, and the map shows as it should.
+- Design with AI: a new **Bundle size** choice. **Short** (the default, about 50,000 characters) fits one message of a free AI chat; **Medium** is about 120,000; **Everything** lists every object. All of your packs share the room, big packs getting more lines than small ones. With all 20 test packs, the bundle went from 363,000 characters to 49,000 (Short).
+- Design with AI: packs whose names start the same (TC..., WFW...) are put in one style group when you have not set one, so the AI keeps to packs that belong together. The Style box shows the guess. Lines in the bundle are shorter (tags the name already says are left out).
+
 ## 0.37.0
 - Wizard towers are round. A tower is one round room on every floor (study, library, workroom, bedroom, with a ritual room at the top), with:
   - furniture standing flat against the curved wall, and a rug or ritual circle in the middle;

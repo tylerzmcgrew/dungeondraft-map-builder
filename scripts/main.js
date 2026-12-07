@@ -438,7 +438,7 @@ async function addFloorSurfaces(scene, made, cell, S, aboveIds) {
   const created = await scene.createEmbeddedDocuments("Region", withFlags(docs.map(d => d.doc), S, LINK_RECEIVE));
   for (const [i, reg] of created.entries()) {
     docs[i].m.docs.Region.push(reg);
-    await reg.createEmbeddedDocuments("RegionBehavior", [{ name: "Define Surface", type: "defineSurface", system: { placement: "both", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false } }]);
+    await reg.createEmbeddedDocuments("RegionBehavior", [{ name: "Define Surface", type: "defineSurface", system: { placement: "bottom", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false } }]);
   }
 }
 

@@ -11,7 +11,7 @@ import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
 import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
-import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf } from "./aipack.js";
+import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf, BUNDLE_SIZES, guessGroups } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
@@ -1271,7 +1271,7 @@ export function mountBuilder(root, ctx) {
   };
   const myPacks = () => [...new Set((S.items ?? []).filter(i => i.packSlug !== "map-builder-basics").map(i => i.packSlug))].sort();
   const setProfile = (slug, key, val) => { S.packProfiles[slug] = { ...profileOf(S.packProfiles, slug), [key]: val }; saveProfiles(); };
-  const bundleText = () => buildBundle({ brief: S.aiBrief, items: S.items ?? [], profiles: S.packProfiles, slugs: [...(S.aiPacks ?? new Set(myPacks()))] });
+  const bundleText = () => buildBundle({ brief: S.aiBrief, items: S.items ?? [], profiles: S.packProfiles, slugs: [...(S.aiPacks ?? new Set(myPacks()))], size: S.aiSize ?? localStorage.getItem("ddmb.aiSize") ?? "short" });
   /** Save a text file. Foundry's own save function first (it works in the desktop app and every browser), then a plain download link. */
   const download = (name, text) => {
     try { if (ctx.saveFile) { ctx.saveFile(name, text); return notify(`Saving ${name}. Look in your Downloads folder. If nothing appears, press "Show text" and copy it from there.`); } } catch (e) { console.warn("Map Builder: saveFile failed", e); }
@@ -1312,8 +1312,10 @@ export function mountBuilder(root, ctx) {
           el("label", { title: "How good this pack looks. The AI is asked to use the best-looking packs, and a mix never takes the best with the worst." }, "Quality ", sel(slug, "rank", [[1, "1 (rough)"], [2, "2"], [3, "3 (ok)"], [4, "4"], [5, "5 (best)"]])),
           el("label", {}, "View ", sel(slug, "view", [["top-down", "Top-down"], ["angled", "Angled"]])),
           el("label", { title: "Whether the pictures have shadows drawn into them" }, "Shadows ", sel(slug, "shadows", [["none", "None"], ["baked", "Drawn in"]])),
-          el("label", { title: "Packs with the same name here are meant to be mixed. Leave empty to let the AI decide." }, "Style ", el("input", { type: "text", size: 8, placeholder: "e.g. scifi", value: profileOf(S.packProfiles, slug).group, onchange: e => setProfile(slug, "group", e.target.value.trim()) })),
+          el("label", { title: "Packs with the same name here are meant to be mixed. Left empty, packs whose names start the same (TC..., WFW...) are put together." }, "Style ", el("input", { type: "text", size: 8, value: profileOf(S.packProfiles, slug).group, placeholder: guessGroups(packs)[slug] ? `${guessGroups(packs)[slug]} (guessed)` : "e.g. scifi", onchange: e => setProfile(slug, "group", e.target.value.trim()) })),
           el("label", { title: "Automatic: a stair picture drawn the other way round from the spot (tall where the spot is wide) gets a quarter turn. Pick a turn if every stair in this pack is drawn another way." }, "Stairs turn ", sel(slug, "stairRot", [[0, "Automatic"], [90, "90°"], [180, "180°"], [270, "270°"]]))))),
+      el("label", { class: "ddmb-num", style: "display:block", title: "A big set of packs makes a very long bundle. Short shows a few of every kind of furniture from each pack, enough for a good design, and fits in one message of a free AI chat." }, "Bundle size ",
+        el("select", { onchange: e => { S.aiSize = e.target.value; try { localStorage.setItem("ddmb.aiSize", S.aiSize); } catch (er) {} } }, ...Object.entries(BUNDLE_SIZES).map(([k, v]) => el("option", { value: k, selected: (S.aiSize ?? localStorage.getItem("ddmb.aiSize") ?? "short") === k }, v.label)))),
       el("div", { class: "ddmb-row" },
         el("button", { type: "button", disabled: !packs.length, onclick: async () => notify((await copyText(bundleText())) ? "Bundle copied. Paste it into your AI chat." : "Could not copy. Use Download instead.", false) }, el("i", { class: "fa-solid fa-copy" }), " Copy bundle"),
         el("button", { type: "button", disabled: !packs.length, onclick: () => download("map-builder-bundle.txt", bundleText()) }, el("i", { class: "fa-solid fa-download" }), " Download .txt"),

@@ -40,7 +40,8 @@ function group(items, category) {
   const common = t => mine.length > 20 && seen.get(t) > mine.length * 0.4; // a tag nearly every item has (the pack's own name) says nothing
   for (const i of mine) {
     const k = `${i.packSlug}|${family(i.name)}`, g = m.get(k);
-    if (g) g.n++; else m.set(k, { name: i.name, pack: i.packSlug, n: 1, tags: tagsOf(i).filter(t => !common(t)).slice(0, 3) });
+    const words = norm(i.name).toLowerCase(); // a tag the name already says adds nothing
+    if (g) g.n++; else m.set(k, { name: i.name, pack: i.packSlug, n: 1, tags: tagsOf(i).filter(t => !common(t) && !words.includes(norm(t).toLowerCase())).slice(0, 2) });
   }
   return [...m.values()];
 }
@@ -57,7 +58,27 @@ function sample(list, max) {
 }
 
 /** Everything the AI needs, as one piece of text. */
-export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 700 }) {
+/** How long a bundle may be, in characters. Free AI chats take about 50,000 characters in one message. */
+export const BUNDLE_SIZES = { short: { chars: 50000, label: "Short (about 50,000 characters, for free AI chats)" }, medium: { chars: 120000, label: "Medium (about 120,000 characters)" }, full: { chars: Infinity, label: "Everything (can be very long)" } };
+/** Packs from one maker usually share a style: when you have not set a style group, packs whose names start the same (TC..., WFW...) are put together. */
+export function guessGroups(slugs) {
+  const head = s => (String(s).split(/[_\s-]+/)[0] ?? "").replace(/\d+$/, "").toUpperCase();
+  const count = new Map(); for (const s of slugs) { const h = head(s); if (h.length >= 2) count.set(h, (count.get(h) ?? 0) + 1); }
+  return Object.fromEntries(slugs.map(s => [s, count.get(head(s)) > 1 ? head(s) : ""]));
+}
+export function buildBundle({ brief, items, profiles = {}, slugs, size = "short", maxPerPack = null }) {
+  const limit = BUNDLE_SIZES[size]?.chars ?? BUNDLE_SIZES.short.chars;
+  if (maxPerPack != null || limit === Infinity) return buildBundle0({ brief, items, profiles, slugs, maxPerPack: maxPerPack ?? Infinity });
+  // share the room between the packs: a big pack gets more lines than a small one, but not so many that the small ones vanish
+  let budget = 4000, text = "";
+  for (let k = 0; k < 8; k++) {
+    text = buildBundle0({ brief, items, profiles, slugs, budget });
+    if (text.length <= limit) { if (k === 0) return text; break; }
+    budget = Math.floor(budget * (limit / text.length) * 0.93);
+  }
+  return text;
+}
+function buildBundle0({ brief, items, profiles = {}, slugs, maxPerPack = Infinity, budget = null }) {
   const use = items.filter(i => slugs.includes(i.packSlug));
   const out = [];
   out.push(`# Task\nYou are helping design a building for a Foundry VTT map generator ("Dungeondraft Map Builder"). Design the building described below using ONLY the assets listed at the end, then answer with ONE JSON object in the format given. Reply with the JSON only (a code block is fine), no other text.`);
@@ -121,13 +142,16 @@ Steps ("ops"), in the order they are laid out. Any step can have "chance" (0 to 
 "ground" is the ground floor's rooms; "upper" the rooms of floors above (empty: same as ground); "fillers" and "upfill" are rooms used to fill leftover space on the ground floor and above. A kit's building replaces the building type: set "building.buildingType" to the kit's id, and you may list built-in rooms in it too. A role in "roles" must also be filled in "kinds". Do not list "stairwell" or hallways: the module adds the stairwell and halls itself, in the same place on every floor.
 Keep a kit to 3 to 8 rooms with 3 to 8 steps each. Then fill the furniture kinds your rooms use (including new roles) in "kinds".`);
   out.push(`# Layouts\n- house: hallways with rooms off them, an entrance, rooms that suit the building type. Can have floors above and levels underneath.\n- building: rooms that share walls, no hallways.\n- dungeon: rooms joined by corridors.`);
-  const slugsUsed = [...new Set(use.map(i => i.packSlug))];
-  out.push(`# Pack profiles\n${slugsUsed.map(s => { const p = profileOf(profiles, s); return `- ${s}: quality rank ${p.rank}/5, ${p.view}, shadows ${p.shadows}${p.group ? `, style group "${p.group}"` : ""}`; }).join("\n")}`);
+  const slugsUsed = [...new Set(use.map(i => i.packSlug))], guessed = guessGroups(slugsUsed);
+  out.push(`# Pack profiles\n${slugsUsed.map(s => { const p = profileOf(profiles, s), g = p.group || guessed[s]; return `- ${s}: quality rank ${p.rank}/5, ${p.view}, shadows ${p.shadows}${g ? `, style group "${g}"${p.group ? "" : " (guessed from the pack names)"}` : ""}`; }).join("\n")}`);
+  const groups = new Map(); for (const cat of ["patterns", "walls", "objects"]) for (const s of slugsUsed) { const l = group(use.filter(i => i.packSlug === s), cat); if (l.length) groups.set(`${cat}|${s}`, l); }
+  const weight = new Map([...groups].map(([k, l]) => [k, Math.sqrt(l.length)])), wsum = [...weight.values()].reduce((a, b) => a + b, 0) || 1;
+  const capOf = k => budget == null ? maxPerPack : Math.max(25, Math.round(budget * weight.get(k) / wsum));
   for (const [cat, label] of [["patterns", "PATTERNS (floors)"], ["walls", "WALLS"], ["objects", "OBJECTS"]]) {
     for (const s of slugsUsed) {
-      let list = group(use.filter(i => i.packSlug === s), cat); if (!list.length) continue;
-      const total = list.length;
-      if (list.length > maxPerPack) list = sample(list, maxPerPack);
+      let list = groups.get(`${cat}|${s}`); if (!list) continue;
+      const total = list.length, cap = capOf(`${cat}|${s}`);
+      if (list.length > cap) list = sample(list, cap);
       out.push(`# ${label} from "${s}"${list.length < total ? ` (${list.length} of ${total} shown: a few of every kind of furniture)` : ""}\n${list.map(g => `${g.name}${g.n > 1 ? ` (x${g.n} variants)` : ""}${g.tags.length ? ` [${g.tags.join(", ")}]` : ""}`).join("\n")}`);
     }
   }

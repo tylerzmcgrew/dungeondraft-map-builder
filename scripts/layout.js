@@ -522,6 +522,7 @@ export function generate(seed, opts = {}) {
 export function strayWalls(L) {
   const inLoops = (loops, x, y) => { let c = 0; for (const lp of loops) if (pointInPoly(lp, x, y)) c++; return c % 2 === 1; };
   const spaceAt = (x, y) => {
+    if (L.union) return inLoops(L.floorExt[0].loops, x, y) ? "u" : null; // a cave level: the floor is exactly what its outline holds
     const cx = Math.floor(x), cy = Math.floor(y);
     if (cx >= 0 && cy >= 0 && cx < L.cols && cy < L.rows) {
       const i = cy * L.cols + cx, t = L.type[i];
@@ -767,8 +768,9 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
   // doors in shaped rooms: find where the two sides of the corridor meet the outline
   const solid = new Set(); // room cells that need their own walls (a door that could not be put on the outline)
   const chordDoors = [], extraWalls = [], floorExt = [], gaps = new Map();
+  const strips = new Map(polyDoors.map(q => [q, stripOf(q)]));
   for (const pd of polyDoors) {
-    const { S, hits, lanes } = stripOf(pd);
+    const { S, hits, lanes } = strips.get(pd);
     if (!lanes.length || !hits[0] || !hits[1] || Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) < 0.2) { // could not find the outline: plain door on the cell edge
       doorEdges.add(between(pd.a.x, pd.a.y, pd.b.x, pd.b.y));
       solid.add(`${pd.a.x},${pd.a.y}`);
@@ -780,21 +782,28 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
     // a corridor that meets a round room off its middle cuts only a sliver of the outline: open it out along the curve to a full square
     // (the corridor's side walls run on to the new edges), or the room behind it looks sealed and a token can hardly get through
     const rm = rooms[pd.room];
-    const besideOther = polyDoors.some(q => q !== pd && q.room === pd.room && Math.hypot(q.a.x - pd.a.x, q.a.y - pd.a.y) <= 2.1); // two doorways side by side share the curve
-    if (rm?.shape === "round" && !besideOther && Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) < 0.95) {
+    if (rm?.shape === "round" && Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) < 0.95) {
       const poly = polys[pd.room], cx = rm.x + rm.w / 2, cy = rm.y + rm.h / 2;
       const out = th => { let best = null; poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length], ex = b.x - a.x, ey = b.y - a.y, dx = Math.cos(th), dy = Math.sin(th), den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) return; const t = ((a.x - cx) * ey - (a.y - cy) * ex) / den, u = ((a.x - cx) * dy - (a.y - cy) * dx) / den; if (t > 0 && u >= -1e-9 && u <= 1 + 1e-9 && (!best || t < best.t)) best = { x: cx + t * dx, y: cy + t * dy, t: 1, i }; }); return best; };
-      let a0 = Math.atan2(hits[0].y - cy, hits[0].x - cx), a1 = Math.atan2(hits[1].y - cy, hits[1].x - cx);
+      const ang = h => Math.atan2(h.y - cy, h.x - cx), dAng = (p, q) => Math.abs(((p - q + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+      let a0 = ang(hits[0]), a1 = ang(hits[1]);
       if (a1 - a0 > Math.PI) a1 -= 2 * Math.PI; else if (a0 - a1 > Math.PI) a1 += 2 * Math.PI;
-      const sgn = a1 >= a0 ? 1 : -1, was = [hits[0], hits[1]];
-      for (let k = 0; k < 60; k++) {
-        const h0 = out(a0), h1 = out(a1); if (!h0 || !h1) break;
-        hits[0] = h0; hits[1] = h1; if (Math.hypot(h0.x - h1.x, h0.y - h1.y) >= 1) break;
-        a0 -= sgn * 0.02; a1 += sgn * 0.02;
+      const sgn = a1 >= a0 ? 1 : -1, mid = (a0 + a1) / 2;
+      // the other doorways into this room: the widening stops short of them
+      const others = polyDoors.filter(q => q !== pd && q.room === pd.room).map(q => strips.get(q)).filter(st => st?.hits?.[0] && st.hits[1]).map(st => [ang(st.hits[0]), ang(st.hits[1])]);
+      const nearOther = th => others.some(([p, q]) => { const span = dAng(p, q), m = Math.atan2(Math.sin(p) + Math.sin(q), Math.cos(p) + Math.cos(q)); return dAng(th, m) < span / 2 + 0.08; });
+      // nor where its side wall would cross a corridor's floor (the corridor runs on past the room)
+      const onHall = (k, h) => [0.25, 0.5, 0.75].some(f => { const x = Math.floor(S[k].x + (h.x - S[k].x) * f), y = Math.floor(S[k].y + (h.y - S[k].y) * f); return inside(x, y) && type[idx(x, y)] === 2 && !(Math.abs(S[k].x + (h.x - S[k].x) * f - S[k].x) < 0.02 && Math.abs(S[k].y + (h.y - S[k].y) * f - S[k].y) < 0.02); });
+      const A = [a0, a1], stop = [false, false];
+      for (let step = 0; step < 80 && !(stop[0] && stop[1]); step++) {
+        if (Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) >= 1) break;
+        for (const k of [0, 1]) {
+          if (stop[k]) continue;
+          const th = A[k] + (k ? sgn : -sgn) * 0.02, h = out(th);
+          if (!h || nearOther(th) || dAng(th, mid) > 1.2 || onHall(k, h)) { stop[k] = true; continue; }
+          A[k] = th; hits[k] = h;
+        }
       }
-      // not where the corridor runs on past the room (its side wall would then cross the corridor's own floor)
-      const onHall = k => { const mx = (S[k].x + hits[k].x) / 2, my = (S[k].y + hits[k].y) / 2, x = Math.floor(mx), y = Math.floor(my); return inside(x, y) && type[idx(x, y)] === 2; };
-      if (onHall(0) || onHall(1)) { hits[0] = was[0]; hits[1] = was[1]; }
     }
     const owner = "c" + pd.link;
     chordDoors.push({ dir: "d", x1: r2(hits[0].x), y1: r2(hits[0].y), x2: r2(hits[1].x), y2: r2(hits[1].y), rooms: [pd.room, -1], cave: isCave(pd.link) || rooms[pd.room]?.shape === "cave" });
@@ -1010,7 +1019,18 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
     }
     for (const s of joined) walls.push({ dir: "d", x1: r2(s.x1), y1: r2(s.y1), x2: r2(s.x2), y2: r2(s.y2), owner: "r" + r.id });
   }
-  for (const w of extraWalls) walls.push(w);
+  // two corridors that reach the same stretch of a round room have overlapping mouths: the side wall of one must not run across the other's floor
+  const mouths = floorExt.filter(e => e.pts && e.owner?.[0] === "c");
+  for (const w of extraWalls) {
+    const others = mouths.filter(e => e.owner !== w.owner); if (!others.length || w.owner?.[0] !== "c") { walls.push(w); continue; }
+    const at = t => ({ x: w.x1 + (w.x2 - w.x1) * t, y: w.y1 + (w.y2 - w.y1) * t }), inOther = t => { const q = at(t); return others.some(e => pointInPoly(e.pts, q.x, q.y)); };
+    const N = 20; let t0 = null;
+    for (let k = 0; k <= N; k++) {
+      const t = (k + 0.5) / N, open = k < N && !inOther(t);
+      if (open && t0 === null) t0 = k / N;
+      if (!open && t0 !== null) { const t1 = k / N, a = at(t0), b = at(t1); if (Math.hypot(b.x - a.x, b.y - a.y) > 0.05) walls.push({ ...w, x1: r2(a.x), y1: r2(a.y), x2: r2(b.x), y2: r2(b.y) }); t0 = null; }
+    }
+  }
   for (const w of caveWalls) walls.push(w);
   const doors = [
     ...doorList.map(d => {
@@ -1062,7 +1082,8 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
   const slots = makeSlots({ towerSides: plan.towerSides, rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
   const res = { opts: o, seed: String(seed), cols, rows, type, roomAt, corrAt, rooms, links, walls, doors, slots, floorExt, caveCell, paths: pending };
   res.windows = WINDOW_GAP[o.windows] && (o.floor | 0) >= 0 && (o.layout === "house" || o.layout === "building") ? placeWindows(res, o.windows) : [];
-  if (rooms.length && rooms.every(r => r.shape === "cave" && r.poly)) caveUnion(res, seed, rings, o);
+  // a cave level is one rough outline round all of it; a plain room on it (the one the stairs from above come down into) is roughened with the rest
+  if (rooms.length && rooms.every(r => (r.shape === "cave" && r.poly) || (o.shapes === "cave" && !r.poly && !r.hall)) && rooms.some(r => r.shape === "cave")) caveUnion(res, seed, rings, o);
   return res;
 }
 
@@ -1187,7 +1208,8 @@ function caveUnion(L, seed, rings, o) {
   const F = 8, { cols, rows, rooms, type } = L, W = cols * F + 1, H = rows * F + 1;
   let m = new Float32Array(W * H);
   const mark = (x, y, v = 1) => { const i = Math.round(x * F), j = Math.round(y * F); if (i >= 0 && j >= 0 && i < W && j < H) m[j * W + i] = v; };
-  for (const r of rooms) for (let y = Math.floor(r.y * F); y <= (r.y + r.h) * F; y++) for (let x = Math.floor(r.x * F); x <= (r.x + r.w) * F; x++) if (pointInPoly(r.poly, x / F, y / F)) m[y * W + x] = 1;
+  const polyOf = r => r.poly ?? [{ x: r.x, y: r.y }, { x: r.x + r.w, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, { x: r.x, y: r.y + r.h }];
+  for (const r of rooms) { const pg = polyOf(r); for (let y = Math.floor(r.y * F); y <= (r.y + r.h) * F; y++) for (let x = Math.floor(r.x * F); x <= (r.x + r.w) * F; x++) if (pointInPoly(pg, x / F, y / F)) m[y * W + x] = 1; }
   // the stairs and both their landings are cut out of the rock (half a square more all round, so the rough wall stays clear of them),
   // so a token can always step on at the bottom going up and at the top going down
   for (const st of L.slots.filter(q => q.kind === "stairs" && q.along)) {
@@ -1197,7 +1219,7 @@ function caveUnion(L, seed, rings, o) {
       for (let y = Math.max(0, Math.floor(y0 + 0.05)); y <= Math.min(rows - 1, Math.floor(y1 - 0.05)); y++) for (let x = Math.max(0, Math.floor(x0 + 0.05)); x <= Math.min(cols - 1, Math.floor(x1 - 0.05)); x++) if (!type[y * cols + x]) type[y * cols + x] = 2;
     }
   }
-  const roomAtPt = (x, y) => rooms.find(r => pointInPoly(r.poly, x, y));
+  const roomAtPt = (x, y) => rooms.find(r => pointInPoly(polyOf(r), x, y));
   for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
     if (type[cy * cols + cx] !== 2) continue;
     for (let y = cy * F; y <= (cy + 1) * F; y++) for (let x = cx * F; x <= (cx + 1) * F; x++) m[y * W + x] = 1;
@@ -1224,6 +1246,22 @@ function caveUnion(L, seed, rings, o) {
   const noise = (x, y, sc) => { const u = x / sc, v = y / sc, gx = Math.floor(u), gy = Math.floor(v), fx = u - gx, fy = v - gy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy); const a = lat(gx, gy, sc), b = lat(gx + 1, gy, sc), c = lat(gx, gy + 1, sc), d = lat(gx + 1, gy + 1, sc); return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy; };
   const nz = new Float32Array(W * H);
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) nz[j * W + i] = m[j * W + i] - 0.5 + ((noise(i / F, j / F, 1.1) * 0.65 + noise(i / F, j / F, 0.5) * 0.35) - 0.5) * 0.7;
+  // the rough edge must never pinch a passage shut: keep a clear core (two thirds of a square wide) from each passage square to the next
+  // and on into the rooms it joins
+  const core = (x1, y1, x2, y2, rad = 0.34) => {
+    const i0 = Math.max(0, Math.floor((Math.min(x1, x2) - rad) * F)), i1 = Math.min(W - 1, Math.ceil((Math.max(x1, x2) + rad) * F));
+    const j0 = Math.max(0, Math.floor((Math.min(y1, y2) - rad) * F)), j1 = Math.min(H - 1, Math.ceil((Math.max(y1, y2) + rad) * F));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (segDist(i / F, j / F, x1, y1, x2, y2) <= rad && nz[j * W + i] < 0.12) nz[j * W + i] = 0.12;
+  };
+  for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
+    if (type[cy * cols + cx] !== 2) continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+      const t = type[ny * cols + nx];
+      if (t === 2 && (dx > 0 || dy > 0)) core(cx + 0.5, cy + 0.5, nx + 0.5, ny + 0.5);
+      else if (t === 1) { const r = rooms[L.roomAt[ny * cols + nx]], tx = r?.lab ?? (r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null); if (tx) { const len = Math.hypot(tx.x - cx - 0.5, tx.y - cy - 0.5) || 1, k = Math.min(1, 2.5 / len); core(cx + 0.5, cy + 0.5, cx + 0.5 + (tx.x - cx - 0.5) * k, cy + 0.5 + (tx.y - cy - 0.5) * k); } }
+    }
+  }
   // marching squares on the field nz (inside where > 0)
   const segs = [], P = (i, j, i2, j2) => { const a = nz[j * W + i], b = nz[j2 * W + i2], t = a / (a - b); return { x: (i + (i2 - i) * t) / F, y: (j + (j2 - j) * t) / F }; };
   for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {

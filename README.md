@@ -50,7 +50,7 @@ Full-size images are unpacked from your pack files when you build, the same way 
 
 ## Designing with an AI
 
-In **Packs & AI** (or **Design with AI…** in Simple), describe the building, for example "sci-fi horror hospital", pick which of your packs to use and press **Copy bundle** (or **Download .txt**, or **Show text**). Paste the bundle into any AI, paste its JSON answer back and press **Check and import**. The bundle holds the module's instructions, its room and furniture vocabulary, your pack profiles and the *names* of your assets, never the pictures.
+In **Packs & AI** (or **Design with AI…** in Simple), describe the building, for example "sci-fi horror hospital", pick which of your packs to use and press **Copy bundle** (or **Download .txt**, or **Show text**). **Bundle size** decides how long it is: **Short** (the default, about 50,000 characters) fits one message of a free AI chat and shows a few of every kind of furniture from each pack; choose **Medium** or **Everything** for an AI that takes long texts. Paste the bundle into any AI, paste its JSON answer back and press **Check and import**. The bundle holds the module's instructions, its room and furniture vocabulary, your pack profiles and the *names* of your assets, never the pictures.
 
 The import checks every name against your real packs, leaves out what it cannot find and shows a report. The answer can include a **kit**: new room types with their own furniture, so the building is not limited to the built-in rooms. The result is saved as a theme and a starting point.
 
