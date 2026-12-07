@@ -381,11 +381,13 @@ export const PURPOSES = {
     b.lights(4);
   } },
   bathroom: { name: "Washroom / bath", min: [3, 3], story: "Somewhere to wash: a tub by the wall, a basin on a stand, a stove to heat the water and a bench for clothes.", fn(b) {
-    const r = b.r, h = horizOf(r), a = h ? "N" : "W";
-    b.along(a, "bath", 2.2, 1.24, { max: 1, from: 0.6 });
-    b.along(h ? "S" : "E", "basin", 0.75, 0.75, { max: 2, gap: 0.8, from: 0.8 });
-    b.along(h ? "E" : "S", "stove", 1.5, 1.25, { max: 1, from: 0.8 });
-    b.along(h ? "W" : "N", "bench", 1.6, 0.5, { max: 1, from: 0.6 });
+    const r = b.r, h = horizOf(r), sides = h ? ["N", "S", "W", "E"] : ["W", "E", "N", "S"];
+    // the tub first, on a long wall if it can (a door may be in the way: then the other walls, then tighter to the corner)
+    const tubAt = [0.6, 0.35, 0.2].flatMap(from => sides.map(sd => [sd, from])).find(([sd, from]) => b.along(sd, "bath", 2.2, 1.24, { max: 1, from }))?.[0] ?? sides[0];
+    const rest = sides.filter(sd => sd !== tubAt);
+    b.along(rest[0], "basin", 0.75, 0.75, { max: 2, gap: 0.8, from: 0.8 });
+    b.along(rest[1], "stove", 1.5, 1.25, { max: 1, from: 0.8 });
+    b.along(rest[2], "bench", 1.6, 0.5, { max: 1, from: 0.6 });
     b.lights(4);
   } },
   warroom: { name: "War room / planning", min: [5, 4], story: "Where the commanders plan: a big table with a map, a few chairs, racks of weapons on the wall and a chest of orders.", fn(b) {

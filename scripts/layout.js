@@ -266,23 +266,64 @@ function makeHousePlan(seed, o, R) {
     cand.sort((u, v) => cost(u) - cost(v) || u.id - v.id);
     if (cand.length) give(cand[0], "stairwell");
   }
-  for (const [p, where, big] of (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn) {
+  // water: a washroom goes where the pipes and drains already are. Upstairs that is over the kitchen or the washroom of the floor below
+  // (so the waste runs straight down), on the ground floor it is beside the kitchen (one wet wall, one hearth to heat the water).
+  const WET = new Set(["kitchen", "bathroom"]), wetBelow = new Set();
+  if (fl > 0) { const below = makePlan(seed, { ...o, floor: fl - 1 }); for (const r of below.rooms) if (WET.has(r.hint)) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) wetBelow.add(`${x},${y}`); }
+  const wetCells = r => { let n = 0; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (wetBelow.has(`${x},${y}`)) n++; return n; };
+  let program = (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn;
+  if (fl >= 0 && program.some(e => e[0] === "bathroom")) { // the washroom picks its room early, before the bedrooms take the one over the kitchen
+    const bath = program.filter(e => e[0] === "bathroom"), rest = program.filter(e => e[0] !== "bathroom"), k = rest.findIndex(e => e[0] === "kitchen");
+    program = fl > 0 ? [...bath, ...rest] : k >= 0 ? [...rest.slice(0, k + 1), ...bath.map(e => ["bathroom", "near:kitchen", e[2]]), ...rest.slice(k + 1)] : program;
+  }
+  for (const [p, where, big] of program) {
     if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
     const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30)); if (!cand.length) continue;
     const near = where.startsWith("near:") ? list.filter(r => r.hint === where.slice(5)) : [];
-    const score = r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
+    const score = p === "bathroom" && fl > 0 ? r => Math.min(wetCells(r), 12) * 5 - r.w * r.h * 0.3 + R() * 3 // over the pipes first, then the smaller room
+      : r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
     const sc = new Map(cand.map(r => [r, score(r)])); // score each room once: drawing inside the comparator made the pick depend on how the sort ran
     give(cand.sort((u, v) => sc.get(v) - sc.get(u) || u.id - v.id)[0], p);
   }
   for (const r of free()) { // nothing may be left empty: fill what is left with rooms that suit the building
-    const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => p !== "stairwell" && fits(r, p)).concat(KITS.has(ptype) ? [] : ["storage", "pantry"].filter(p => fits(r, p))); if (!opts.length) continue;
+    const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => p !== "stairwell" && fits(r, p)).concat(KITS.has(ptype) ? [] : (fl > 0 ? ["storage"] : ["storage", "pantry"]).filter(p => fits(r, p))); if (!opts.length) continue; // (a larder belongs by the kitchen, not upstairs)
     give(r, opts.map(p => [p, 1 / (1 + (made.get(p) ?? 0) ** 1.5) + R() * 0.2]).sort((u, v) => v[1] - u[1])[0][0]);
   }
+  // a washroom is a small room: a big room given to one is cut in two, the washroom at the end over the pipes (or beside the kitchen),
+  // the rest a room of its own. The new wall is only on this floor.
+  for (const r of [...list]) {
+    if (r.hint !== "bathroom" || r.hall || r.w * r.h <= 16) continue;
+    const alongX = r.w >= r.h, len = alongX ? r.w : r.h, cut = 3;
+    if (len - cut < 3) continue;
+    const ends = [0, len - cut].map(at => alongX ? { x: r.x + at, y: r.y, w: cut, h: r.h } : { x: r.x, y: r.y + at, w: r.w, h: cut });
+    const kit = list.filter(q => q.hint === "kitchen"), hallBy = e => list.some(h => h.hall && shared(e, h) >= 3);
+    const val = e => wetCells(e) * 4 + (kit.some(q => shared(q, e) >= 1) ? 20 : 0) + (hallBy(e) ? 6 : 0);
+    const restOf = e => { const at = e === ends[0] ? cut : 0; return alongX ? { x: r.x + at, y: r.y, w: len - cut, h: r.h } : { x: r.x, y: r.y + at, w: r.w, h: len - cut }; };
+    // the other half must have a door of its own (to a hall, or else to a room beside it), not one through the washroom
+    const ownWay = e => list.some(B => B.hall && shared(restOf(e), B) >= 3) ? 0 : list.some(B => B !== r && !B.hall && B.hint !== "bathroom" && shared(restOf(e), B) >= 3) ? -30 : -100;
+    const [vb, va] = ends.map(e => val(e) + ownWay(e)), bath = va > vb ? ends[1] : ends[0], rest = restOf(bath);
+    const fillers = ((fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(q => q !== "stairwell" && q !== "bathroom" && roomFits(rest.w, rest.h, q)).concat(["storage"]);
+    Object.assign(r, bath);
+    const n = { id: list.length, ...rest, shape: "rect", sd: 0 }; list.push(n); give(n, fillers[0]);
+    for (let i = links.length - 1; i >= 0; i--) if (links[i].a === r.id || links[i].b === r.id) links.splice(i, 1);
+    for (const A of [r, n]) { const best = list.filter(B => B.hall && shared(A, B) >= 3).sort((u, v) => shared(A, v) - shared(A, u))[0]; if (best) link(A.id, best.id); }
+    if (!list.some(B => B.hall && shared(r, B) >= 3)) link(r.id, n.id); // no hall beside it: the washroom opens off the room it was cut from
+  }
+  for (let guard = 0; guard < 20; guard++) { // anything the cuts left without a way in gets a door to a neighbour
+    const seen = reach(), lost = list.filter(q => !seen.has(q.id)); if (!lost.length) break;
+    let done = false;
+    for (const A of lost) { const nb = list.filter(B => seen.has(B.id) && shared(A, B) >= 3).sort((u, v) => (u.hint === "bathroom") - (v.hint === "bathroom") || shared(A, v) - shared(A, u))[0]; if (nb) { link(A.id, nb.id); done = true; break; } } // not through a washroom when there is another way
+    if (!done) break;
+  }
+  for (const l of links) if (list[l.a].hint === "bathroom" || list[l.b].hint === "bathroom") l.nearEnd = true;
   for (const r of list) if (r.hall) r.hint = r.id === hallIn.id && !fl ? "foyer" : "hall";
   // doors between rooms that belong together (the kitchen and the room it feeds)
   for (const A of list) for (const B of list) if (B.id > A.id && !A.hall && !B.hall && shared(A, B) >= 3) {
     const pair = [A.hint, B.hint].sort().join("+");
-    if (["kitchen+tavern", "dininghall+kitchen", "kitchen+pantry", "kitchen+storage", "bathroom+bedroom", "bedroom+study", "guardpost+armory", "pantry+storage", "parlor+dininghall", "library+study"].includes(pair) || R() < Math.min(0.5, o.loops * 1.2)) link(A.id, B.id);
+    if (["kitchen+tavern", "dininghall+kitchen", "kitchen+pantry", "kitchen+storage", "bathroom+bedroom", "bedroom+study", "guardpost+armory", "pantry+storage", "parlor+dininghall", "library+study"].includes(pair) || R() < Math.min(0.5, o.loops * 1.2)) {
+      const shut = Q => Q.hint === "bathroom" && links.some(l => l.a === Q.id || l.b === Q.id); // a washroom has one door: no walking through it to the next room
+      if (!shut(A) && !shut(B)) link(A.id, B.id);
+    }
   }
   // a back door out of the kitchen
   const kit = fl ? null : list.find(r => r.hint === "kitchen");
@@ -718,7 +759,7 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
       const ds = wideCells(A, B);
       if (ds) { pending.push(ds[0]); for (const d of ds.slice(1)) doorEdges.add(between(d[0].x, d[0].y, d[1].x, d[1].y)); return; }
     }
-    if (l.style === "direct") { const d = directCells(A, B); if (d) { pending.push(d); return; } l = { ...l, style: "bend" }; }
+    if (l.style === "direct") { const d = directCells(A, B, !!l.nearEnd); if (d) { pending.push(d); return; } l = { ...l, style: "bend" }; }
     let path = buildPath(l, nearestDeep(A, pReq), nearestDeep(B, qReq));
     if (l.style !== CUSTOM_HALL && !okPath(path, A, B)) {
       let found = null;
@@ -1684,9 +1725,10 @@ function wideCells(A, B) {
   }
   return null;
 }
-function directCells(A, B) {
+function directCells(A, B, nearEnd = false) {
   if (A.poly || B.poly || A.shape !== "rect" || B.shape !== "rect") return null;
-  const mid = (a0, a1, b0, b1) => { const lo = Math.max(a0, b0), hi = Math.min(a1, b1); return hi - lo >= 3 ? Math.floor((lo + hi - 1) / 2) : null; };
+  // nearEnd: the door goes next to the end of the shared wall, not the middle (a washroom: the rest of the wall is free for the tub)
+  const mid = (a0, a1, b0, b1) => { const lo = Math.max(a0, b0), hi = Math.min(a1, b1); return hi - lo >= 3 ? (nearEnd ? lo : Math.floor((lo + hi - 1) / 2)) : null; };
   for (const [P, Q] of [[A, B], [B, A]]) {
     if (P.x + P.w === Q.x) { const y = mid(P.y, P.y + P.h, Q.y, Q.y + Q.h); if (y !== null) return [{ x: P.x + P.w - 1, y }, { x: Q.x, y }]; }
     if (P.y + P.h === Q.y) { const x = mid(P.x, P.x + P.w, Q.x, Q.x + Q.w); if (x !== null) return [{ x, y: P.y + P.h - 1 }, { x, y: Q.y }]; }

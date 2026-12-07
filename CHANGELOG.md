@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Washrooms go where the pipes are. Upstairs, the washroom is picked first and sits over the kitchen or the washroom of the floor below, so the waste runs straight down (before, only 48 of 236 did; now all do). On the ground floor it goes beside the kitchen (one wet wall, one fire to heat the water).
+- Washrooms are small rooms. A big room given to one is cut in two: a washroom three squares deep at the end over the pipes, and a room of its own (a bedroom or storage) with its own door. The new wall is only on that floor. Median washroom size went from 36 squares to 15.
+- A washroom has one door, near the end of its wall, so it is never a room people walk through and there is a wall free for the tub. The tub tries every wall before giving up. Washrooms with a tub went from 42 in 99 to 149 in 150.
+- Upstairs rooms left over are no longer made into larders (a larder belongs by the kitchen).
 - Chimneys run up through every floor above the fire. Before, a fireplace, stove, oven or forge got a chimney on the roof, but the floors in between showed nothing where its flue passes. Now each of those floors shows a stone chimney breast against the wall, with walls round it so tokens and sight cannot pass through, and no furniture in it. Where a door, window or stairs on that floor is in the way, the breast moves up to a square along the wall, as a real flue can lean. In 240 test buildings, 263 of 269 such breasts fit; the other 6 are left out (the roof chimney stays).
 - The same seed now always gives the same building. Before, a building's room types (and on some floors where the stairs went) could come out differently depending on what had been built before in the same session, so now and then the stairs on one floor did not meet the stairs on the next. Two places drew random numbers while sorting, and how often the sort asked for one could change from run to run. Each room or corner now gets its number once, before the sort. In 1,100 test levels built in different orders, none differ and every pair of stairs meets. Buildings from a given seed look different from 0.39.0.
 
