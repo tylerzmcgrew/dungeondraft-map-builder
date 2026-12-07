@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.36.0
+Stairs redesigned from how real buildings are built (researched: Wikipedia "Staircase", historic house plans).
+- Stairs run along a wall with the top step in a corner. The floor below shows the flight with a handrail; the floor above shows the opening, railed off. Railings are walls that stop movement but not sight, so a token steps on only at the bottom step going up or the top step going down, and comes off at the other end.
+- Every flight has a landing at the bottom and at the top: nothing is placed on it, and a door that would open onto it moves along its wall (or, if it cannot, becomes a plain opening).
+- Stair type by building: a ladder through a hatch (cottage, smithy), a spiral stair (tower, keep), an L-shaped stair turning on a corner landing (inn), a carpeted grand stair and U-shaped back stairs (manor), a straight flight elsewhere. Change it with **Stairs** in Advanced > Levels. New built-in art for each.
+- The stairwell is off the entrance hall, near the front door.
+- Caves and round rooms: stairs stand square to the grid, and the rock is cut back around them and their landings.
+- Your packs: built-in art is now the same size as your packs' objects (it is drawn at 160 px a square, packs at 256). Stair pictures drawn the other way round from their spot are turned to fit (pack profile "Stairs turn": Automatic). A stepladder, bunk ladder, car hatchback or map label is no longer taken for a ladder or hatch.
+- Building wizard: your own starting points have a trash button. "Tavern over a dungeon" is gone (build a tavern with levels underneath instead).
+
 ## 0.35.3
 - Stairs: a token that takes the stairs now always comes off at the other end of the flight from where it stepped on, going up or going down. Before, going up from the room side left it about half a square from where it started, so it looked as if it had not moved. Tested both ways in Foundry 14.371.
 - The "Map Builder stairs:" lines in the browser console are gone.
