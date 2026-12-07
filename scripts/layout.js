@@ -935,6 +935,10 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
     }
   }
 
+  // on a level whose stairs are lined up with the level next to it, the stairs' place is fixed before this level's doors are made:
+  // a door that opens onto those stairs or their landing slides along its wall to the nearest place that joins the same two spaces
+  keepDoorsOffStairs({ doors, walls, anchors: stairAnchors(seed, opts), cols, rows, type, roomAt, corrAt });
+
   // label spots and prop spots
   for (const r of rooms) {
     if (r.poly) {
@@ -1066,6 +1070,41 @@ const stairGeoOf = q => {
   return stairGeometry(q.stairType ?? "straight", q.fit.w, q.fit.h, cx, cy, q.rot);
 };
 const boxesMeet = (a, b) => a[0] < b[2] - 0.05 && a[2] > b[0] + 0.05 && a[1] < b[3] - 0.05 && a[3] > b[1] + 0.05;
+
+/** Move doors off the stairs (and their landing) that this level must have where the level next to it put them. Changes doors and walls. */
+function keepDoorsOffStairs({ doors, walls, anchors, cols, rows, type, roomAt, corrAt }) {
+  const keepOff = [];
+  for (const a of anchors) {
+    const sl = a.slot; if (!sl?.along || !sl.fit) continue;
+    const n = [sl.nx || 0, sl.ny || 0], cx = sl.mode === "free" ? sl.ax : sl.ax + n[0] * sl.fit.h / 2, cy = sl.mode === "free" ? sl.ay : sl.ay + n[1] * sl.fit.h / 2;
+    const g = stairGeometry(sl.stairType ?? "straight", sl.fit.w, sl.fit.h, cx, cy, sl.rot);
+    keepOff.push(...g.shapes, a.dir === "down" ? g.landHigh : g.landLow); // on this level: the stairs, and the landing people step off onto
+  }
+  if (!keepOff.length) return;
+  const area = (x, y) => { if (x < 0 || y < 0 || x >= cols || y >= rows) return null; const i = y * cols + x; return type[i] === 2 ? "c" + corrAt[i] : type[i] ? "r" + roomAt[i] : null; };
+  const cellsOf = (d, k = 0) => { const out = []; if (d.dir === "h") for (let x = d.x1 + k; x < d.x2 + k; x++) out.push([x, d.y1 - 1], [x, d.y1]); else for (let y = d.y1 + k; y < d.y2 + k; y++) out.push([d.x1 - 1, y], [d.x1, y]); return out; };
+  const onStairs = cells => cells.some(([x, y]) => keepOff.some(([x0, y0, x1, y1]) => x + 1 > x0 + 0.05 && x < x1 - 0.05 && y + 1 > y0 + 0.05 && y < y1 - 0.05));
+  for (const d of doors) {
+    if ((d.dir !== "h" && d.dir !== "v") || !onStairs(cellsOf(d))) continue;
+    const wasOpen = d.open; d.open = true; d.byStairs = true; // if it cannot move (a narrow passage that runs straight to the stairs), it stays a plain opening: nothing swings over the stairs
+    const len = d.dir === "h" ? d.x2 - d.x1 : d.y2 - d.y1, at = d.dir === "h" ? d.x1 : d.y1, line = d.dir === "h" ? d.y1 : d.x1;
+    const sides = [area(...cellsOf(d)[0]), area(...cellsOf(d)[1])];
+    for (const k of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) {
+      const cells = cellsOf(d, k);
+      // the same two spaces on either side, all along the new opening
+      if (cells.some(([x, y], i) => area(x, y) !== sides[i % 2]) || onStairs(cells)) continue;
+      // it must be a wall now, in one run, and not right next to another door
+      const w = walls.find(w => w.dir === d.dir && (d.dir === "h" ? w.y1 === line && w.x1 <= at + k && w.x2 >= at + k + len : w.x1 === line && w.y1 <= at + k && w.y2 >= at + k + len));
+      if (!w || doors.some(o => o !== d && o.dir === d.dir && (d.dir === "h" ? o.y1 === line && o.x2 >= at + k - 1 && o.x1 <= at + k + len + 1 : o.x1 === line && o.y2 >= at + k - 1 && o.y1 <= at + k + len + 1))) continue;
+      // open the wall where the door goes, close it where the door was
+      const i = walls.indexOf(w), lo = d.dir === "h" ? w.x1 : w.y1, hi = d.dir === "h" ? w.x2 : w.y2, part = (a, b) => d.dir === "h" ? { ...w, x1: a, x2: b } : { ...w, y1: a, y2: b };
+      walls.splice(i, 1, ...[part(lo, at + k), part(at + k + len, hi)].filter(p => (d.dir === "h" ? p.x2 - p.x1 : p.y2 - p.y1) > 0));
+      walls.push(d.dir === "h" ? { dir: "h", x1: at, y1: line, x2: at + len, y2: line, owner: w.owner } : { dir: "v", x1: line, y1: at, x2: line, y2: at + len, owner: w.owner });
+      if (d.dir === "h") { d.x1 += k; d.x2 += k; } else { d.y1 += k; d.y2 += k; }
+      d.open = wasOpen; delete d.byStairs; break;
+    }
+  }
+}
 
 function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs = 0, walls = [], purposeSet = "mixed", floor = 0, floors = 1, basements = 0, dirs = [], anchors = [], stairOf = () => "straight" }) {
   const SR = rng(`${seed}:slots`);
