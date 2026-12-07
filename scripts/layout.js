@@ -990,13 +990,14 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
   }
   const slots = makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
   const res = { opts: o, seed: String(seed), cols, rows, type, roomAt, corrAt, rooms, links, walls, doors, slots, floorExt, caveCell, paths: pending };
-  res.windows = WINDOW_GAP[o.windows] && (o.floor | 0) >= 0 && (o.layout === "house" || o.layout === "building") ? placeWindows(res, WINDOW_GAP[o.windows]) : [];
+  res.windows = WINDOW_GAP[o.windows] && (o.floor | 0) >= 0 && (o.layout === "house" || o.layout === "building") ? placeWindows(res, o.windows) : [];
   if (rooms.length && rooms.every(r => r.shape === "cave" && r.poly)) caveUnion(res, seed, rings, o);
   return res;
 }
 
 /** How many cells of outside wall per window. */
-export const WINDOW_GAP = { few: 7, some: 4, many: 3 };
+// Few: one window a room. Some: one a wall, another every 4 squares. Many: about every other square.
+export const WINDOW_GAP = { few: 4, some: 4, many: 2 };
 export const WINDOW_LEVELS = { none: "None", few: "Few", some: "Some", many: "Many" };
 // furniture that stands tall against a wall (a window is not put behind it); low things (beds, tables, chests) may stand under one
 const TALL = new Set(["shelf", "wardrobe", "rack", "winerack", "hearth", "stove", "oven", "armorstand", "statue", "loom", "herbs", "cage", "dummy", "light", "brazier", "candelabra", "pillar", "seatOfPower"]);
@@ -1005,7 +1006,15 @@ const TALL = new Set(["shelf", "wardrobe", "rack", "winerack", "hearth", "stove"
  * never at a corner or beside a door, never where the stairs or their landings are, and never behind a torch or tall furniture.
  * Each window is cut out of its wall (like a door) and listed in L.windows: { dir, x1, y1, x2, y2, room }.
  */
-function placeWindows(L, gap) {
+// runs: neighbouring outside-wall units with the same room on the same side
+function runsOf(units, sameSide) {
+  const runs = [];
+  for (const u of units) { const r = runs.at(-1), p = r?.at(-1); if (p && p.a === u.a - 1 && p.room === u.room && sameSide(p, u)) r.push(u); else runs.push([u]); }
+  return runs;
+}
+
+function placeWindows(L, level) {
+  const gap = WINDOW_GAP[level];
   const { cols, rows, type, roomAt, walls, doors, slots } = L;
   const inside = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && type[y * cols + x] > 0;
   const blocked = [];
@@ -1018,7 +1027,7 @@ function placeWindows(L, gap) {
   }
   const hits = (x, y) => blocked.some(([x0, y0, x1, y1]) => x + 1 > x0 && x < x1 && y + 1 > y0 && y < y1);
   const nearDoor = (dir, line, a) => doors.some(d => d.dir === dir && (dir === "h" ? d.y1 === line && d.x2 > a - 1 && d.x1 < a + 2 : d.x1 === line && d.y2 > a - 1 && d.y1 < a + 2));
-  const out = [];
+  const out = [], allRuns = [];
   for (const dir of ["h", "v"]) {
     const lines = new Map(); // line -> unit positions of outside wall, with the room inside
     for (const w of walls) {
@@ -1035,26 +1044,29 @@ function placeWindows(L, gap) {
     }
     for (const [line, units] of lines) {
       units.sort((p, q) => p.a - q.a);
-      // runs: neighbouring units with the same room inside
       const sameSide = (p, u) => (dir === "h" ? p.iy === u.iy : p.ix === u.ix);
-      const runs = []; for (const u of units) { const r = runs.at(-1), p = r?.at(-1); if (p && p.a === u.a - 1 && p.room === u.room && sameSide(p, u)) r.push(u); else runs.push([u]); }
-      for (const run of runs) {
+      for (const run of runsOf(units, sameSide)) allRuns.push({ dir, line, run });
+    }
+  }
+  // longest walls first, so with "few" each room's window is on its longest outside wall
+  allRuns.sort((p, q) => q.run.length - p.run.length || (p.dir < q.dir ? -1 : p.dir > q.dir ? 1 : 0) || p.line - q.line || p.run[0].a - q.run[0].a);
+  const lit = new Set();
+  for (const { dir, line, run } of allRuns) {
         const usable = run.slice(1, -1); // not at a corner
         if (usable.length < 2) continue;
-        const k = Math.max(1, Math.floor(usable.length / gap));
+        if (level === "few" && lit.has(run[0].room)) continue;
+        const k = level === "few" ? 1 : level === "many" ? Math.max(1, Math.ceil(usable.length / gap)) : Math.max(1, Math.floor(usable.length / gap));
         const taken = new Set();
         for (let i = 0; i < k; i++) {
           const want = Math.round(((i + 0.5) * usable.length) / k - 0.5);
           for (const d of [0, 1, -1, 2, -2]) {
             const u = usable[want + d]; if (!u || taken.has(u.a) || taken.has(u.a - 1) || taken.has(u.a + 1)) continue;
             if (nearDoor(dir, line, u.a) || hits(u.ix, u.iy)) continue;
-            taken.add(u.a);
+            taken.add(u.a); lit.add(u.room);
             out.push(dir === "h" ? { dir, x1: u.a, y1: line, x2: u.a + 1, y2: line, room: u.room } : { dir, x1: line, y1: u.a, x2: line, y2: u.a + 1, room: u.room });
             break;
           }
         }
-      }
-    }
   }
   // cut each window out of its wall
   for (const win of out) {

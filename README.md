@@ -25,8 +25,8 @@ Four steps, with the preview on the right:
 
 The full editor, in tabs:
 
-- **Layout.** Layout type (House with hallways and rooms, Block building, Dungeon or Cave), size, room and corridor shapes, corridor width, and **Windows** for a house or block building. The tool bar above the preview edits by hand: **Rooms** (move, resize, add, delete, draw a room's shape), **Corridors** (connect rooms, change a corridor's shape or width), **Doors** (click a doorway to make it a door, locked, secret, archway, opening or wall), **Add object** and **Undo**.
-- **Levels.** Floors and basements, each with its own layout type and look. A level can be **Based on** another one (fit inside its outline, copy its walls, line up the stairs). **Reroll this level's layout** changes just that level.
+- **Layout.** Layout type (House with hallways and rooms, Block building, Dungeon or Cave), size, room and corridor shapes, corridor width. The tool bar above the preview edits by hand: **Rooms** (move, resize, add, delete, draw a room's shape), **Corridors** (connect rooms, change a corridor's shape or width), **Doors** (click a doorway to make it a door, locked, secret, archway, opening or wall), **Add object** and **Undo**.
+- **Levels.** Floors and basements, each with its own layout type and look. **Windows** sets how many windows a house or block building has. A level can be **Based on** another one (fit inside its outline, copy its walls, line up the stairs). **Reroll this level's layout** changes just that level.
 - **Doors.** Share of locked and secret doors, door animation, and a list of every door.
 - **Look.** Floors and walls from the built-in art or your packs, for the whole map or for one room or corridor. Roof material (slate, clay, thatch, wooden shakes) and chimneys.
 - **Fill.** Room types (tavern, kitchen, library, barracks, crypt and many more) furnish each room to suit it. Change what goes in each kind of spot, or give one spot its own object. **Lock** a room to keep it while rerolling the furniture everywhere else.

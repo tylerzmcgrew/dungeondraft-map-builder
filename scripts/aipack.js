@@ -190,6 +190,7 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
   const fix = (what, v, used) => { if (v !== undefined && v !== null && String(v) !== String(used)) report.notes.push(`${what} "${v}" is not possible, so it is ${used}.`); };
   const ROOF_ALIAS = { slate: "shingle", shingles: "shingle", clay: "tile", tiles: "tile", wood: "shake", wooden: "shake", shakes: "shake" };
   if (b.roofStyle && !ROOF_STYLES[b.roofStyle] && ROOF_ALIAS[String(b.roofStyle).toLowerCase()]) b.roofStyle = ROOF_ALIAS[String(b.roofStyle).toLowerCase()];
+  if (typeof b.windows === "string" && ["none", "few", "some", "many"].includes(b.windows.trim().toLowerCase())) b.windows = b.windows.trim().toLowerCase();
   const layout = ["house", "building", "dungeon"].includes(b.layout) ? b.layout : "house";
   const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
   const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
