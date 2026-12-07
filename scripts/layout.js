@@ -256,7 +256,12 @@ function makeHousePlan(seed, o, R) {
     const roomyEnough = r => Math.max(r.w, r.h) >= need[0] && Math.min(r.w, r.h) >= need[1];
     if (big && cand.some(roomyEnough)) cand = cand.filter(roomyEnough);
     const aim = big ? need[0] * need[1] : 20;
-    cand.sort((u, v) => dOf(u) - dOf(v) || Math.abs(u.w * u.h - aim) - Math.abs(v.w * v.h - aim) || u.id - v.id);
+    // as in real houses: the main stair opens off the entrance hall, close to the front door (a stair hall beside the entry), so
+    // guests and visitors go up without passing through the private rooms. Nearness to the door counts most, then the right size.
+    const gap = r => Math.max(r.x - enter.x, 0, enter.x - (r.x + r.w - 1)) + Math.max(r.y - enter.y, 0, enter.y - (r.y + r.h - 1));
+    const offEntry = r => shared(r, hallIn) >= 3 ? 0 : 1;
+    const cost = r => dOf(r) * 6 + offEntry(r) * 4 + gap(r) + Math.abs(r.w * r.h - aim) / 8;
+    cand.sort((u, v) => cost(u) - cost(v) || u.id - v.id);
     if (cand.length) give(cand[0], "stairwell");
   }
   for (const [p, where, big] of (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn) {
