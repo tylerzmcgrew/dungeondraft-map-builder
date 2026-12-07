@@ -10,6 +10,13 @@ Stairs redesigned from how real buildings are built (researched: Wikipedia "Stai
 - Two flights in one small space (towers, caves) no longer put a landing on the other flight or in a doorway.
 - Round and angled rooms: a door that missed the room's outline no longer leaves a gap to the outside; the room now reaches out to the door.
 - Your packs: built-in art is now the same size as your packs' objects (it is drawn at 160 px a square, packs at 256). Stair pictures drawn the other way round from their spot are turned to fit (pack profile "Stairs turn": Automatic). A stepladder, bunk ladder, car hatchback or map label is no longer taken for a ladder or hatch.
+- Block buildings (Advanced > Layout) with several floors: the floors above share the ground floor's walls, so the stairs meet. Before, the flight going up and the one coming down were in different rooms.
+- Lights: only things that give light become lights. Before, every object from a pack whose folder is called "Sci-Fi..." lit up (workbenches, plants, puddles). Fluorescent lights, spotlights and light panels now give light.
+- Design with AI:
+  - The bundle shows a few of every kind of furniture from a big pack (tables, beds, torches, forges...). Before, a pack with thousands of objects was cut off in the order of its own folders, so the AI never saw its furniture. Tags every object in a pack shares are left out, which makes bundles 10 to 30% smaller.
+  - Clearer rules for the AI: what counts as a name, when to leave out walls, floors or stairs, and how a kit's room lists work.
+  - The import accepts answers with comments or trailing commas, and names pasted with "(x2 variants)" or [tags]. It says when a size, floor count or roof was not possible and what it used instead.
+  - A kit that lists the stairwell no longer gets a second stairwell with stairs that lead nowhere (the module places the stairwell itself).
 - Building wizard: your own starting points have a trash button. "Tavern over a dungeon" is gone (build a tavern with levels underneath instead).
 
 ## 0.35.3

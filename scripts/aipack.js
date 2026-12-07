@@ -18,23 +18,35 @@ const TYPE_DOC = {
   inn: "common room, kitchen, pantry, rooms to rent, dormitories (a tavern or inn)", manor: "parlour, dining hall, kitchen, library, study, bedrooms, treasure room (a large home)",
   keep: "guard post, barracks, armoury, war room, prison, training hall (a fort)", temple: "shrine, library, dormitories, ritual room (a temple or abbey)",
   workshop: "smithy, weaver, alchemist, storage (a craft guild)", cottage: "main room, kitchen, one or two bedrooms (a small home)",
-  smithy: "forge, storage, living rooms", alchemist: "alchemist's workroom, storage, library, bedroom", tower: "study, library, workroom, bedrooms stacked over many floors", auto: "chosen for you"
+  smithy: "forge, storage, living rooms", alchemist: "alchemist's workroom, storage, library, bedroom", tower: "study, library, workroom, bedrooms stacked over many floors"
 };
 const norm = s => String(s ?? "").toLowerCase().replace(/[_\-()[\]]+/g, " ").replace(/\s+/g, " ").trim();
-const family = name => norm(name).replace(/(\s+([a-z]|clr|\d+))+$/, "");
-const KEYWORDS = ["table", "chair", "stool", "bench", "bed", "bunk", "shelf", "bookcase", "cabinet", "barrel", "crate", "sack", "chest", "torch", "lamp", "light", "rug", "carpet", "stairs", "stair", "door", "statue", "altar", "coffin", "sarcophag", "anvil", "forge", "cauldron", "console", "terminal", "machine", "tube", "tank", "locker", "desk", "pillar", "column", "bone", "skull", "rubble", "plant", "potted", "candle", "banner", "fountain", "well", "cage", "chain", "rack", "wardrobe", "sofa", "bath", "stove", "oven", "bar", "cart", "pipe", "cable", "scanner", "monitor", "computer", "blood", "body", "corpse"];
+const family = name => norm(name).replace(/(\s+([a-z]|clr|\d+|\d+x\d+))+$/, "");
+const KEYWORDS = ["table", "chair", "stool", "bench", "bed", "bunk", "shelf", "bookcase", "cabinet", "barrel", "crate", "sack", "chest", "torch", "lamp", "light", "rug", "carpet", "stairs", "stair", "door", "statue", "altar", "coffin", "sarcophag", "anvil", "forge", "cauldron", "console", "terminal", "machine", "tube", "tank", "locker", "desk", "pillar", "column", "bone", "skull", "rubble", "plant", "potted", "candle", "banner", "fountain", "well", "cage", "chain", "rack", "wardrobe", "sofa", "bath", "stove", "oven", "bar", "cart", "pipe", "cable", "scanner", "monitor", "computer", "blood", "body", "corpse", "fireplace", "hearth", "brazier", "throne", "weapon", "armor", "armour", "book", "bottle", "keg", "pot", "basket", "hay", "toilet", "sink", "counter", "workbench", "cell", "bars", "lantern", "sconce"];
 
 /** Group the objects of a category by family (the same thing in several colours or numbers counts once). */
 function group(items, category) {
-  const m = new Map();
-  for (const i of items) {
-    if ((i.category ?? "objects") !== category) continue;
+  const m = new Map(), mine = items.filter(i => (i.category ?? "objects") === category), seen = new Map();
+  const tagsOf = i => [...new Set([...(i.tags ?? []), ...(i.folders ?? [])])];
+  for (const i of mine) for (const t of tagsOf(i)) seen.set(t, (seen.get(t) ?? 0) + 1);
+  const common = t => mine.length > 20 && seen.get(t) > mine.length * 0.4; // a tag nearly every item has (the pack's own name) says nothing
+  for (const i of mine) {
     const k = `${i.packSlug}|${family(i.name)}`, g = m.get(k);
-    if (g) g.n++; else m.set(k, { name: i.name, pack: i.packSlug, n: 1, tags: [...new Set([...(i.tags ?? []), ...(i.folders ?? [])])].slice(0, 4) });
+    if (g) g.n++; else m.set(k, { name: i.name, pack: i.packSlug, n: 1, tags: tagsOf(i).filter(t => !common(t)).slice(0, 3) });
   }
   return [...m.values()];
 }
-const relevance = g => { const t = norm(`${g.name} ${g.tags.join(" ")}`); return KEYWORDS.some(w => t.includes(w)) ? 0 : 1; };
+const KEY_RES = KEYWORDS.map(w => new RegExp(`(^|[^a-z])${w}`));
+const keyOf = g => { const t = norm(`${g.name} ${g.tags.join(" ")}`).replace(/([a-z])([A-Z])/g, "$1 $2"); const i = KEY_RES.findIndex(r => r.test(t)); return i < 0 ? -1 : i; };
+/** Too many to list: take a few of every kind of furniture in turn (tables, beds, torches...), so a big pack is not cut off at the letter C, then the rest. */
+function sample(list, max) {
+  const buckets = new Map();
+  list.forEach((g, i) => { const k = keyOf({ ...g, name: g.name.replace(/([a-z])([A-Z])/g, "$1 $2") }); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(i); });
+  const order = [...buckets.keys()].filter(k => k >= 0), pick = new Set();
+  for (let round = 0; pick.size < max && order.some(k => buckets.get(k).length > round); round++) for (const k of order) { const b = buckets.get(k); if (round < b.length && pick.size < max) pick.add(b[round]); }
+  for (const i of buckets.get(-1) ?? []) { if (pick.size >= max) break; pick.add(i); }
+  return [...pick].sort((a, b) => a - b).map(i => list[i]);
+}
 
 /** Everything the AI needs, as one piece of text. */
 export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 700 }) {
@@ -60,11 +72,16 @@ export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 7
 }
 Rules:
 - Every name must be copied EXACTLY from the asset lists below. Never invent a name. If nothing fits a kind, leave that kind out.
+- A name is the whole text of a line BEFORE any "(x2 variants)" note or [tags] in brackets. A size such as "2x1" is part of the name: copy it.
+- The same name may be used in several kinds. One name for a kind is fine when only one fits.
+- If there is no WALLS list, leave "look.wall" out; if no floor fits, leave "look.floor" out. The module then uses its own.
+- "corridor" in "look" is the corridor's floor pattern; the kind "corridor" is objects along corridors.
+- Building types, roofs, sizes and "underneath" must be one of the values shown. Basements are always dungeon or cave levels with the module's own rooms (crypts, cells, storage).
 - "look.floor" and "look.corridor" come from the PATTERNS lists, "look.wall" from the WALLS lists, "kinds" from the OBJECTS lists.
 - Give 2 to 6 names per kind. More variety is good, but they must look like they belong together.
 - Prefer packs with a higher quality rank and keep to ONE style group (and one view: top-down or angled) for the whole building. Do not mix packs whose style group differs unless one pack has nothing for that kind.
 - Wall lights, torches and banners go on walls; do not put them in kinds meant for the floor.
-- "stairs": choose the stairs pictures (up and down if both exist).`);
+- "stairs": choose the stairs pictures (up and down if both exist). Only real stairs, ladders or hatches; if the packs have none, leave "stairs" out and the module draws its own stairs.`);
   out.push(`# Kinds you can fill (each is a kind of spot in a room)\n${Object.entries(SLOT_KINDS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}\nThe first six (wall, stairs, corner, centre, scatter, corridor) are the general spots; the others are furniture roles used by particular rooms.`);
   out.push(`# Building types (buildingType decides which rooms the building gets)\n${Object.entries(BUILDING_TYPES).map(([k, v]) => `- ${k}: ${v}${TYPE_DOC[k] ? ", with " + TYPE_DOC[k] : ""}`).join("\n")}\nIf the building has kinds of rooms that do not exist here (a hospital ward, a laboratory), choose the nearest type and let the assets carry the theme. Room types that exist: ${Object.values(PURPOSES).map(p => p.name).join(", ")}.`);
   out.push(`# Inventing new room types (optional "kit")
@@ -88,6 +105,7 @@ Steps ("ops"), in the order they are laid out. Any step can have "chance" (0 to 
 - {"pile": 1, "role", "w", "h", "nx", "ny", "corner": 0-3}  a block of the same thing built out from a corner; {"heap": 1, ...,"n"} a loose heap
 - {"centre": 1, "role", "w", "h"}  one object in the middle;  {"lights": true}  wall lights
 "building.ground" lists the rooms of the ground floor, most important first: [room, where, big]. where is front (near the entrance), back, any, or near:<room>. "big" (1) asks for a large room. Rooms may be your own or built in (built-in room ids: ${Object.keys(PURPOSES).filter(k => !PURPOSES[k].custom).join(", ")}).
+"ground" is the ground floor's rooms; "upper" the rooms of floors above (empty: same as ground); "fillers" and "upfill" are rooms used to fill leftover space on the ground floor and above. A kit's building replaces the building type: set "building.buildingType" to the kit's id, and you may list built-in rooms in it too. A role in "roles" must also be filled in "kinds". Do not list "stairwell" or hallways: the module adds the stairwell and halls itself, in the same place on every floor.
 Keep a kit to 3 to 8 rooms with 3 to 8 steps each. Then fill the furniture kinds your rooms use (including new roles) in "kinds".`);
   out.push(`# Layouts\n- house: hallways with rooms off them, an entrance, rooms that suit the building type. Can have floors above and levels underneath.\n- building: rooms that share walls, no hallways.\n- dungeon: rooms joined by corridors.`);
   const slugsUsed = [...new Set(use.map(i => i.packSlug))];
@@ -96,11 +114,27 @@ Keep a kit to 3 to 8 rooms with 3 to 8 steps each. Then fill the furniture kinds
     for (const s of slugsUsed) {
       let list = group(use.filter(i => i.packSlug === s), cat); if (!list.length) continue;
       const total = list.length;
-      if (list.length > maxPerPack) list = list.map((g, i) => ({ g, i })).sort((a, b) => relevance(a.g) - relevance(b.g) || a.i - b.i).slice(0, maxPerPack).map(x => x.g);
-      out.push(`# ${label} from "${s}"${list.length < total ? ` (${list.length} of ${total} shown, building-related first)` : ""}\n${list.map(g => `${g.name}${g.n > 1 ? ` (x${g.n} variants)` : ""}${g.tags.length ? ` [${g.tags.join(", ")}]` : ""}`).join("\n")}`);
+      if (list.length > maxPerPack) list = sample(list, maxPerPack);
+      out.push(`# ${label} from "${s}"${list.length < total ? ` (${list.length} of ${total} shown: a few of every kind of furniture)` : ""}\n${list.map(g => `${g.name}${g.n > 1 ? ` (x${g.n} variants)` : ""}${g.tags.length ? ` [${g.tags.join(", ")}]` : ""}`).join("\n")}`);
     }
   }
   return out.join("\n\n");
+}
+
+/** JSON as AIs write it: also takes line and block comments and a comma before } or ]. */
+function looseJSON(src) {
+  try { return JSON.parse(src); } catch (e) { /* try the loose form */ }
+  let out = "", inStr = false, esc = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) { out += c; if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { inStr = true; out += c; continue; }
+    if (c === "/" && src[i + 1] === "/") { while (i < src.length && src[i] !== "\n") i++; out += "\n"; continue; }
+    if (c === "/" && src[i + 1] === "*") { const e = src.indexOf("*/", i + 2); i = e < 0 ? src.length : e + 1; continue; }
+    out += c;
+  }
+  out = out.replace(/,(\s*[}\]])/g, "$1");
+  try { return JSON.parse(out); } catch (e) { throw new Error(`The AI's answer is not valid JSON (${e.message}). Ask it to send the JSON again.`); }
 }
 
 /** Find the JSON object in whatever the AI wrote (code fences, chatter before and after). */
@@ -110,7 +144,7 @@ export function parseAnswer(text) {
   for (let i = start; i < t.length; i++) {
     const c = t[i];
     if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
-    if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { const o = JSON.parse(t.slice(start, i + 1)); if (o.format !== FORMAT) throw new Error(`This is not a ${FORMAT} answer.`); return o; }
+    if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { const o = looseJSON(t.slice(start, i + 1)); if (o.format !== FORMAT) throw new Error(`This is not a ${FORMAT} answer (its "format" is ${o.format ? `"${o.format}"` : "missing"}). Paste the whole answer, or ask the AI to follow the answer format in the bundle.`); return o; }
   }
   throw new Error("The JSON in that text is cut off. Ask the AI to continue and paste the whole answer.");
 }
@@ -119,6 +153,8 @@ const tokens = s => new Set(norm(s).split(" ").filter(Boolean));
 function matcher(items) {
   const byNorm = new Map(); for (const i of items) { const k = `${i.category ?? "objects"}|${norm(i.name)}`; if (!byNorm.has(k)) byNorm.set(k, i); }
   return (name, cats) => {
+    const TAGS = /\s+\[(?:[^[\]]|\[[^[\]]*\])*\]\s*$/; // " [tag, [ADA]tag]" at the end, as the lists show them
+    name = String(name).trim().replace(TAGS, "").replace(/\s*\(x\d+ variants?\)\s*$/i, "").replace(TAGS, "").trim();
     for (const c of cats) { const hit = byNorm.get(`${c}|${norm(name)}`); if (hit) return { item: hit, how: "exact" }; }
     const want = tokens(name); let best = null;
     for (const i of items) { if (!cats.includes(i.category ?? "objects")) continue; const have = tokens(i.name); let inter = 0; for (const w of want) if (have.has(w)) inter++; const score = inter / (want.size + have.size - inter || 1); if (score >= 0.6 && (!best || score > best.score)) best = { item: i, how: "close", score }; }
@@ -150,11 +186,19 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
     if (use.length) assigns.push({ kind, chance: DEFAULT_CHANCE[kind] ?? 0.8, assets: use.map(toPayload) });
   }
   const b = ans.building ?? {}, size = SIZE_MAP[b.size] ?? SIZE_MAP.medium;
+  const fix = (what, v, used) => { if (v !== undefined && v !== null && String(v) !== String(used)) report.notes.push(`${what} "${v}" is not possible, so it is ${used}.`); };
+  const ROOF_ALIAS = { slate: "shingle", shingles: "shingle", clay: "tile", tiles: "tile", wood: "shake", wooden: "shake", shakes: "shake" };
+  if (b.roofStyle && !ROOF_STYLES[b.roofStyle] && ROOF_ALIAS[String(b.roofStyle).toLowerCase()]) b.roofStyle = ROOF_ALIAS[String(b.roofStyle).toLowerCase()];
   const layout = ["house", "building", "dungeon"].includes(b.layout) ? b.layout : "house";
   const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
   const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
   const name = String(ans.name ?? "AI theme").slice(0, 60);
   const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
+  fix("Size", b.size, SIZE_MAP[b.size] ? b.size : "medium"); fix("Layout", b.layout, layout);
+  if (!kitRes?.kit && layout !== "dungeon") fix("Building type", b.buildingType, type);
+  fix("Floors", b.floors, opts.floors); fix("Basements", b.basements, opts.basements);
+  if (b.underneath && b.underneath !== "dungeon" && b.underneath !== "cave") fix("Underneath", b.underneath, opts.basementType);
+  if (b.roof && layout !== "dungeon") fix("Roof style", b.roofStyle, opts.roofStyle);
   if (opts.basements) opts.levels[-1] = { layout: opts.basementType === "cave" ? "cave" : "dungeon", type: "dungeon" };
   const theme = { name, assigns, look, doorOpts: { locked: 15, secret: 5, hallSecret: null }, ...(kitRes?.kit ? { kit: kitRes.kit } : {}) };
   const has = Object.keys(ans.kinds ?? {}).filter(k => assigns.some(a => a.kind === k)).slice(0, 6).map(k => SLOT_KINDS[k]);

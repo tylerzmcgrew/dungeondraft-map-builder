@@ -133,9 +133,10 @@ export function cleanKit(raw) {
   for (const [k, d] of Object.entries(raw.roles ?? {})) if (/^[a-z][a-zA-Z0-9]{1,19}$/.test(k) && d) roles[k] = { name: String(d.name ?? k).slice(0, 40), words: Array.isArray(d.words) ? d.words.map(String).slice(0, 6) : [k], ...(d.clear ? { clear: Number(d.clear) || 0.8 } : {}) };
   for (const [rid, d] of Object.entries(raw.rooms ?? {})) { const r = cleanRoom(rid, d); problems.push(...r.problems); if (r.room) rooms[rid] = r.room; }
   const known = n => !!rooms[n] || (PURPOSES[n] && !CUSTOM.rooms.has(n)) || CUSTOM.rooms.has(n);
+  const noStairwell = list => (Array.isArray(list) ? list : []).filter(e => (Array.isArray(e) ? e[0] : e) !== "stairwell"); // the module places the stairwell itself
   const prog = list => (Array.isArray(list) ? list : []).slice(0, 20).map(e => Array.isArray(e) ? e : [e]).filter(([n, w]) => { const ok = known(n) && (w === undefined || /^(front|back|any|near:[a-zA-Z0-9]+)$/.test(w)); if (!ok) problems.push(`The building plan names a room that does not exist: "${n}".`); return ok; }).map(([n, w, big]) => big ? [n, w ?? "any", 1] : [n, w ?? "any"]);
-  const bd = raw.building ?? {}, ground = prog(bd.ground), upper = prog(bd.upper);
-  const fill = list => (Array.isArray(list) ? list : []).filter(known).slice(0, 12);
+  const bd = raw.building ?? {}, ground = prog(noStairwell(bd.ground)), upper = prog(noStairwell(bd.upper));
+  const fill = list => noStairwell(list).filter(known).slice(0, 12);
   if (!Object.keys(rooms).length) return { kit: null, problems: [...problems, "None of the new room types were usable."] };
   const kit = { id, name: String(raw.name ?? id).slice(0, 40), roles, rooms, building: { ground: ground.length ? ground : Object.keys(rooms).map(n => [n, "any"]), upper, fillers: fill(bd.fillers).length ? fill(bd.fillers) : Object.keys(rooms), upfill: fill(bd.upfill) } };
   return { kit, problems };
@@ -265,13 +266,14 @@ function makeHousePlan(seed, o, R) {
     if (cand.length) give(cand[0], "stairwell");
   }
   for (const [p, where, big] of (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn) {
+    if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
     const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30)); if (!cand.length) continue;
     const near = where.startsWith("near:") ? list.filter(r => r.hint === where.slice(5)) : [];
     const score = r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
     give(cand.sort((u, v) => score(v) - score(u))[0], p);
   }
   for (const r of free()) { // nothing may be left empty: fill what is left with rooms that suit the building
-    const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => fits(r, p)).concat(KITS.has(ptype) ? [] : ["storage", "pantry"].filter(p => fits(r, p))); if (!opts.length) continue;
+    const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => p !== "stairwell" && fits(r, p)).concat(KITS.has(ptype) ? [] : ["storage", "pantry"].filter(p => fits(r, p))); if (!opts.length) continue;
     give(r, opts.map(p => [p, 1 / (1 + (made.get(p) ?? 0) ** 1.5) + R() * 0.2]).sort((u, v) => v[1] - u[1])[0][0]);
   }
   for (const r of list) if (r.hall) r.hint = r.id === hallIn.id && !fl ? "foyer" : "hall";
@@ -310,7 +312,7 @@ export function levelOpts(opts) {
   if (kind === "cave") out.shapes = "cave"; else if (out.shapes === "cave") out.shapes = "mixed";
   if (kind === "house" || kind === "building") { if (c.type && c.type !== "auto") out.buildingType = c.type; }
   else if (c.type) out.purposeSet = c.type; else out.purposeSet = "dungeon";
-  out._own = !(kind === "house" && o.layout === "house");              // a house level above a house shares its walls; anything else is planned on its own
+  out._own = !((kind === "house" && o.layout === "house") || (kind === "building" && o.layout === "building" && f > 0)); // a house level above a house, or a floor above a block building, shares its walls (so the stairs meet); anything else is planned on its own
   if (!out._own) out.levelType = c.type && c.type !== "auto" ? c.type : undefined;
   if (!out._own) { out.buildingType = o.buildingType; out.levelType = c.type && c.type !== "auto" ? c.type : o.buildingType; }
   return out;
@@ -332,7 +334,7 @@ const ANCHOR_CACHE = new Map();
 export function stairAnchors(seed, opts = {}) {
   opts = opts._raw ?? opts;
   const o = levelOpts(opts), f = o.floor | 0;
-  if (f === 0 || o.layout === "building") return [];
+  if (f === 0) return [];
   const b = baseOf(opts, f); if (b && !b.stairs) return [];
   const nf = b ? b.from : f - Math.sign(f); if (Math.abs(f - nf) !== 1) return [];
   const key = JSON.stringify([seed, { ...opts, floor: nf }, f]);
