@@ -321,7 +321,10 @@ function makeHousePlan(seed, o, R) {
   const WET = new Set(["kitchen", "bathroom"]), wetBelow = new Set();
   if (fl > 0) { const below = makePlan(seed, { ...o, floor: fl - 1 }); for (const r of below.rooms) if (WET.has(r.hint)) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) wetBelow.add(`${x},${y}`); }
   const wetCells = r => { let n = 0; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (wetBelow.has(`${x},${y}`)) n++; return n; };
+  const inPlanCell = (x, y) => list.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  const outerRun = r => { let n = 0; for (let x = r.x; x < r.x + r.w; x++) { if (!inPlanCell(x, r.y - 1)) n++; if (!inPlanCell(x, r.y + r.h)) n++; } for (let y = r.y; y < r.y + r.h; y++) { if (!inPlanCell(r.x - 1, y)) n++; if (!inPlanCell(r.x + r.w, y)) n++; } return n; };
   let program = (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn;
+  if (!fl && ptype === "inn" && list.filter(r => !r.hall).length >= 8) program = [...program.slice(0, 4), ["stable", "back"], ...program.slice(4)]; // a bigger inn stables its guests' horses, at the back
   if (fl >= 0 && program.some(e => e[0] === "bathroom")) { // the washroom picks its room early, before the bedrooms take the one over the kitchen
     const bath = program.filter(e => e[0] === "bathroom"), rest = program.filter(e => e[0] !== "bathroom"), k = rest.findIndex(e => e[0] === "kitchen");
     program = fl > 0 ? [...bath, ...rest] : k >= 0 ? [...rest.slice(0, k + 1), ...bath.map(e => ["bathroom", "near:kitchen", e[2]]), ...rest.slice(k + 1)] : program;
@@ -330,7 +333,7 @@ function makeHousePlan(seed, o, R) {
     if (big && fl >= 0) { const G = list.find(r => r.great && !r.hint && fits(r, p)); if (G) { give(G, p); continue; } } // the great hall is the main room
     if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
     const saveGreat = !big && program.some(e => e[2] && list.some(r => r.great && !r.hint && fits(r, e[0]))); // keep the great hall for the main room still to come
-    const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30) && !(saveGreat && r.great)); if (!cand.length) continue;
+    const cand = free().filter(r => fits(r, p) && (p !== "stable" || outerRun(r) >= 2) && (!big || r.w * r.h >= 30) && !(saveGreat && r.great)); if (!cand.length) continue;
     const near = where.startsWith("near:") ? list.filter(r => r.hint === where.slice(5)) : [];
     const score = p === "bathroom" && fl > 0 ? r => Math.min(wetCells(r), 12) * 5 - r.w * r.h * 0.3 + R() * 3 // over the pipes first, then the smaller room
       : r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
@@ -376,6 +379,15 @@ function makeHousePlan(seed, o, R) {
       const shut = Q => Q.hint === "bathroom" && links.some(l => l.a === Q.id || l.b === Q.id); // a washroom has one door: no walking through it to the next room
       if (!shut(A) && !shut(B)) link(A.id, B.id);
     }
+  }
+  // the stable door: two squares wide, straight out of the stable, so the horses never come through the inn
+  for (const st of fl ? [] : list.filter(r => r.hint === "stable")) {
+    const cands = [];
+    for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) for (const [dx, dy, dir, ax, ay] of [[-1, 0, "W", 0, 1], [1, 0, "E", 0, 1], [0, -1, "N", 1, 0], [0, 1, "S", 1, 0]]) {
+      const x2 = x + ax, y2 = y + ay; if (x2 >= st.x + st.w || y2 >= st.y + st.h) continue;
+      if (!inPlanCell(x + dx, y + dy) && !inPlanCell(x2 + dx, y2 + dy) && !exits.some(e => Math.hypot(e.x - x, e.y - y) < 4)) cands.push({ x, y, x2, y2, dir, d: Math.abs(x + ax / 2 - (st.x + st.w / 2 - 0.5)) + Math.abs(y + ay / 2 - (st.y + st.h / 2 - 0.5)) });
+    }
+    if (cands.length) { const c = cands.sort((u, v) => u.d - v.d || u.y - v.y || u.x - v.x)[0]; exits.push({ x: c.x, y: c.y, dir: c.dir }, { x: c.x2, y: c.y2, dir: c.dir }); }
   }
   // a back door out of the kitchen
   const kit = fl ? null : list.find(r => r.hint === "kitchen");
@@ -1493,7 +1505,9 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
     const mx = (d.x1 + d.x2) / 2, my = (d.y1 + d.y2) / 2;
     doorMid.push([mx, my]);
     const cells = d.dir === "h" ? [[d.x1, d.y1 - 1], [d.x1, d.y1]] : d.dir === "v" ? [[d.x1 - 1, d.y1], [d.x1, d.y1]] : [[Math.floor(mx), Math.floor(my)]];
-    for (const [cx, cy] of cells) { doorCell.add(`${cx},${cy}`); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) keep.add(`${cx + dx},${cy + dy}`); }
+    // (only on the door's own side of the wall: a door in the next room leaves this room's wall free)
+    const own = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows ? roomAt[y * cols + x] : -2;
+    for (const [cx, cy] of cells) { doorCell.add(`${cx},${cy}`); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (own(cx + dx, cy + dy) === own(cx, cy)) keep.add(`${cx + dx},${cy + dy}`); }
   }
   const nearDoor = (x, y, d = 1.4) => doorMid.some(([mx, my]) => Math.hypot(mx - x, my - y) < d);
   const slots = [], pool = new Map(), made = new Map(); // made: how many rooms already got each purpose // pool: a purposed room's wall spots, used only to place stairs

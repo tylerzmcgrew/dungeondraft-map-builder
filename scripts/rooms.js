@@ -63,7 +63,11 @@ export const ROLES = {
   spit: { name: "Roasting spits", words: ["spit roast"] },
   herbs: { name: "Herb racks", words: ["herb rack"] },
   foodcrate: { name: "Food crates", words: ["apple crate"] },
-  household: { name: "Household clutter", words: ["rope coil", "broom", "cooking pot", "hay pile", "floor lantern"] }
+  household: { name: "Household clutter", words: ["rope coil", "broom", "cooking pot", "hay pile", "floor lantern"] },
+  feeder: { name: "Hay feeders & mangers", words: ["hay feeder", "manger"] },
+  trough: { name: "Water troughs", words: ["water trough"] },
+  hay: { name: "Hay bales", words: ["hay bale", "hay pile"] },
+  tack: { name: "Saddles & tack", words: ["saddle stand", "horse saddle", "horse harness"] }
 };
 
 /** Things you walk up to: nothing tall may be put in front of them. */
@@ -339,6 +343,17 @@ export const PURPOSES = {
     b.along(o, b.R() < 0.5 ? "winerack" : "shelf", 1.8, 0.77, { gap: 0.15, prob: 0.9 });
     b.along(a === "N" ? "W" : "N", "herbs", 1.6, 0.6, { max: 1, prob: 0.7, from: 0.8 });
     b.heap("sack", 0.75, 0.75, 2, 4); b.pile("keg", 0.8, 0.8, 3, 1, 2); b.pile("foodcrate", 0.9, 0.9, 1, 2, 1);
+    b.lights(5);
+  } },
+  stable: { name: "Stable", min: [4, 4], story: "Stalls for the guests' horses: a manger at the head of each stall along the back wall, a water trough at the end, hay stacked in a corner and saddles on their stands by the door.", fn(b) {
+    const r = b.r, h = horizOf(r), a = h ? "N" : "W", o = h ? "S" : "E", e1 = h ? "W" : "N", e2 = h ? "E" : "S";
+    // a stall is about a square and a half wide: one manger to each, along the wall the horses face
+    // (the long wall first; a wall with a door in the way gives way to the next)
+    const used = new Set(); let mangers = 0;
+    for (const sd of [a, o, e1, e2]) { if (mangers >= 2) break; const k = b.along(sd, "feeder", 1.9, 0.9, { gap: 0.55, from: 0.5, to: 0.5 }); if (k) { mangers += k; used.add(sd); } }
+    const tr = [e1, e2, o, a].sort((u, v) => used.has(u) - used.has(v)).find(sd => b.along(sd, "trough", 1.9, 0.9, { max: 1, from: 0.6 })); if (tr) used.add(tr);
+    b.heap("hay", 0.95, 0.95, h ? 3 : 1, 4, { radius: 1 }); // hay in a corner
+    for (const sd of [o, e2, e1, a]) if (!used.has(sd) && b.along(sd, "tack", 0.9, 0.9, { gap: 1.2, max: 2, prob: 0.85, from: 1.2 })) break;
     b.lights(5);
   } },
   hall: { name: "Hallway", min: [2, 2], story: "The spine of the building: every door off it leads somewhere. A runner on the floor, a bench or two, and a lamp on the wall.", fn(b, foyer = false) {
