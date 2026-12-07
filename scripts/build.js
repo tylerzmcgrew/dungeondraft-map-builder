@@ -17,7 +17,9 @@ export function wallData(L, cellPx, doorStates = [], fx = null, { distance = 5 }
       if (fx.sounds?.[k]) w.doorSound = fx.sounds[k];
       const tex = st === 2 ? null : fx.textures?.[k]; // a secret door has no animation: a tile that looks like wall covers it until it is opened
       if (fx.animation && tex) {
-        const all = { type: fx.animation.type, texture: tex, duration: fx.animation.duration, strength: fx.animation.strength ?? 1, flip: false, double: false, direction: 1 };
+        // an opening wider than about a square and a fifth (the mouth of a two wide hallway, a grand entrance) gets a pair of doors
+        const double = Math.hypot(r.x2 - r.x1, r.y2 - r.y1) > 1.2;
+        const all = { type: fx.animation.type, texture: tex, duration: fx.animation.duration, strength: fx.animation.strength ?? 1, flip: false, double, direction: 1 };
         w.animation = fx.animFields ? Object.fromEntries(Object.entries(all).filter(([key]) => fx.animFields.has(key))) : all;
       }
     }

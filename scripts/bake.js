@@ -14,16 +14,22 @@ function patternFor(ctx, img, scale) {
   return { pat: ctx.createPattern(c, "repeat"), w, h };
 }
 
-/** Wall thickness in pixels for a given wall choice. */
-export function wallThickness(wall, cellPx, ppsq, frac = 0.16) {
-  return wall?.img && wall.category === "walls" ? Math.max(4, Math.round(wall.img.height * cellPx / ppsq)) : Math.max(4, Math.round(cellPx * frac));
+/** How thick walls are by default, in squares. Pack wall strips thinner than this are drawn thicker (widened in step, so the stone is not stretched). */
+export const WALL_FRAC = 0.3;
+
+/** Wall thickness in pixels for a given wall choice. `frac` is the least thickness in squares. */
+export function wallThickness(wall, cellPx, ppsq, frac = WALL_FRAC) {
+  const least = cellPx * frac;
+  return wall?.img && wall.category === "walls" ? Math.max(4, Math.round(Math.max(least, wall.img.height * cellPx / ppsq))) : Math.max(4, Math.round(least));
 }
+/** How long one repeat of a wall strip is when the strip is drawn `t` pixels thick (keeps the picture's own shape). */
+const stripRepeat = (img, t) => Math.max(1, Math.round(img.width * t / Math.max(1, img.height)));
 
 /**
  * images: default looks { room, corridor, wall } (each { img, category }).
  * overrides: { rooms: {id: {floor, wall}}, corridors: {id: {floor, wall}} } with the same item shape; anything missing uses the default.
  */
-export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = {}, colors = {}, wallFrac = 0.16, doorStates = [], animatedDoors = false, wallShadow = 1.3 } = {}) {
+export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = {}, colors = {}, wallFrac = WALL_FRAC, doorStates = [], animatedDoors = false, wallShadow = 1.3 } = {}) {
   const col = { ...DEFAULT_COLORS, ...colors };
   const W = L.cols * cellPx, H = L.rows * cellPx;
   const cv = document.createElement("canvas");
@@ -113,7 +119,7 @@ export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = 
     const over = diag ? t * 0.14 : t / 2, total = len + over * 2;
     if (strip) {
       ctx.beginPath(); ctx.rect(-over, -t / 2, total, t); ctx.clip();
-      const tw = Math.max(1, Math.round(wall.img.width * scale));
+      const tw = stripRepeat(wall.img, t);
       const along = Math.cos(ang) * x1 + Math.sin(ang) * y1, phase = ((along % tw) + tw) % tw; // the pattern is fixed to the map, so overlapping runs agree
       for (let p = -phase - over; p < total; p += tw) ctx.drawImage(wall.img, p, -t / 2, tw, t);
     } else {
@@ -158,7 +164,7 @@ export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = 
         const [ax, ay] = pts[i], [bx, by] = pts[i + 1], x1 = ax * cellPx, y1 = ay * cellPx, len = Math.hypot((bx - ax) * cellPx, (by - ay) * cellPx);
         ctx.save(); ctx.translate(x1, y1); ctx.rotate(Math.atan2(by - ay, bx - ax));
         ctx.beginPath(); ctx.rect(0, -t / 2, len, t); ctx.clip();
-        const tw = Math.max(1, Math.round(wall.img.width * scale));
+        const tw = stripRepeat(wall.img, t);
         const phase = ((Math.cos(Math.atan2(by - ay, bx - ax)) * x1 + Math.sin(Math.atan2(by - ay, bx - ax)) * y1) % tw + tw) % tw;
         for (let p = -phase; p < len; p += tw) ctx.drawImage(wall.img, p, -t / 2, tw, t);
         ctx.restore();
@@ -252,11 +258,11 @@ export function drawWindow(ctx, len, t) {
 }
 
 /** The picture Foundry shows for a closed secret door: the map's own wall, so the door cannot be told from the wall around it. */
-export function secretDoorTexture(wall, cellPx, ppsq, wallFrac = 0.16) {
+export function secretDoorTexture(wall, cellPx, ppsq, wallFrac = WALL_FRAC) {
   const t = wallThickness(wall, cellPx, ppsq, wallFrac), w = Math.max(8, Math.round(cellPx * (1 - 2 * DOOR_INSET)));
   const c = document.createElement("canvas"); c.width = w; c.height = t;
   const g = c.getContext("2d");
-  if (wall?.img && wall.category === "walls") { const tw = Math.max(1, Math.round(wall.img.width * cellPx / ppsq)); for (let p = 0; p < w; p += tw) g.drawImage(wall.img, p, 0, tw, t); }
+  if (wall?.img && wall.category === "walls") { const tw = stripRepeat(wall.img, t); for (let p = 0; p < w; p += tw) g.drawImage(wall.img, p, 0, tw, t); }
   else { g.fillStyle = DEFAULT_COLORS.wall; g.fillRect(0, 0, w, t); }
   return c;
 }
@@ -268,6 +274,17 @@ export const DOOR_INSET = 0.14;
 export function drawDoor(ctx, len, t, st, col = DEFAULT_COLORS, frameOnly = false) {
   const post = Math.max(5, len * DOOR_INSET), fw = t * 1.5, dh = Math.max(5, t * 0.5);
   ctx.lineJoin = "round";
+  // the threshold: a worn stone sill across the opening between the posts, so an open door still reads as a doorway
+  if (len - post * 2 > 2) {
+    const sw = Math.max(4, t * 1.05), x0 = post - 1, w = len - post * 2 + 2;
+    ctx.fillStyle = "rgba(0,0,0,.28)"; ctx.fillRect(x0 + 1, -sw / 2 + 1.5, w, sw);
+    const g = ctx.createLinearGradient(0, -sw / 2, 0, sw / 2); g.addColorStop(0, "#8a8379"); g.addColorStop(0.5, "#7a746b"); g.addColorStop(1, "#5f5a53");
+    ctx.fillStyle = g; ctx.fillRect(x0, -sw / 2, w, sw);
+    ctx.strokeStyle = "rgba(30,27,24,.7)"; ctx.lineWidth = Math.max(1, t * 0.06); ctx.strokeRect(x0, -sw / 2, w, sw);
+    ctx.strokeStyle = "rgba(30,27,24,.35)"; ctx.lineWidth = 1;
+    const n = Math.max(1, Math.round(w / (t * 2.2)));
+    for (let k = 1; k < n; k++) { const x = x0 + (w * k) / n; ctx.beginPath(); ctx.moveTo(x, -sw / 2); ctx.lineTo(x, sw / 2); ctx.stroke(); }
+  }
   // the leaf (unless Foundry draws it, or it is an open archway)
   if (!frameOnly && st !== 3) {
     const x0 = post + 1, w = len - post * 2 - 2;

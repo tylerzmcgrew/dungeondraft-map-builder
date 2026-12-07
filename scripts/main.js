@@ -1,5 +1,5 @@
 import { mountBuilder } from "./ui.js";
-import { bakeMap, bakeRoof, chimneyPlaces, canvasToBlob, wallThickness, secretDoorTexture } from "./bake.js";
+import { bakeMap, bakeRoof, chimneyPlaces, canvasToBlob, wallThickness, secretDoorTexture, WALL_FRAC } from "./bake.js";
 import { wallData, propTiles, propLights } from "./build.js";
 import { makePlan, buildLayout, rollDoors } from "./layout.js";
 import { stairGeometry } from "./stairs.js";
@@ -169,7 +169,7 @@ async function buildScene(S, quiet = false, target = null) {
   const fx = doorFx(S);
   // painted at up to twice the size of the scene grid and shown scaled down, so the map stays sharp when zoomed in
   const bakePx = Math.max(cellPx, Math.min(256, Math.floor(Math.sqrt(60e6 / (L.cols * L.rows))), Math.floor(8192 / Math.max(L.cols, L.rows)))), q = bakePx / cellPx;
-  const cv = bakeMap(L, { cellPx: bakePx, ppsq, images, overrides, doorStates: S.doorStates, animatedDoors: !!fx?.animation, wallShadow: S.wallShadow ?? 1.3 });
+  const cv = bakeMap(L, { cellPx: bakePx, ppsq, images, overrides, doorStates: S.doorStates, animatedDoors: !!fx?.animation, wallShadow: S.wallShadow ?? 1.6, wallFrac: S.wallThick ?? WALL_FRAC });
   // The map is cut into one tile per room and one per hallway (so moving or swapping a room is one tile), not into a grid of pieces.
   // Every tile holds only the squares it owns, plus a 2 px overlap so no hairline shows between neighbours.
   const dir = `worlds/${game.world.id}/dungeon-builder`;
@@ -253,11 +253,11 @@ async function buildScene(S, quiet = false, target = null) {
     ui.notifications.warn("Foundry did not accept the animated door settings, so the doors are plain (and painted doors are not in the map). Turn off Animated doors and build again for painted doors.");
     docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(tagW(wallData(L, cellPx, S.doorStates, null, { distance: scene.grid?.distance ?? 5 })), S, LINK_RECEIVE)));
   }
-  const tiles = propTiles(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq) / 2 });
+  const tiles = propTiles(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq, S.wallThick ?? WALL_FRAC) / 2 });
   if (tiles.length) docs.Tile.push(...await scene.createEmbeddedDocuments("Tile", withFlags(tagT(tiles), S, LINK_RECEIVE)));
   let lightCount = 0;
   if (S.opts.lights !== false) { // torches, lamps, braziers and fires give light, and the scene is darkened so they matter
-    const lights = propLights(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq) / 2 });
+    const lights = propLights(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq, S.wallThick ?? WALL_FRAC) / 2 });
     if (lights.length) {
       try { await scene.createEmbeddedDocuments("AmbientLight", tagT(lights)); lightCount = lights.length; }
       catch (e) {

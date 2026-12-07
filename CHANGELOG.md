@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.39.0
+- Thicker walls. Walls are now at least 0.3 of a square thick (before, a pack wall was drawn as thin as its picture, often about a tenth of a square). A thin pack wall is widened in step, so its stone or brick is not stretched. A new **Wall thickness** slider (in the Doors section, beside Wall shadows) sets the least thickness, from 0.1 to 0.4 of a square. Wall shadows are a little darker by default.
+- Doors have a stone sill across the opening, between the stone posts, so an open door still reads as a doorway.
+- Doors wider than about a square and a fifth (the mouth of a two wide hallway, a grand entrance) are double doors. Before, every door was single.
+- Caves: the stairs now stay where the rock was cut away round them. Before, the stairs were placed a second time after the rough outline was made, and could land in uncut rock: in 400 cave stairs, 36 had rock less than half a square from a step or landing (one could not be stepped onto at the top). Now none do, and the nearest rock is 0.83 of a square away. Cave levels with a room cut off went from 2 in 300 to 1.
+
 ## 0.38.0
 - Caves: every cave level, basements included, is now one cave with one rough outline. Before, a cave basement was cave rooms joined by straight hallways, and in about a third of them a room was cut off. The room the stairs come down into is roughened with the rest, with straight walls kept round the stairs and their landings.
 - Caves: the rough edge can no longer pinch a passage shut. Every passage keeps a clear core about two thirds of a square wide.

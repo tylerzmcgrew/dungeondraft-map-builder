@@ -1300,10 +1300,12 @@ function caveUnion(L, seed, rings, o) {
   L.walls = walls; L.doors = [];
   // prop spots again, against the real outline: wall spots are moved onto the nearest wall, corners (there are none in a cave) dropped
   const sl = makeSlots({ rooms, rings, type, roomAt: L.roomAt, cols, rows, doors: [], seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: o.layout === "house" ? [] : stairAnchors(seed, o), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
+  // the stairs stay exactly where they were when the rock was cut away round them (placed again, they could land in uncut rock)
+  const keptStairs = L.slots.filter(q => q.kind === "stairs" && q.along);
   L.slots = [];
   // a spot moved onto the wall must not end up on the stairs or a landing
-  const stairParts = sl.filter(q => q.kind === "stairs" && q.along).flatMap(q => { const g = stairGeoOf(q); return g ? [...g.shapes, g.landLow, g.landHigh] : []; });
-  for (const s0 of sl) {
+  const stairParts = keptStairs.flatMap(q => { const g = stairGeoOf(q); return g ? [...g.shapes, g.landLow, g.landHigh] : []; });
+  for (const s0 of [...keptStairs, ...sl.filter(q => !(q.kind === "stairs" && q.along))]) {
     if (s0.kind === "corner") continue;
     // stairs keep the spot the grid gave them: their Change Level area, railings and landings are square to the grid, so the picture must be too
     if (s0.mode === "wall" && !(s0.kind === "stairs" && s0.along)) {
