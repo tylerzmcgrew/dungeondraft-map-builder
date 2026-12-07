@@ -262,7 +262,7 @@ export const PURPOSES = {
   stairwell: { name: "Stairwell", min: [3, 3], story: "The way between floors: a flight up against one wall and a flight down against another, with a landing to stand on and a lamp to see by.", fn(b) {
     const r = b.r, h = horizOf(r), opt = b.opts ?? {}, floor = opt.floor ?? 0, floors = opt.floors ?? 1, below = opt.basements ?? 0;
     const A = h ? "N" : "W", B = h ? "S" : "E", T1 = h ? "W" : "N", T2 = h ? "E" : "S";
-    const used = new Set();
+    const used = new Set(), stairsHere = []; // stairsHere: the stairs already put here, which the other flight's landings must keep off
     // Stairs run ALONG a wall, the way houses are built, their top step toward a corner (see stairs.js for each kind). They go only
     // where both landings fit: the floor in front of the bottom step and the floor at the top step, inside the room and clear of
     // doorways. The same footprint is the opening in the floor above.
@@ -284,8 +284,9 @@ export const PURPOSES = {
               const along = head > 0 ? hi - M - W / 2 - slide : lo + M + W / 2 + slide;
               const cx = horiz ? along : depthC, cy = horiz ? depthC : along, geo = stairGeometry(type, W, H, cx, cy, RSIDE[side]);
               if (!b.open(...geo.landLow) || !b.open(...geo.landHigh)) continue;
+              if ([geo.landLow, geo.landHigh].some(p => stairsHere.some(q => p[0] < q[2] - 0.05 && p[2] > q[0] + 0.05 && p[1] < q[3] - 0.05 && p[3] > q[1] + 0.05))) continue;
               if (b.put("stairs", cx, cy, W, H, RSIDE[side], { extra: { dir, floor: floor + (dir === "up" ? 1 : -1), along: true, stairType: type } })) {
-                b.keepClear(...geo.landLow); b.keepClear(...geo.landHigh);
+                b.keepClear(...geo.landLow); b.keepClear(...geo.landHigh); stairsHere.push(...geo.shapes);
                 used.add(side); return true;
               }
             }
