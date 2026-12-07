@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Buildings are less boxy, after how real houses were built (the medieval hall house, and houses added to over time):
+  - A great hall: in a building of six rooms or more, often the main room (an inn's common room, a manor's dining hall, a keep's barracks, a temple's shrine) spans the whole depth of the building at one end, with no passage through it. The passage to the other rooms opens off its side.
+  - The outside wall is no longer one straight line. Now and then a room is a square shallower (a notch, which the main roof runs over as a covered porch) or pushes out a square (a bay with its own small roof). The wall facing the passage stays in line.
+  - A lean-to: about half of the bigger buildings get a small one-storey room against an outside wall (a store or larder), with its own roof. It is only on the ground floor.
+  - Roofs: bays and lean-tos get small pitched roofs of their own instead of flat strips.
 - Washrooms go where the pipes are. Upstairs, the washroom is picked first and sits over the kitchen or the washroom of the floor below, so the waste runs straight down (before, only 48 of 236 did; now all do). On the ground floor it goes beside the kitchen (one wet wall, one fire to heat the water).
 - Washrooms are small rooms. A big room given to one is cut in two: a washroom three squares deep at the end over the pipes, and a room of its own (a bedroom or storage) with its own door. The new wall is only on that floor. Median washroom size went from 36 squares to 15.
 - A washroom has one door, near the end of its wall, so it is never a room people walk through and there is a wall free for the tub. The tub tries every wall before giving up. Washrooms with a tub went from 42 in 99 to 149 in 150.

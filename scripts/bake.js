@@ -349,6 +349,22 @@ export function bakeRoof(L, { cellPx = 100, style = "shingle", seed = 1, chimney
   // One roof per wing, not per room: cover the footprint with a few big rectangles (largest first), the way a real house has a main roof and one or two crossing wings.
   const cols = L.cols, rows = L.rows, occ = new Uint8Array(cols * rows);
   for (const r of rects) for (let y = Math.round(r.y / c); y < Math.round((r.y + r.h) / c); y++) for (let x = Math.round(r.x / c); x < Math.round((r.x + r.w) / c); x++) if (x >= 0 && y >= 0 && x < cols && y < rows) occ[y * cols + x] = 1;
+  // a room set a square back from the outside wall (a notch) stays under the main roof, as a covered porch: fill the gap between the
+  // walls on either side of it, so the roof runs straight over it instead of breaking into strips
+  { const at = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && occ[y * cols + x] === 1, add = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      if (at(x, y)) continue;
+      const span = (dx, dy) => { for (let k = 1; k <= 7; k++) if (at(x + dx * k, y + dy * k)) return k; return 0; };
+      // a notch one square deep: house behind it, open air in front, and the rooms on either side end level with its front
+      // (in the corner of an L or a courtyard the wings go on further out, and that stays open)
+      const notch = (ax, ay) => { // ax, ay: the direction along the wall
+        const a = span(-ax, -ay), b = span(ax, ay); if (!a || !b || a + b > 8) return false;
+        for (const [dx, dy] of [[ay, ax], [-ay, -ax]]) if (at(x + dx, y + dy) && !at(x - dx, y - dy) && !at(x - ax * a - dx, y - ay * a - dy) && !at(x + ax * b - dx, y + ay * b - dy)) return true;
+        return false;
+      };
+      if (notch(1, 0) || notch(0, 1)) add.push(y * cols + x);
+    }
+    for (const i of add) { occ[i] = 1; rects.push({ x: (i % cols) * c, y: Math.floor(i / cols) * c, w: c, h: c, porch: true }); mg.fillRect((i % cols) * c - ov, Math.floor(i / cols) * c - ov, c + 2 * ov, c + 2 * ov); } }
   const left = occ.slice(), cover = [], total = occ.reduce((a, b) => a + b, 0);
   for (let n = 0; n < 5; n++) {
     let best = null; const sat = new Int32Array((cols + 1) * (rows + 1));
@@ -368,6 +384,14 @@ export function bakeRoof(L, { cellPx = 100, style = "shingle", seed = 1, chimney
     if (!left.some(v => v)) break;
   }
   if (!cover.length) cover.push({ x: Math.round(bx0 / c), y: Math.round(by0 / c), w: Math.round((bx1 - bx0) / c), h: Math.round((by1 - by0) / c) });
+  // what is left (a bay a square deep, a lean-to): each piece that is a whole rectangle gets a small roof of its own, pitched like the rest
+  for (let i = 0; i < cols * rows; i++) {
+    if (!left[i]) continue;
+    const x0 = i % cols, y0 = Math.floor(i / cols); let w = 1, h = 1;
+    while (x0 + w < cols && left[y0 * cols + x0 + w]) w++;
+    while (y0 + h < rows && [...Array(w).keys()].every(k => left[(y0 + h) * cols + x0 + k])) h++;
+    cover.push({ x: x0, y: y0, w, h }); for (let yy = y0; yy < y0 + h; yy++) for (let xx = x0; xx < x0 + w; xx++) left[yy * cols + xx] = 0;
+  }
   // anything the wings miss gets a plain pitched patch so there are no holes
   const order = [...cover].reverse().map(b => ({ x: b.x * c, y: b.y * c, w: b.w * c, h: b.h * c })); // small wings first, the main roof on top
   const patch = mk(), pg = patch.getContext("2d"); pg.fillStyle = tone(0.86);

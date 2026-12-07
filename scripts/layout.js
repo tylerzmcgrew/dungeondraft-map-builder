@@ -189,11 +189,27 @@ function makeHousePlan(seed, o, R) {
     strips.push({ x: 0, y: 0, w: Lm, h: D, hall: 0, ax: "x" }, { x: 0, y: D + 2, w: D, h: hl, hall: 1, ax: "y" }, { x: D + 2, y: D + 2, w: D, h: hl, hall: 1, ax: "y" }, { x: Lm - 2 * D - 2, y: D + 2, w: D, h: hl, hall: 2, ax: "y" }, { x: Lm - D, y: D + 2, w: D, h: hl, hall: 2, ax: "y" });
     const cx = Math.floor(Lm / 2) - 1; exits = [{ x: cx, y: D + 1, dir: "S" }, { x: cx + 1, y: D + 1, dir: "S" }];
   }
+  // a great hall: in a bigger house the main room (the common room, the hall, the nave) is open the whole depth of the building at one end,
+  // with no passage through it, as in a medieval hall house; the passage to the other rooms starts at its side
+  let great = null;
+  if ((fp === "rect" || fp === "L" || fp === "T") && n >= 6 && R() < 0.6) {
+    const main = halls[0], wing = halls[1], gw = Math.max(5, Math.min(8, tw + 1));
+    const clearOf = gx => !wing || wing.x + wing.w + 1 < gx || wing.x > gx + gw;
+    const gx = clearOf(0) ? 0 : clearOf(main.w - gw) ? main.w - gw : null;
+    if (gx !== null && main.w - gw >= 2 * minS + 2) {
+      great = { x: gx, y: 0, w: gw, h: 2 * D + 2 };
+      if (gx === 0) main.x = gw; main.w -= gw;
+    }
+  }
   // cells go to the first thing that claims them: halls, then strips in order
   const own = new Map(), key = (x, y) => `${x},${y}`;
   const claim = (rc, tag) => { const got = []; for (let y = rc.y; y < rc.y + rc.h; y++) for (let x = rc.x; x < rc.x + rc.w; x++) if (!own.has(key(x, y))) { own.set(key(x, y), tag); got.push([x, y]); } return got; };
   halls.forEach((h, i) => claim(h, "H" + i));
+  if (great) claim(great, "G");
   const rooms = halls.map(h => ({ x: h.x, y: h.y, w: h.w, h: h.h, shape: "rect", sd: 0, hall: true }));
+  if (great) rooms.push({ ...great, shape: "rect", sd: 0, great: true });
+  // what is inside the building's rectangles: a bay may only push out where nothing else of the house is
+  const inPlan = (x, y) => [...halls, ...strips, ...(great ? [great] : [])].some(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
   strips.forEach((st, si) => {
     const cells = claim(st, "S" + si), left = new Set(cells.map(([x, y]) => key(x, y)));
     for (const [x0, y0] of cells.sort((a, b) => a[1] - b[1] || a[0] - b[0])) { // cut what is left of the strip into rectangles
@@ -204,13 +220,45 @@ function makeHousePlan(seed, o, R) {
       const len = st.ax === "x" ? w : h; if (len < 3) continue;
       const widths = []; let rem = len; // rooms of different widths, so a house is not a row of identical boxes
       while (rem > 0) { const hi = Math.min(maxS, rem - minS); const w = rem <= maxS || hi < minS ? rem : R.int(minS, hi); widths.push(w); rem -= w; }
-      let at = 0;
+      let at = 0, odd = 0;
+      // the outside wall is not one straight line: now and then a room is a square shallower (a notch) or pushes out a square (a bay),
+      // as real houses were built and added to room by room. The side facing the hall stays in line.
+      const hall = halls[st.hall], outerLow = st.ax === "x" ? hall.y >= st.y + st.h : hall.x >= st.x + st.w; // the outside is the top (or left) side
       for (const l of widths) {
-        rooms.push(st.ax === "x" ? { x: x0 + at, y: y0, w: l, h, shape: "rect", sd: 0 } : { x: x0, y: y0 + at, w, h: l, shape: "rect", sd: 0 });
+        const rm = st.ax === "x" ? { x: x0 + at, y: y0, w: l, h, shape: "rect", sd: 0 } : { x: x0, y: y0 + at, w, h: l, shape: "rect", sd: 0 };
+        const depth = st.ax === "x" ? rm.h : rm.w, v = R();
+        const dd = odd >= 2 || l < 3 ? 0 : v < 0.2 && depth - 1 >= Math.max(minS, 4) ? -1 : v < 0.34 ? 1 : 0;
+        let ok = dd !== 0;
+        if (dd === 1) { // a bay: the row of squares just outside must be free of everything else in the house
+          for (let i = 0; i < l && ok; i++) { const x = st.ax === "x" ? rm.x + i : outerLow ? rm.x - 1 : rm.x + rm.w, y = st.ax === "x" ? (outerLow ? rm.y - 1 : rm.y + rm.h) : rm.y + i; if (inPlan(x, y) || own.has(key(x, y))) ok = false; }
+        }
+        if (ok) {
+          if (st.ax === "x") { rm.h += dd; if (outerLow) rm.y -= dd; } else { rm.w += dd; if (outerLow) rm.x -= dd; }
+          if (dd === 1) for (let y = rm.y; y < rm.y + rm.h; y++) for (let x = rm.x; x < rm.x + rm.w; x++) own.set(key(x, y), "S" + si);
+          odd++;
+        }
+        rooms.push(rm);
         at += l;
       }
     }
   });
+  // a lean-to (an outshut): a small one-storey room built against an outside wall later, for a store, a woodshed or a workshop.
+  // Only on the ground floor; the dice are rolled on every floor alike, so the rest of the house stays the same everywhere.
+  if (n >= 5 && R() < 0.55) {
+    const taken = (x, y) => inPlan(x, y) || rooms.some(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h), opts2 = [];
+    for (const q of rooms) if (!q.hall && !q.great) for (const sd of ["N", "S", "W", "E"]) {
+      const horiz = sd === "N" || sd === "S", len = horiz ? q.w : q.h; if (len < 3) continue;
+      const lw = Math.min(len, 4), off = Math.floor((len - lw) / 2);
+      const box = horiz ? { x: q.x + off, y: sd === "N" ? q.y - 3 : q.y + q.h, w: lw, h: 3 } : { x: sd === "W" ? q.x - 3 : q.x + q.w, y: q.y + off, w: 3, h: lw };
+      let free = true; for (let y = box.y; y < box.y + box.h && free; y++) for (let x = box.x; x < box.x + box.w && free; x++) if (taken(x, y)) free = false;
+      // keep the lean-to clear of the doors in: not in front of the hall ends
+      if (free && !exits.some(e => e.x >= box.x - 2 && e.x < box.x + box.w + 2 && e.y >= box.y - 2 && e.y < box.y + box.h + 2)) opts2.push(box);
+    }
+    const pick = opts2.length ? opts2[Math.floor(R() * opts2.length)] : null;
+    if (pick) rooms.push({ ...pick, shape: "rect", sd: 0, outshut: true }); // (kept through the turning below on every floor, so all floors line up; taken out above the ground floor after)
+  }
+  { const mx = Math.min(...rooms.map(r => r.x)), my = Math.min(...rooms.map(r => r.y)); // a bay on the top or left side may stick out past 0
+    if (mx < 0 || my < 0) { for (const r of rooms) { r.x -= Math.min(mx, 0); r.y -= Math.min(my, 0); } for (const e of exits) { e.x -= Math.min(mx, 0); e.y -= Math.min(my, 0); } } }
   // turn the whole house round or over, so they do not all face the same way
   let W = Math.max(...rooms.map(r => r.x + r.w)), H = Math.max(...rooms.map(r => r.y + r.h));
   const fx = R() < 0.5, fy = R() < 0.5, tr = R() < 0.5, opp = { W: "E", E: "W", N: "S", S: "N" }, swap = { W: "N", N: "W", E: "S", S: "E" };
@@ -219,6 +267,7 @@ function makeHousePlan(seed, o, R) {
   if (tr) [W, H] = [H, W];
   const M = 2;
   for (const r of rooms) { r.x += M; r.y += M; } for (const e of exits) { e.x += M; e.y += M; }
+  if ((o.floor | 0) !== 0) for (let i = rooms.length - 1; i >= 0; i--) if (rooms[i].outshut) rooms.splice(i, 1);
   const order = rooms.map((r, i) => i).sort((a, b) => rooms[a].y - rooms[b].y || rooms[a].x - rooms[b].x);
   const list = order.map((i, id) => ({ id, ...rooms[i] }));
   // every floor has the same walls and halls; what the rooms are used for is decided afresh for each floor
@@ -230,6 +279,7 @@ function makeHousePlan(seed, o, R) {
   const links = [], has = (a, b) => links.some(l => (l.a === a && l.b === b) || (l.a === b && l.b === a));
   const link = (a, b, extra = {}) => { if (a === b || has(a, b)) return; links.push({ a, b, h: true, p: { x: list[a].x + 1, y: list[a].y + 1 }, q: { x: list[b].x + 1, y: list[b].y + 1 }, style: "direct", ...extra }); };
   for (const A of list) for (const B of list) if (A.hall && B.hall && B.id > A.id && shared(A, B) >= 2) link(A.id, B.id, { wide: true });
+  for (const G of list) if (G.great) { const hb = list.filter(B => B.hall && shared(G, B) >= 2)[0]; if (hb) link(G.id, hb.id, { wide: true }); } // the great hall opens onto the passage
   for (const A of list) if (!A.hall) { const best = list.filter(B => B.hall && shared(A, B) >= 3).sort((u, v) => shared(A, v) - shared(A, u))[0]; if (best) link(A.id, best.id); }
   const reach = () => { const seen = new Set([0]); for (let ch = true; ch;) { ch = false; for (const l of links) if (seen.has(l.a) !== seen.has(l.b)) { seen.add(l.a); seen.add(l.b); ch = true; } } return seen; };
   for (let guard = 0; guard < 20; guard++) { // a room that touches no hall gets a door to a neighbour that is already connected
@@ -277,8 +327,10 @@ function makeHousePlan(seed, o, R) {
     program = fl > 0 ? [...bath, ...rest] : k >= 0 ? [...rest.slice(0, k + 1), ...bath.map(e => ["bathroom", "near:kitchen", e[2]]), ...rest.slice(k + 1)] : program;
   }
   for (const [p, where, big] of program) {
+    if (big && fl >= 0) { const G = list.find(r => r.great && !r.hint && fits(r, p)); if (G) { give(G, p); continue; } } // the great hall is the main room
     if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
-    const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30)); if (!cand.length) continue;
+    const saveGreat = !big && program.some(e => e[2] && list.some(r => r.great && !r.hint && fits(r, e[0]))); // keep the great hall for the main room still to come
+    const cand = free().filter(r => fits(r, p) && (!big || r.w * r.h >= 30) && !(saveGreat && r.great)); if (!cand.length) continue;
     const near = where.startsWith("near:") ? list.filter(r => r.hint === where.slice(5)) : [];
     const score = p === "bathroom" && fl > 0 ? r => Math.min(wetCells(r), 12) * 5 - r.w * r.h * 0.3 + R() * 3 // over the pipes first, then the smaller room
       : r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
