@@ -15,7 +15,7 @@ As the GM, open it from the **Map Builder** button in the Scenes tab, or from th
 Four steps, with the preview on the right:
 
 1. **Start.** Pick a starting point: Tavern, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon or Cave system. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed under **My starting points**, each with a trash button to delete it.
-2. **Size.** Size, floors above ground (up to 12) and levels underneath (up to 10).
+2. **Size.** Size, floors above ground (up to 12), levels underneath (up to 10) and windows (none, few, some or many).
 3. **Look.** Theme and roof. Press **New building** until you like it.
 4. **Build.** Choose whether to add lights and GM notes, then build.
 
@@ -25,7 +25,7 @@ Four steps, with the preview on the right:
 
 The full editor, in tabs:
 
-- **Layout.** Layout type (House with hallways and rooms, Block building, Dungeon or Cave), size, room and corridor shapes, corridor width. The tool bar above the preview edits by hand: **Rooms** (move, resize, add, delete, draw a room's shape), **Corridors** (connect rooms, change a corridor's shape or width), **Doors** (click a doorway to make it a door, locked, secret, archway, opening or wall), **Add object** and **Undo**.
+- **Layout.** Layout type (House with hallways and rooms, Block building, Dungeon or Cave), size, room and corridor shapes, corridor width, and **Windows** for a house or block building. The tool bar above the preview edits by hand: **Rooms** (move, resize, add, delete, draw a room's shape), **Corridors** (connect rooms, change a corridor's shape or width), **Doors** (click a doorway to make it a door, locked, secret, archway, opening or wall), **Add object** and **Undo**.
 - **Levels.** Floors and basements, each with its own layout type and look. A level can be **Based on** another one (fit inside its outline, copy its walls, line up the stairs). **Reroll this level's layout** changes just that level.
 - **Doors.** Share of locked and secret doors, door animation, and a list of every door.
 - **Look.** Floors and walls from the built-in art or your packs, for the whole map or for one room or corridor. Roof material (slate, clay, thatch, wooden shakes) and chimneys.
@@ -38,6 +38,7 @@ The full editor, in tabs:
 - One scene. Each floor and basement is a Scene Level, and the roof is its own level that fades when someone is under it.
 - The painted map as locked tiles (one per room and hallway), real walls and doors (locked and secret doors included), and the furniture as tiles.
 - Stairs that suit the building: a ladder through a hatch in a cottage or smithy, a spiral stair in a tower or keep, an L-shaped stair turning on a corner landing in an inn, a carpeted grand stair from a manor's hall and a U-shaped (dog-leg) back stair above it, and a straight flight everywhere else (change it with **Stairs** in Advanced > Levels). As in real buildings, the stairs are in a stair hall off the entrance hall, near the front door, and run along a wall, and every flight has a landing at the bottom and at the top, kept free of furniture and never in a doorway. The floor below shows the flight with a handrail; the floor above shows the opening, railed off, with the steps going down into the dark. The stairs are Change Level regions (the same way Foundry and Better Levels do them), and the railings are walls that stop movement but not sight, so a token steps on from the landing at the bottom step going up, or from the landing at the top step going down. It comes off at the other end, on the top or bottom step.
+- Windows in the outside walls above ground, as Foundry window walls: they block movement, and a token standing at one can see out.
 - With **Add lights**, torches, braziers, fireplaces and lamps become real Foundry lights, and the scene is darkened.
 - With **Add GM notes**, a Journal with a page for every room and a pin on each room. Players do not see them.
 - With Mass Edit enabled, the building is linked so it moves as one, and it is added to Mass Edit's Preset Browser (Tiles, tagged "building").

@@ -990,8 +990,82 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
   }
   const slots = makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
   const res = { opts: o, seed: String(seed), cols, rows, type, roomAt, corrAt, rooms, links, walls, doors, slots, floorExt, caveCell, paths: pending };
+  res.windows = WINDOW_GAP[o.windows] && (o.floor | 0) >= 0 && (o.layout === "house" || o.layout === "building") ? placeWindows(res, WINDOW_GAP[o.windows]) : [];
   if (rooms.length && rooms.every(r => r.shape === "cave" && r.poly)) caveUnion(res, seed, rings, o);
   return res;
+}
+
+/** How many cells of outside wall per window. */
+export const WINDOW_GAP = { few: 7, some: 4, many: 3 };
+export const WINDOW_LEVELS = { none: "None", few: "Few", some: "Some", many: "Many" };
+// furniture that stands tall against a wall (a window is not put behind it); low things (beds, tables, chests) may stand under one
+const TALL = new Set(["shelf", "wardrobe", "rack", "winerack", "hearth", "stove", "oven", "armorstand", "statue", "loom", "herbs", "cage", "dummy", "light", "brazier", "candelabra", "pillar", "seatOfPower"]);
+/**
+ * Windows in the outside walls of a house or block building, as in real buildings: spaced evenly along each room's outside wall,
+ * never at a corner or beside a door, never where the stairs or their landings are, and never behind a torch or tall furniture.
+ * Each window is cut out of its wall (like a door) and listed in L.windows: { dir, x1, y1, x2, y2, room }.
+ */
+function placeWindows(L, gap) {
+  const { cols, rows, type, roomAt, walls, doors, slots } = L;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && type[y * cols + x] > 0;
+  const blocked = [];
+  for (const q of slots) {
+    if (q.skip) continue;
+    if (q.kind === "stairs") { const g = stairGeoOf(q); if (g) blocked.push(...g.shapes, g.landLow, g.landHigh); else blocked.push([q.ax - 1.5, q.ay - 1.5, q.ax + 1.5, q.ay + 1.5]); continue; }
+    if (!TALL.has(q.kind)) continue;
+    const turned = Math.round(((q.rot || 0) % 180 + 180) % 180) === 90, w = (turned ? q.fit?.h : q.fit?.w) ?? 1, h = (turned ? q.fit?.w : q.fit?.h) ?? 1;
+    blocked.push([q.ax - w / 2 - 0.15, q.ay - h / 2 - 0.15, q.ax + w / 2 + 0.15, q.ay + h / 2 + 0.15]);
+  }
+  const hits = (x, y) => blocked.some(([x0, y0, x1, y1]) => x + 1 > x0 && x < x1 && y + 1 > y0 && y < y1);
+  const nearDoor = (dir, line, a) => doors.some(d => d.dir === dir && (dir === "h" ? d.y1 === line && d.x2 > a - 1 && d.x1 < a + 2 : d.x1 === line && d.y2 > a - 1 && d.y1 < a + 2));
+  const out = [];
+  for (const dir of ["h", "v"]) {
+    const lines = new Map(); // line -> unit positions of outside wall, with the room inside
+    for (const w of walls) {
+      if (w.dir !== dir) continue;
+      const line = dir === "h" ? w.y1 : w.x1, a0 = dir === "h" ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2), a1 = dir === "h" ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2);
+      if (line !== Math.round(line)) continue;
+      for (let a = Math.ceil(a0); a + 1 <= a1 + 1e-9; a++) {
+        const [cx1, cy1, cx2, cy2] = dir === "h" ? [a, line - 1, a, line] : [line - 1, a, line, a];
+        const in1 = inside(cx1, cy1), in2 = inside(cx2, cy2); if (in1 === in2) continue;
+        const [ix, iy] = in1 ? [cx1, cy1] : [cx2, cy2];
+        if (!lines.has(line)) lines.set(line, []);
+        lines.get(line).push({ a, ix, iy, room: roomAt[iy * cols + ix] });
+      }
+    }
+    for (const [line, units] of lines) {
+      units.sort((p, q) => p.a - q.a);
+      // runs: neighbouring units with the same room inside
+      const sameSide = (p, u) => (dir === "h" ? p.iy === u.iy : p.ix === u.ix);
+      const runs = []; for (const u of units) { const r = runs.at(-1), p = r?.at(-1); if (p && p.a === u.a - 1 && p.room === u.room && sameSide(p, u)) r.push(u); else runs.push([u]); }
+      for (const run of runs) {
+        const usable = run.slice(1, -1); // not at a corner
+        if (usable.length < 2) continue;
+        const k = Math.max(1, Math.floor(usable.length / gap));
+        const taken = new Set();
+        for (let i = 0; i < k; i++) {
+          const want = Math.round(((i + 0.5) * usable.length) / k - 0.5);
+          for (const d of [0, 1, -1, 2, -2]) {
+            const u = usable[want + d]; if (!u || taken.has(u.a) || taken.has(u.a - 1) || taken.has(u.a + 1)) continue;
+            if (nearDoor(dir, line, u.a) || hits(u.ix, u.iy)) continue;
+            taken.add(u.a);
+            out.push(dir === "h" ? { dir, x1: u.a, y1: line, x2: u.a + 1, y2: line, room: u.room } : { dir, x1: line, y1: u.a, x2: line, y2: u.a + 1, room: u.room });
+            break;
+          }
+        }
+      }
+    }
+  }
+  // cut each window out of its wall
+  for (const win of out) {
+    const line = win.dir === "h" ? win.y1 : win.x1, a = win.dir === "h" ? win.x1 : win.y1;
+    const i = walls.findIndex(w => w.dir === win.dir && (win.dir === "h" ? w.y1 === line && Math.min(w.x1, w.x2) <= a && Math.max(w.x1, w.x2) >= a + 1 : w.x1 === line && Math.min(w.y1, w.y2) <= a && Math.max(w.y1, w.y2) >= a + 1));
+    if (i < 0) { win.skip = true; continue; }
+    const w = walls[i], lo = win.dir === "h" ? Math.min(w.x1, w.x2) : Math.min(w.y1, w.y2), hi = win.dir === "h" ? Math.max(w.x1, w.x2) : Math.max(w.y1, w.y2);
+    const piece = (p, q) => (win.dir === "h" ? { ...w, x1: p, x2: q } : { ...w, y1: p, y2: q });
+    walls.splice(i, 1, ...[[lo, a], [a + 1, hi]].filter(([p, q]) => q - p > 1e-6).map(([p, q]) => piece(p, q)));
+  }
+  return out.filter(w => !w.skip);
 }
 
 /** A cave dungeon (every room a cave): instead of joining passages to rooms piece by piece, the floor of the whole map is one blob and the wall is its single outline. No stray walls, no gaps, no doors. */

@@ -247,11 +247,11 @@ async function buildScene(S, quiet = false, target = null) {
   const docs = { main: [], Tile: [], Wall: [], Region: [] };
   docs.main = await scene.createEmbeddedDocuments("Tile", withFlags(tagT(pieces), S, LINK_TWO_WAY));
   if (secretTiles.length) docs.Tile.push(...await scene.createEmbeddedDocuments("Tile", withFlags(tagT(secretTiles), S, LINK_RECEIVE)));
-  try { docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(tagW(wallData(L, cellPx, S.doorStates, fx)), S, LINK_RECEIVE))); }
+  try { docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(tagW(wallData(L, cellPx, S.doorStates, fx, { distance: scene.grid?.distance ?? 5 })), S, LINK_RECEIVE))); }
   catch (e) {
     console.warn("Map Builder: animated doors were refused, building plain doors instead", e);
     ui.notifications.warn("Foundry did not accept the animated door settings, so the doors are plain (and painted doors are not in the map). Turn off Animated doors and build again for painted doors.");
-    docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(tagW(wallData(L, cellPx, S.doorStates)), S, LINK_RECEIVE)));
+    docs.Wall.push(...await scene.createEmbeddedDocuments("Wall", withFlags(tagW(wallData(L, cellPx, S.doorStates, null, { distance: scene.grid?.distance ?? 5 })), S, LINK_RECEIVE)));
   }
   const tiles = propTiles(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq) / 2 });
   if (tiles.length) docs.Tile.push(...await scene.createEmbeddedDocuments("Tile", withFlags(tagT(tiles), S, LINK_RECEIVE)));

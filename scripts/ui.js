@@ -9,11 +9,11 @@
  */
 import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
-import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL } from "./layout.js";
+import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
 import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
-import { drawDoor } from "./bake.js";
+import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
@@ -59,7 +59,7 @@ export function mountBuilder(root, ctx) {
   const S = {
     seed: randomSeed(),
     simple: (() => { try { return localStorage.getItem("ddmb.simple") !== "0"; } catch (e) { return true; } })(),
-    opts: { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, corridor: 1, loops: 0.2, stairs: 2, shapes: "mixed", hall: "mixed" },
+    opts: { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, corridor: 1, loops: 0.2, stairs: 2, shapes: "mixed", hall: "mixed", windows: "some" },
     wallShadow: 1.3, doorFx: { animated: true, type: "swing", duration: 500 },
     doorOpts: { locked: 15, secret: 5, hallSecret: null }, doorBrush: 0, ghost: null, hoverDoor: null, doorStates: [], doorOv: {}, userPresets: [], preset: "", items: null, packProfiles: {}, aiBrief: "", aiPacks: null, aiAnswer: "", aiReport: "", aiOpen: false,
     plan: null, L: null, hist: [],
@@ -293,6 +293,7 @@ export function mountBuilder(root, ctx) {
       } else drawDoor(g, dl, Math.max(5, cell * 0.2), st);
       g.restore();
     });
+    for (const r of L.windows ?? []) { const dl = Math.hypot(r.x2 - r.x1, r.y2 - r.y1) * cell; g.save(); g.translate(r.x1 * cell, r.y1 * cell); g.rotate(Math.atan2(r.y2 - r.y1, r.x2 - r.x1)); drawWindow(g, dl, Math.max(5, cell * 0.2)); g.restore(); }
     // the Doors tool: every doorway is marked, and the one under the pointer (or hovered in the list) is lit
     if (S.mode === "doors" || S.hoverDoor !== null) {
       const ring = (r, a, w) => { const dl = Math.hypot(r.x2 - r.x1, r.y2 - r.y1) * cell; g.save(); g.translate(r.x1 * cell, r.y1 * cell); g.rotate(Math.atan2(r.y2 - r.y1, r.x2 - r.x1)); g.strokeStyle = `rgba(255,210,74,${a})`; g.lineWidth = w; g.beginPath(); g.roundRect(-4, -cell * 0.3, dl + 8, cell * 0.6, 4); g.stroke(); g.restore(); };
@@ -1199,6 +1200,7 @@ export function mountBuilder(root, ctx) {
       ((S.opts.floors ?? 1) > 1 || (S.opts.basements ?? 0) > 0) ? el("div", { class: "ddmb-row ddmb-levels" }, ...Array.from({ length: (S.opts.floors ?? 1) + (S.opts.basements ?? 0) }, (_, k) => { const f = k - (S.opts.basements ?? 0); return el("button", { type: "button", class: (S.opts.floor ?? 0) === f ? "active" : "", title: "Show this level. Changes you made by hand are kept only for the level you were on.", onclick: () => switchLevel(f) }, f < 0 ? (f === -1 ? "Basement" : `Basement ${-f}`) : f === 0 ? "Ground" : `Floor ${f + 1}`); })) : null,
       el("div", { class: "ddmb-row ddmb-levels" },
         el("label", { class: "ddmb-inline", title: "Adds a roof as its own level above the building. It fades away when someone walks under it." }, el("input", { type: "checkbox", checked: !!S.opts.roof, onchange: e => { S.opts.roof = e.target.checked; drawLeft(); } }), " Roof level"),
+        S.opts.layout === "house" || S.opts.layout === "building" ? el("label", { class: "ddmb-inline", title: "Windows in the outside walls of the floors above ground (never in basements, dungeons or caves). They stop movement and sound; sight and light pass through when someone stands within two squares, as with Foundry's own Window walls." }, "Windows ", el("select", { onchange: e => { S.opts.windows = e.target.value; save(); regenerate(true); drawLeft(); } }, ...Object.entries(WINDOW_LEVELS).map(([k, v]) => el("option", { value: k, selected: (S.opts.windows ?? "none") === k }, v)))) : null,
         (S.opts.floors ?? 1) > 1 || (S.opts.basements ?? 0) > 0 ? el("label", { class: "ddmb-inline", title: "What the stairs between the levels are: a ladder through a hatch (cottages, lofts, cellars), a straight flight along a wall (most buildings), an L-shaped stair turning on a landing in a corner (inns), a U-shaped dog-leg stair (a manor's back stairs), a grand stair (a manor's hall) or a spiral stair (towers and keeps). Every flight has a landing at the top and bottom, kept clear and out of doorways. 'Suit the building' picks by the building type." }, "Stairs ", el("select", { onchange: e => { S.opts.stairType = e.target.value; save(); regenerate(true); drawLeft(); } }, ...Object.entries(STAIR_TYPES).map(([k, v]) => el("option", { value: k, selected: (S.opts.stairType ?? "auto") === k }, v)))) : null,
         S.opts.roof ? el("select", { title: "What the roof is made of", onchange: e => { S.opts.roofStyle = e.target.value; } }, ...Object.entries(ROOF_STYLES).map(([k, v]) => el("option", { value: k, selected: (S.opts.roofStyle ?? "shingle") === k }, v))) : null,
         S.opts.roof ? el("label", { class: "ddmb-check", title: "A chimney on the roof above every fireplace, forge, stove and oven" }, el("input", { type: "checkbox", checked: S.opts.chimneys !== false, onchange: e => { S.opts.chimneys = e.target.checked; save(); } }), " Chimneys over fireplaces") : null,
@@ -1418,7 +1420,9 @@ export function mountBuilder(root, ctx) {
       building ? el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Roof"),
         el("div", { class: "wz-tiles" }, tile("No roof", null, !S.opts.roof, () => { S.opts.roof = false; save(); drawLeft(); }, "fa-ban"),
           ...Object.entries(ROOF_STYLES).map(([k, v]) => tile(v, null, !!S.opts.roof && (S.opts.roofStyle ?? "shingle") === k, () => { S.opts.roof = true; S.opts.roofStyle = k; save(); drawLeft(); }, "fa-house-chimney")),
-          S.opts.roof ? tile("Chimneys", "over fireplaces", S.opts.chimneys !== false, () => { S.opts.chimneys = S.opts.chimneys === false; save(); drawLeft(); }, "fa-smog") : null)) : null
+          S.opts.roof ? tile("Chimneys", "over fireplaces", S.opts.chimneys !== false, () => { S.opts.chimneys = S.opts.chimneys === false; save(); drawLeft(); }, "fa-smog") : null)) : null,
+      building ? el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Windows"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(WINDOW_LEVELS).map(([k, v]) => tile(v, k === "none" ? null : k === "few" ? "one or two a room" : k === "some" ? "every few squares" : "close together", (S.opts.windows ?? "none") === k, () => { S.opts.windows = k; save(); regenerate(true); drawLeft(); }, k === "none" ? "fa-ban" : "fa-window-maximize")))) : null
     ];
   };
   const levelTabs = () => ((S.opts.floors ?? 1) > 1 || (S.opts.basements ?? 0) > 0) ? el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Level shown in the preview"),
@@ -1444,7 +1448,8 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-summary" },
         row(r?.icon ?? "fa-house", r?.name ?? "Your building", `${S.L.rooms.length} rooms on this level`),
         row("fa-layer-group", `${fl} floor${fl > 1 ? "s" : ""} above ground`, bs ? `${bs} level${bs > 1 ? "s" : ""} underneath` : "No levels underneath"),
-        row("fa-house-chimney", S.opts.roof ? `${ROOF_STYLES[S.opts.roofStyle ?? "shingle"]} roof` : "No roof", S.opts.roof ? "Added as its own level above the building" : "")),
+        row("fa-house-chimney", S.opts.roof ? `${ROOF_STYLES[S.opts.roofStyle ?? "shingle"]} roof` : "No roof", S.opts.roof ? "Added as its own level above the building" : ""),
+        S.opts.layout === "house" || S.opts.layout === "building" ? row("fa-window-maximize", (S.opts.windows ?? "none") === "none" ? "No windows" : `${WINDOW_LEVELS[S.opts.windows]} windows`, (S.opts.windows ?? "none") === "none" ? "" : "In the outside walls above ground") : null),
       ...extras("wz-check"),
       el("label", { class: "wz-field" }, "Scene name", el("input", { type: "text", value: S.name, onchange: e => { S.name = e.target.value || "Generated Dungeon"; } })),
       el("label", { class: "wz-check", title: "Needs Baileywiki Mass Edit. Links the building so moving it moves everything, and adds it to Mass Edit's preset browser." }, el("input", { type: "checkbox", checked: S.opts.linkBuilding !== false, onchange: e => { S.opts.linkBuilding = e.target.checked; save(); } }), " Link the building and add it to Mass Edit presets"),

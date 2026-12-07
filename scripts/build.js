@@ -2,7 +2,7 @@
 import { hash01 } from "./layout.js";
 
 /** doorStates: 0 normal door, 1 locked door, 2 secret door, 3 open archway (one per entry of L.doors). */
-export function wallData(L, cellPx, doorStates = [], fx = null) {
+export function wallData(L, cellPx, doorStates = [], fx = null, { distance = 5 } = {}) {
   const seg = r => [r.x1 * cellPx, r.y1 * cellPx, r.x2 * cellPx, r.y2 * cellPx];
   const INSET = 0.14; // the door leaf sits inside a stone frame, so the door wall is shorter than the opening
   const out = L.walls.map(r => ({ c: seg(r).map(v => Math.round(v * 100) / 100) }));
@@ -24,6 +24,8 @@ export function wallData(L, cellPx, doorStates = [], fx = null) {
     if (st === 2) w.flags = { "dungeondraft-map-builder": { secretAt: `${Math.round((x1 + x2) / 2)},${Math.round((y1 + y2) / 2)}` } };
     out.push(w);
   });
+  // windows: Foundry's own Window wall (stops movement and sound; sight and light pass only within two squares of it)
+  for (const r of L.windows ?? []) out.push({ c: seg(r).map(v => Math.round(v * 100) / 100), move: 20, sound: 20, sight: 30, light: 30, threshold: { sight: 2 * distance, light: 2 * distance, attenuation: true }, flags: { "dungeondraft-map-builder": { window: true } } });
   return out;
 }
 

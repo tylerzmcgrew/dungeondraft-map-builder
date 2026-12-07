@@ -215,7 +215,40 @@ export function bakeMap(L, { cellPx = 100, ppsq = 256, images = {}, overrides = 
     drawDoor(ctx, Math.hypot(d.x2 - d.x1, d.y2 - d.y1) * cellPx, th, st, col, animatedDoors);
     ctx.restore();
   });
+  // windows: glass in a wooden frame between two stone posts, set into the outside wall
+  for (const w of L.windows ?? []) {
+    ctx.save();
+    ctx.translate(w.x1 * cellPx, w.y1 * cellPx);
+    ctx.rotate(Math.atan2(w.y2 - w.y1, w.x2 - w.x1));
+    drawWindow(ctx, Math.hypot(w.x2 - w.x1, w.y2 - w.y1) * cellPx, th);
+    ctx.restore();
+  }
   return cv;
+}
+
+/** A window seen from above, drawn along +x from 0 to len, centred on the wall line (t = wall thickness). */
+export function drawWindow(ctx, len, t) {
+  const post = Math.max(4, len * 0.12), fw = t * 1.3, x0 = post, w = len - post * 2, fh = Math.max(4, t * 0.62), lw = Math.max(1, t * 0.07);
+  // shadow, then the wooden frame
+  ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillRect(x0 + 1.5, -fh / 2 + 2, w, fh);
+  ctx.fillStyle = "#4b3726"; ctx.fillRect(x0, -fh / 2, w, fh);
+  // the glass: three panes, pale blue, a little lighter toward the top edge
+  const gi = Math.max(1.5, fh * 0.16), gx = x0 + gi, gw = w - gi * 2, gy = -fh / 2 + gi, gh = fh - gi * 2;
+  const g = ctx.createLinearGradient(0, gy, 0, gy + gh); g.addColorStop(0, "#cfe6ef"); g.addColorStop(1, "#7fa9bb");
+  ctx.fillStyle = g; ctx.fillRect(gx, gy, gw, gh);
+  ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gw, gh); ctx.clip(); // two light streaks across the glass
+  ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = Math.max(1, gh * 0.18);
+  for (const f of [0.22, 0.62]) { ctx.beginPath(); ctx.moveTo(gx + gw * f, gy + gh + 2); ctx.lineTo(gx + gw * f + gh * 1.2, gy - 2); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle = "#4b3726"; ctx.lineWidth = Math.max(1.5, lw * 1.4);
+  for (const f of [1 / 3, 2 / 3]) { const x = gx + gw * f; ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x, gy + gh); ctx.stroke(); }
+  ctx.strokeStyle = "#2a1d12"; ctx.lineWidth = lw; ctx.strokeRect(x0, -fh / 2, w, fh);
+  // the stone posts at each end, like a door frame
+  for (const x of [0, len - post]) {
+    ctx.fillStyle = "#77716a"; ctx.strokeStyle = "#2b2824"; ctx.lineWidth = lw;
+    ctx.fillRect(x, -fw / 2, post, fw); ctx.strokeRect(x, -fw / 2, post, fw);
+    ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fillRect(x + 1, -fw / 2 + 1, post - 2, Math.max(1, fw * 0.16));
+  }
 }
 
 /** The picture Foundry shows for a closed secret door: the map's own wall, so the door cannot be told from the wall around it. */

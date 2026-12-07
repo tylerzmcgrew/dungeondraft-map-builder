@@ -64,7 +64,8 @@ export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 7
     "buildingType": "${Object.keys(BUILDING_TYPES).join(" | ")}",
     "size": "small | medium | large | huge",
     "floors": 1-12, "basements": 0-10, "underneath": "dungeon | cave",
-    "roof": true or false, "roofStyle": "${Object.keys(ROOF_STYLES).join(" | ")}"
+    "roof": true or false, "roofStyle": "${Object.keys(ROOF_STYLES).join(" | ")}",
+    "windows": "none | few | some | many"   (windows in the outside walls above ground; "none" for a fortress, crypt or bunker)
   },
   "look": { "floor": "exact pattern name", "corridor": "exact pattern name", "wall": "exact wall name" },
   "kinds": { "<kind>": ["exact object name", ...], ... },
@@ -193,12 +194,13 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
   const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
   const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
   const name = String(ans.name ?? "AI theme").slice(0, 60);
-  const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
+  const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, windows: layout === "dungeon" ? "none" : ["none", "few", "some", "many"].includes(b.windows) ? b.windows : "some", roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
   fix("Size", b.size, SIZE_MAP[b.size] ? b.size : "medium"); fix("Layout", b.layout, layout);
   if (!kitRes?.kit && layout !== "dungeon") fix("Building type", b.buildingType, type);
   fix("Floors", b.floors, opts.floors); fix("Basements", b.basements, opts.basements);
   if (b.underneath && b.underneath !== "dungeon" && b.underneath !== "cave") fix("Underneath", b.underneath, opts.basementType);
   if (b.roof && layout !== "dungeon") fix("Roof style", b.roofStyle, opts.roofStyle);
+  if (layout !== "dungeon") fix("Windows", b.windows, opts.windows);
   if (opts.basements) opts.levels[-1] = { layout: opts.basementType === "cave" ? "cave" : "dungeon", type: "dungeon" };
   const theme = { name, assigns, look, doorOpts: { locked: 15, secret: 5, hallSecret: null }, ...(kitRes?.kit ? { kit: kitRes.kit } : {}) };
   const has = Object.keys(ans.kinds ?? {}).filter(k => assigns.some(a => a.kind === k)).slice(0, 6).map(k => SLOT_KINDS[k]);
