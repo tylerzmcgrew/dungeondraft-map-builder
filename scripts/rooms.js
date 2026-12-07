@@ -610,6 +610,16 @@ export const PURPOSE_SETS = {
 };
 
 /** Fill a rectangular room for a purpose. Returns the spots. */
+/**
+ * Does a room of w x h suit purpose p? Either way round (a 5 x 7 room suits a purpose that needs 7 x 5). A room type an AI invented
+ * may be a square smaller each way than it asked for: AIs ask for big rooms, and a room that is never built is worse than a snug one.
+ */
+export function roomFits(w, h, p) {
+  const P = PURPOSES[p]; if (!P) return false;
+  const give = CUSTOM.rooms.has(p) ? 1 : 0, need = [Math.max(3, P.min[0] - give), Math.max(3, P.min[1] - give)];
+  return Math.max(w, h) >= Math.max(...need) && Math.min(w, h) >= Math.min(...need);
+}
+
 export function furnishRoom(kind, r, blocked, R, opts = {}) {
   const P = PURPOSES[kind]; if (!P) return [];
   const out = [], b = board(r, blocked, R, s => out.push({ room: r.id, ...s }), opts);
@@ -629,7 +639,7 @@ export function furnishRoom(kind, r, blocked, R, opts = {}) {
 /** The purpose a room gets when the person has not picked one. */
 export function autoPurpose(r, set, R, made = new Map()) {
   const weights = PURPOSE_SETS[set] ?? PURPOSE_SETS.mixed;
-  const ok = Object.entries(weights).map(([k, w]) => [k, w * 0.25 ** (made.get(k) ?? 0)]).filter(([k, w]) => w > 0 && PURPOSES[k] && r.w >= PURPOSES[k].min[0] && r.h >= PURPOSES[k].min[1] && !(k === "throne" && Math.max(r.w, r.h) < 8));
+  const ok = Object.entries(weights).map(([k, w]) => [k, w * 0.25 ** (made.get(k) ?? 0)]).filter(([k, w]) => w > 0 && roomFits(r.w, r.h, k) && !(k === "throne" && Math.max(r.w, r.h) < 8));
   if (!ok.length) return "general";
   let t = R() * ok.reduce((s, [, w]) => s + w, 0);
   for (const [k, w] of ok) { t -= w; if (t <= 0) return k; }

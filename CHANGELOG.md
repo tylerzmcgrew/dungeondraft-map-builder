@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.37.0
+- Wizard towers are round. A tower is one round room on every floor (study, library, workroom, bedroom, with a ritual room at the top), with:
+  - furniture standing flat against the curved wall, and a rug or ritual circle in the middle;
+  - windows spaced round the wall;
+  - a spiral stair that moves a quarter of the way round on each floor, so no flight stands over the one below;
+  - a front door, and a cone roof.
+  For a square tower, set **Shape** in Advanced > Layout to **Rectangle**. **Round tower** there makes any type of building round.
+- Chimneys only stand over a fireplace, forge, stove or oven. Before, a building with none got one anyway.
+- Every level now has a floor: a Define Surface region over its rooms and hallways. Game systems that know about levels (dnd5e 6) and Baileywiki Better Levels use it to know where a token stands. Stair regions are named the way Better Levels names them ("Stair Ground floor ↔ Floor 2").
+- Round rooms in dungeons: where a hallway met a round room off its middle, the doorway was a sliver and the rooms behind it looked sealed. Those doorways are now opened out along the curve to a full square (in 200 test dungeons, sealed-looking rooms went from 22 to 10 and sliver doorways from 77 to 39).
+- Design with AI:
+  - Furniture is chosen by size. A picture far bigger than its spot is no longer shrunk to a speck: a picture close to the spot's size is used, and a spot whose pictures are all far too big stays empty. The bundle now tells the AI how big each kind of spot is.
+  - Big furniture (shelves, tables, coffins) stands square to the walls instead of at random angles.
+  - A kind the AI left out borrows pictures from a similar kind (a runner from rugs, a chest from treasure, a candelabra from braziers), instead of leaving a bare floor.
+  - A kit's rooms fit the house's rooms: the bundle asks for room sizes that fit (4 to 6 deep, 4 to 9 long), and an AI room needs one square less than it asks for.
+  - Floors of the same type are no longer furnished identically.
+  - A design for a tower (or spire, lighthouse, minaret) is round unless the answer says "footprint": "auto". Its own rooms are used floor by floor, with its grandest room (a summoning hall...) at the top.
+
 ## 0.36.0
 Stairs redesigned from how real buildings are built (researched: Wikipedia "Staircase", historic house plans).
 - Stairs run along a wall with the top step in a corner. The floor below shows the flight with a handrail; the floor above shows the opening, railed off. Railings are walls that stop movement but not sight, so a token steps on only at the bottom step going up or the top step going down, and comes off at the other end.

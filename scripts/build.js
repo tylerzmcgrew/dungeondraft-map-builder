@@ -45,6 +45,14 @@ export function chooseAsset(entry, slot) {
     if (hit.length) list = hit;
   }
   if (!list.length) return null;
+  // a spot with a set size (a bed, a shelf, a cabinet against a wall): pictures close to that size first. A picture shrunk to a third of
+  // its size is a speck that looks like nothing, so a spot whose pictures are all far too big stays empty.
+  if (slot?.fit && !slot.dir && list.length && !(stack)) {
+    const k = a => { const px = pxPerSquareOf(a), w = ((a?.w || 64) * (a?.scale || 1)) / px, h = ((a?.h || 64) * (a?.scale || 1)) / px; return Math.min(slot.fit.w / w, slot.fit.h / h); };
+    const scored = list.map(a => ({ a, k: k(a) })), good = scored.filter(x => x.k >= 0.6 && x.k <= 1.8);
+    if (good.length) list = good.map(x => x.a);
+    else { const best = scored.reduce((p, q) => (Math.abs(Math.log(q.k)) < Math.abs(Math.log(p.k)) ? q : p)); if (best.k < 0.38) return null; list = [best.a]; }
+  }
   return list[Math.floor(hash01(`${slot.key ?? slot.id}:pick`) * list.length)];
 }
 const DIR_RE = { up: /\bup\b|ascend/i, down: /\bdown\b|descend/i };
@@ -100,7 +108,13 @@ export function placeSlot(s, asset, w, h, wallIn = 0) {
 }
 function placeSlot0(s, asset, w, h, wallIn = 0) {
   const nm = nameOf(asset);
-  if (s.mode === "free") return { cx: s.ax, cy: s.ay, rot: s.rot || 0 };
+  if (s.mode === "free") {
+    // furniture stands square to the room even in a spot meant for loose things (a cabinet put in "decor"): only small loose things,
+    // things turned to face the middle of a round room and chairs keep any angle
+    let rot = s.rot || 0;
+    if (!s.radial && s.kind !== "stairs" && !SEAT.test(nm) && (AXIS.test(nm) || Math.max(w, h) >= 1.3)) { const q = Math.round(rot / 90) * 90; rot = q + Math.max(-4, Math.min(4, rot - q)); }
+    return { cx: s.ax, cy: s.ay, rot };
+  }
   if (isWallMount(asset)) {
     const m = s.mode === "wall" ? s : s.wm;
     if (!m) return null;
@@ -144,7 +158,19 @@ export function slotSize(s, asset, ppsq = 256) {
   return { w, h };
 }
 
-const pickEntry = (assigns, room, kind) => assigns.find(a => a.room === room && a.kind === kind) ?? assigns.find(a => a.room === "*" && a.kind === kind);
+const pickEntry0 = (assigns, room, kind) => assigns.find(a => a.room === room && a.kind === kind) ?? assigns.find(a => a.room === "*" && a.kind === kind);
+/** a kind the theme has no pictures for borrows from a kind that stands in the same sort of place and is about the same size (a theme made
+ *  by an AI, or by hand, seldom fills every kind; without this a runner, a chest or a brazier would just leave a bare floor) */
+export const KIND_FALLBACK = { runner: ["rug", "centre"], rug: ["runner", "centre"], chest: ["treasure", "store"], treasure: ["chest"], keg: ["store"], crate: ["store"], sack: ["store"], store: ["crate", "keg"],
+  household: ["decor", "store"], globe: ["decor"], candelabra: ["brazier", "decor"], brazier: ["candelabra"], lectern: ["desk"], desk: ["table"], maptable: ["table"], chess: ["table"],
+  longtable: ["table"], armorstand: ["rack", "statue"], winerack: ["shelf"], wardrobe: ["shelf"], bench: ["seat"], sofa: ["seat"], brew: ["alchemy"], alchemy: ["workbench", "table"],
+  basin: ["decor"], light: ["candelabra"], workbench: ["table"], bar: ["longtable"], stove: ["hearth"], butcher: ["workbench"], seatOfPower: ["seat"], tabletop: ["decor"], scatter: ["debris"] };
+const filled = e => e && (e.assets?.length ?? 0) > 0;
+const pickEntry = (assigns, room, kind, seen = new Set([kind])) => {
+  const e = pickEntry0(assigns, room, kind); if (e) return e; // a kind the theme lists, even with nothing in it, was chosen that way
+  for (const k of KIND_FALLBACK[kind] ?? []) { if (seen.has(k)) continue; seen.add(k); const b = pickEntry(assigns, room, k, seen); if (filled(b)) return b; }
+  return e;
+};
 
 /**
  * What a spot gets, with the reason. Used by both the preview and the build so they always agree.

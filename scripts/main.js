@@ -323,7 +323,7 @@ async function buildLevels(S) {
   if (scene.width !== SC * cellPx || scene.height !== SR * cellPx) await scene.update({ width: SC * cellPx, height: SR * cellPx, padding: 0 });
   if (!scene.levels?.size && !scene.levels?.length) ui.notifications.warn("This Foundry did not keep the levels. Turn on 'One scene per level' to build separate scenes instead.");
   for (const l of lv) for (const sl of l.S2.L.slots ?? []) sl.skip = false;
-  if (roofId && S.opts.chimneys !== false) { // the stack of a chimney runs up through the floors above: nothing is placed where it passes
+  if (roofId && S.opts.chimneys !== false && !(L0.rooms?.length === 1 && L0.rooms[0].shape === "round")) { // (a round tower's cone roof has no chimney) // the stack of a chimney runs up through the floors above: nothing is placed where it passes
     const HEAT = new Set(["hearth", "forge", "stove", "oven"]);
     const stack = chimneyPlaces(L0, lv.filter(l => l.f > 0).map(l => l.S2.L));
     for (const l of lv) if (l.f > 0) for (const sl of l.S2.L.slots ?? []) if (!HEAT.has(sl.kind) && sl.kind !== "stairs" && stack.some(c => Math.hypot(c.x - sl.ax, c.y - sl.ay) < 1.7)) sl.skip = true;
@@ -350,6 +350,7 @@ async function buildLevels(S) {
   if (S.opts.notes !== false) await makeJournal(scene, S.name, made.map(m => ({ level: levelLabel(m.level.f), levelId: m.level.id, bottom: m.level.bottom, cellPx, notes: m.notes ?? [] })));
   try { await linkStairsLevels(scene, made, cellPx, S); }
   catch (e) { console.warn("Map Builder: could not link the stairs", e); ui.notifications.warn("The levels were built, but Foundry refused the stair regions. Add Change Level regions over the stairs by hand."); }
+  try { await addFloorSurfaces(scene, made, cellPx, S, seeAbove); } catch (e) { console.warn("Map Builder: could not add the floor surfaces", e); }
   if (massEditOn(S)) {
     const all = { main: made.flatMap(m => m.docs.main), Tile: made.flatMap(m => m.docs.Tile), Wall: made.flatMap(m => m.docs.Wall), Region: made.flatMap(m => m.docs.Region) };
     await savePreset(S, scene, levels, all, S.name);
@@ -371,7 +372,7 @@ async function linkStairsCore(scene, made, cell, S) {
     const lo = sorted[i], hi = sorted[i + 1];
     if (hi.level.f !== lo.level.f + 1) continue;
     for (const s of (lo.L.slots ?? []).filter(q => q.kind === "stairs" && q.dir === "up")) {
-      const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, name = `Stairs ${levelLabel(lo.level.f)} <-> ${levelLabel(hi.level.f)}`;
+      const q = Math.round((((s.rot || 0) % 360) + 360) % 360 / 90) % 4, name = `Stair ${levelLabel(lo.level.f)} ↔ ${levelLabel(hi.level.f)}`;
       const base = { name, color: "#4aa3ff", levels: [lo.level.id, hi.level.id], elevation: { bottom: lo.level.bottom, top: hi.level.bottom, topInclusive: true }, _lo: lo };
       if (s.along) {
         // a stair along a wall, laid out by stairs.js: its region (one rectangle, or two for an L), the railings on each floor,
@@ -409,6 +410,36 @@ async function linkStairsCore(scene, made, cell, S) {
     }
   }
   return true;
+}
+
+/**
+ * Every level gets a floor to stand on: a Define Surface region over its rooms and hallways (Foundry's own way of saying where a level's
+ * floor is). Without one, game systems that know about levels (dnd5e 6) can treat a token upstairs as standing on air, and Better Levels
+ * reports the level as having nowhere to stand. The region is made of the floor's squares, joined into as few rectangles as it can.
+ */
+async function addFloorSurfaces(scene, made, cell, S, aboveIds) {
+  if (!CONFIG.RegionBehavior?.dataModels?.defineSurface) return;
+  const docs = [];
+  for (const m of made) {
+    const L = m.L, rects = [], open = new Map(); // open: "x0,x1" -> rect still growing downward
+    for (let y = 0; y <= L.rows; y++) {
+      const runs = [];
+      for (let x = 0; y < L.rows && x < L.cols; ) { if (L.type[y * L.cols + x] > 0) { const x0 = x; while (x < L.cols && L.type[y * L.cols + x] > 0) x++; runs.push(`${x0},${x}`); } else x++; }
+      for (const [k, r] of open) if (!runs.includes(k)) { rects.push(r); open.delete(k); }
+      for (const k of runs) { if (open.has(k)) open.get(k).h++; else { const [x0, x1] = k.split(",").map(Number); open.set(k, { x: x0, y, w: x1 - x0, h: 1 }); } }
+    }
+    if (!rects.length) continue;
+    const l = m.level, sees = l.f >= 0 ? aboveIds : [l.id];
+    docs.push({ m, doc: { name: `Surface ${levelLabel(l.f)}`, color: "#6b8e5a", levels: sees, elevation: { bottom: l.bottom, top: l.bottom + STORY },
+      shapes: rects.map(r => ({ type: "rectangle", x: r.x * cell, y: r.y * cell, width: r.w * cell, height: r.h * cell, rotation: 0, hole: false })),
+      visibility: CONST.REGION_VISIBILITY?.LAYER ?? 0, flags: { [MOD]: { part: "floor-surface" } } } });
+  }
+  if (!docs.length) return;
+  const created = await scene.createEmbeddedDocuments("Region", withFlags(docs.map(d => d.doc), S, LINK_RECEIVE));
+  for (const [i, reg] of created.entries()) {
+    docs[i].m.docs.Region.push(reg);
+    await reg.createEmbeddedDocuments("RegionBehavior", [{ name: "Define Surface", type: "defineSurface", system: { placement: "both", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false } }]);
+  }
 }
 
 async function linkStairsLevels(scene, made, cell, S) {

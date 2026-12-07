@@ -13,6 +13,14 @@ export const FORMAT = "ddmb-ai-theme-1";
 export const PACK_DEFAULT = { rank: 3, view: "top-down", shadows: "none", group: "", stairRot: 0 };
 export const profileOf = (profiles, slug) => ({ ...PACK_DEFAULT, ...(profiles?.[slug] ?? {}) });
 export const SIZE_MAP = { small: { rooms: 4, cols: 30, rows: 24 }, medium: { rooms: 8, cols: 40, rows: 30 }, large: { rooms: 12, cols: 55, rows: 40 }, huge: { rooms: 18, cols: 70, rows: 55 } };
+/** The room the module leaves for one object of each kind (measured over the built-in buildings), for the AI bundle. */
+const KIND_SIZE = { wall: "against a wall, about 1x1", corner: "small, about 1x1", centre: "one piece in the middle, up to 3x3", scatter: "small loose things, under 1x1", corridor: "small, about 1x1",
+  bed: "2x1", table: "1.2x0.9", seat: "0.6x0.6", bench: "1.6x0.5", shelf: "1.3x0.6", store: "0.8x0.8", chest: "0.9x0.7", tomb: "2x1", pillar: "1x1", altar: "2x1", rug: "2.6x1.8", rack: "1.4x0.6",
+  light: "on the wall, 0.5x0.4", decor: "small, 0.5x0.5", debris: "small, 0.7x0.5", treasure: "about 2x1.7", brew: "1.5x1.5", alchemy: "2x1", forge: "1.8x1.8", anvil: "1.4x0.8", workbench: "2x0.9",
+  brazier: "0.8x0.8", water: "about 2x2", statue: "1x1", cage: "1.4x1.4", torture: "2x1", seatOfPower: "about 1.5x1.5", hearth: "3x0.9", longtable: "4.4x1.2", dummy: "1x1", lectern: "0.9x0.9",
+  globe: "0.9x0.9", ritual: "3.6x3.6", candelabra: "0.6x0.6", armorstand: "0.9x0.9", desk: "1.8x1", sofa: "2.6x1.2", wardrobe: "1.8x0.9", bath: "2.2x1.2", bar: "about 3x1", stove: "1.5x1.3",
+  butcher: "1x1", loom: "about 2x1.5", maptable: "2.8x2.1", chess: "1x1", winerack: "1.8x0.8", basin: "0.8x0.8", runner: "a long strip, 1.2 wide", keg: "0.8x0.8", crate: "0.8x0.8", sack: "0.8x0.8",
+  tabletop: "tiny, 0.3x0.3", oven: "1.5x1.3", spit: "2.2x1.2", herbs: "1.6x0.6", foodcrate: "0.9x0.9", household: "small, 0.5x0.5" };
 const DEFAULT_CHANCE = { wall: 0.6, corner: 0.8, centre: 1, scatter: 0.5, corridor: 0.4, stairs: 1 };
 const TYPE_DOC = {
   inn: "common room, kitchen, pantry, rooms to rent, dormitories (a tavern or inn)", manor: "parlour, dining hall, kitchen, library, study, bedrooms, treasure room (a large home)",
@@ -65,7 +73,8 @@ export function buildBundle({ brief, items, profiles = {}, slugs, maxPerPack = 7
     "size": "small | medium | large | huge",
     "floors": 1-12, "basements": 0-10, "underneath": "dungeon | cave",
     "roof": true or false, "roofStyle": "${Object.keys(ROOF_STYLES).join(" | ")}",
-    "windows": "none | few | some | many"   (windows in the outside walls above ground; "none" for a fortress, crypt or bunker)
+    "windows": "none | few | some | many"   (windows in the outside walls above ground; "none" for a fortress, crypt or bunker),
+    "footprint": "auto | round"   (optional; "round" makes a round tower: every floor one round room, with stairs against the wall. Use it for wizard towers, lighthouses and watchtowers, with layout "house")
   },
   "look": { "floor": "exact pattern name", "corridor": "exact pattern name", "wall": "exact wall name" },
   "kinds": { "<kind>": ["exact object name", ...], ... },
@@ -83,7 +92,10 @@ Rules:
 - Prefer packs with a higher quality rank and keep to ONE style group (and one view: top-down or angled) for the whole building. Do not mix packs whose style group differs unless one pack has nothing for that kind.
 - Wall lights, torches and banners go on walls; do not put them in kinds meant for the floor.
 - "stairs": choose the stairs pictures (up and down if both exist). Only real stairs, ladders or hatches; if the packs have none, leave "stairs" out and the module draws its own stairs.`);
-  out.push(`# Kinds you can fill (each is a kind of spot in a room)\n${Object.entries(SLOT_KINDS).map(([k, v]) => `- ${k}: ${v}`).join("\n")}\nThe first six (wall, stairs, corner, centre, scatter, corridor) are the general spots; the others are furniture roles used by particular rooms.`);
+  out.push(`# Kinds you can fill (each is a kind of spot in a room)\n${Object.entries(SLOT_KINDS).map(([k, v]) => `- ${k}: ${v}${KIND_SIZE[k] ? ` (${KIND_SIZE[k]})` : ""}`).join("\n")}
+The first six (wall, stairs, corner, centre, scatter, corridor) are the general spots; the others are furniture roles used by particular rooms.
+Sizes are the room the module leaves for one object, in grid squares (long side x short side). Choose pictures CLOSE TO THAT SIZE: the size in a name ("2x1", "3x2") is the picture's size in squares. A picture much bigger than its spot is skipped or shrunk, so a 3x2 cabinet must never go in "decor", "scatter", "household", "debris", "tabletop" or "corner" (those are small things, about half a square to one square).
+Avoid pictures named "Prefab", "Set" or "Group" in single-object kinds (table, desk, seat, bed, shelf): they already hold chairs, clutter or several pieces, and the module adds its own chairs and clutter around them. Use them only where one big piece is wanted (centre, ritual, longtable).`);
   out.push(`# Building types (buildingType decides which rooms the building gets)\n${Object.entries(BUILDING_TYPES).map(([k, v]) => `- ${k}: ${v}${TYPE_DOC[k] ? ", with " + TYPE_DOC[k] : ""}`).join("\n")}\nIf the building has kinds of rooms that do not exist here (a hospital ward, a laboratory), choose the nearest type and let the assets carry the theme. Room types that exist: ${Object.values(PURPOSES).map(p => p.name).join(", ")}.`);
   out.push(`# Inventing new room types (optional "kit")
 Use this when the building needs rooms that do not exist yet (a hospital ward, a laboratory). Add "kit" to your answer and set "building.buildingType" to the kit's id. A kit is data, not code:
@@ -97,7 +109,7 @@ Use this when the building needs rooms that do not exist yet (a hospital ward, a
   },
   "building": { "ground": [["reception", "front", 1], ["ward", "any"]], "upper": [["ward", "any", 1]], "fillers": ["ward"], "upfill": ["ward"] }
 }
-Sizes are in grid squares (1 = one 5-foot square). "min" is the smallest room it fits in. "role" is a furniture kind: reuse one from the list above where it fits, or invent a new one in "roles".
+Sizes are in grid squares (1 = one 5-foot square). "min" is the smallest room it fits in: rooms in a house are 4 to 6 squares deep and 4 to 9 long, so keep "min" at [5, 4] or less unless the room is marked big (1), which asks for one of about 6 x 6. A room whose "min" no room reaches is never built. "role" is a furniture kind: reuse one from the list above where it fits, or invent a new one in "roles".
 Steps ("ops"), in the order they are laid out. Any step can have "chance" (0 to 1), "minW" and "minH":
 - {"along": "N|S|E|W|long|short|all|any", "role", "w", "h", "gap", "max", "prob"}  objects standing against a wall (long and short mean the room's long or short walls)
 - {"spread": 1, "role", "w", "h", "n"}  loose objects in the middle
@@ -195,7 +207,7 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
   const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
   const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
   const name = String(ans.name ?? "AI theme").slice(0, 60);
-  const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, windows: layout === "dungeon" ? "none" : ["none", "few", "some", "many"].includes(b.windows) ? b.windows : "some", roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
+  const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, footprint: layout === "house" && (String(b.footprint ?? "").toLowerCase() === "round" || (b.footprint == null && (type === "tower" || /tower|spire|lighthouse|minaret/i.test(`${type} ${kitRes?.kit?.name ?? ""}`)))) ? "round" : "auto", windows: layout === "dungeon" ? "none" : ["none", "few", "some", "many"].includes(b.windows) ? b.windows : "some", roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
   fix("Size", b.size, SIZE_MAP[b.size] ? b.size : "medium"); fix("Layout", b.layout, layout);
   if (!kitRes?.kit && layout !== "dungeon") fix("Building type", b.buildingType, type);
   fix("Floors", b.floors, opts.floors); fix("Basements", b.basements, opts.basements);

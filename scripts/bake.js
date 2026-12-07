@@ -319,6 +319,7 @@ export function bakeRoof(L, { cellPx = 100, style = "shingle", seed = 1, chimney
   const mk = () => { const k = document.createElement("canvas"); k.width = W; k.height = H; return k; };
   const rects = (L.rooms ?? []).map(r => ({ x: r.x * c, y: r.y * c, w: r.w * c, h: r.h * c, hall: !!r.hall }));
   if (!rects.length) return mk();
+  if ((L.rooms ?? []).length === 1 && L.rooms[0].shape === "round") return coneRoof(L.rooms[0], { W, H, c, col, style, rnd, mk });
   const bx0 = Math.min(...rects.map(r => r.x)), bx1 = Math.max(...rects.map(r => r.x + r.w)), by0 = Math.min(...rects.map(r => r.y)), by1 = Math.max(...rects.map(r => r.y + r.h));
   const longX = bx1 - bx0 >= by1 - by0, ov = c * 0.32;
   // footprint of everything (also used for the eave shadow)
@@ -398,7 +399,42 @@ export function bakeRoof(L, { cellPx = 100, style = "shingle", seed = 1, chimney
   return out;
 }
 
-/** Where chimneys go: over every fireplace, forge, stove and oven (at the wall they stand against), never two within three squares, at most five. */
+/**
+ * A round tower's roof: a cone seen from above. Courses of shingles (or tiles, or thatch) run round it in rings, each one smaller
+ * than the last, lit from the upper left like every other roof here, up to a finial at the point. It throws a soft round shadow.
+ */
+function coneRoof(r, { W, H, c, col, style, rnd, mk }) {
+  const cx = (r.x + r.w / 2) * c, cy = (r.y + r.h / 2) * c, R = (Math.min(r.w, r.h) / 2) * c + c * 0.32;
+  const tone = (k, a = 1) => `rgba(${Math.min(255, col[0] * k) | 0},${Math.min(255, col[1] * k) | 0},${Math.min(255, col[2] * k) | 0},${a})`;
+  const rowH = style === "thatch" ? c * 0.16 : style === "tile" ? c * 0.22 : c * 0.18, sw = style === "tile" ? c * 0.26 : style === "thatch" ? c * 0.5 : c * 0.3;
+  const light = -0.75 * Math.PI; // from the upper left
+  const out = mk(), g = out.getContext("2d");
+  g.save(); g.filter = `blur(${Math.round(c * 0.14)}px)`; g.globalAlpha = 0.55; g.fillStyle = "#000"; g.beginPath(); g.arc(cx + c * 0.1, cy + c * 0.12, R, 0, Math.PI * 2); g.fill(); g.restore();
+  g.save(); g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+  g.fillStyle = tone(0.9); g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+  for (let rad = R, row = 0; rad > c * 0.15; rad -= rowH, row++) {
+    const inner = Math.max(0, rad - rowH), n = Math.max(6, Math.round((2 * Math.PI * rad) / sw)), step = (2 * Math.PI) / n, off = (row % 2) * step / 2;
+    for (let k = 0; k < n; k++) {
+      const a0 = off + k * step, a1 = a0 + step, mid = (a0 + a1) / 2;
+      const facing = Math.cos(mid - light), shade = (0.8 + 0.34 * facing) * (0.97 + rnd() * 0.06) * (0.88 + 0.12 * (1 - rad / R));
+      g.fillStyle = tone(shade);
+      g.beginPath(); g.arc(cx, cy, rad, a0, a1); g.arc(cx, cy, inner, a1, a0, true); g.closePath(); g.fill();
+      g.strokeStyle = "rgba(0,0,0,.14)"; g.lineWidth = Math.max(1, c * 0.008);
+      g.beginPath(); g.moveTo(cx + Math.cos(a0) * inner, cy + Math.sin(a0) * inner); g.lineTo(cx + Math.cos(a0) * rad, cy + Math.sin(a0) * rad); g.stroke();
+    }
+    g.strokeStyle = "rgba(0,0,0,.2)"; g.lineWidth = Math.max(1, c * 0.01); g.beginPath(); g.arc(cx, cy, inner, 0, Math.PI * 2); g.stroke();
+  }
+  if (style === "thatch") { g.strokeStyle = "rgba(60,44,18,.22)"; g.lineWidth = Math.max(1, c * 0.012); for (let i = 0; i < (R * R) / (c * c) * 30; i++) { const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * R, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * c * 0.25, y + Math.sin(a) * c * 0.25); g.stroke(); } }
+  g.restore();
+  g.strokeStyle = "rgba(0,0,0,.5)"; g.lineWidth = c * 0.025; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke(); // eave edge
+  // the finial at the point: a small dark cap with a lit edge
+  g.fillStyle = "rgba(0,0,0,.45)"; g.beginPath(); g.arc(cx + c * 0.04, cy + c * 0.05, c * 0.24, 0, Math.PI * 2); g.fill();
+  g.fillStyle = tone(0.55); g.beginPath(); g.arc(cx, cy, c * 0.2, 0, Math.PI * 2); g.fill();
+  g.fillStyle = tone(1.25); g.beginPath(); g.arc(cx - c * 0.05, cy - c * 0.05, c * 0.08, 0, Math.PI * 2); g.fill();
+  return out;
+}
+
+/** Where chimneys go: over every fireplace, forge, stove and oven (at the wall they stand against), never two within three squares, at most five; none when there is no fire. */
 export function chimneyPlaces(L, more = []) {
   const HEAT = new Set(["hearth", "forge", "stove", "oven"]), out = [];
   for (const s of [...(L.slots ?? []), ...more.flatMap(m => m?.slots ?? [])]) {
@@ -409,10 +445,7 @@ export function chimneyPlaces(L, more = []) {
     out.push({ x, y });
     if (out.length >= 5) break;
   }
-  if (!out.length) { // no fireplace anywhere: a roof still gets one chimney, over the biggest room's back wall
-    const r = [...(L.rooms ?? [])].sort((a, b) => b.w * b.h - a.w * a.h)[0];
-    if (r) out.push({ x: r.x + r.w * 0.35, y: r.y + 0.05 });
-  }
+  // no fireplace, forge, stove or oven anywhere: no chimney (a chimney with no fire under it makes no sense)
   return out;
 }
 const CHIMNEY_COL = { shingle: [120, 118, 114], tile: [150, 92, 70], thatch: [128, 122, 112], shake: [128, 122, 112] };

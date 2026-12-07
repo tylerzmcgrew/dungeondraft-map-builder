@@ -15,14 +15,14 @@ export function rng(seed) {
   return next;
 }
 
-import { furnishRoom, autoPurpose, PURPOSES, PURPOSE_SETS, ROLES, CUSTOM, cleanRoom, registerRooms, stairTypeFor } from "./rooms.js";
+import { furnishRoom, roomFits, autoPurpose, PURPOSES, PURPOSE_SETS, ROLES, CUSTOM, cleanRoom, registerRooms, stairTypeFor } from "./rooms.js";
 import { STAIRS, stairGeometry } from "./stairs.js";
 import { pointInPoly, distToPoly, rayHit, nearestOnPoly, centroid, cellTouched, shapePoly, segDist, r2 } from "./geom.js";
 
 export const DEFAULTS = { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, corridor: 1, loops: 0.2, stairs: 2, shapes: "mixed", hall: "mixed", purposeSet: "mixed", layout: "dungeon", footprint: "auto", floors: 1, floor: 0, basements: 0, basementType: "dungeon", buildingType: "auto" };
 
 export const ROOM_SHAPES = { rect: "Square / rectangle", round: "Round", octagon: "Cut corners", cross: "Cross", L: "L shape", cave: "Cave" };
-export const FOOTPRINTS = { auto: "Any shape", rect: "Rectangle", row: "One row of rooms", Lc: "Small L", L: "L shape", T: "T shape", U: "U shape" };
+export const FOOTPRINTS = { auto: "Any shape", rect: "Rectangle", row: "One row of rooms", Lc: "Small L", L: "L shape", T: "T shape", U: "U shape", round: "Round tower" };
 export const BUILDING_TYPES = { auto: "Chosen by the theme", inn: "Inn / tavern", manor: "Manor / house", keep: "Keep / fort", temple: "Temple / abbey", workshop: "Workshop / guild", cottage: "Cottage / home", smithy: "Smithy", alchemist: "Alchemist's shop", tower: "Wizard tower" };
 export const CUSTOM_SHAPE = "custom";
 export const CUSTOM_HALL = "custom";
@@ -157,6 +157,7 @@ export function registerKit(kit) {
  * and the rooms chosen to make sense together (kitchen beside the dining room, bedrooms at the back).
  */
 function makeHousePlan(seed, o, R) {
+  if (o.footprint === "round") return makeTowerPlan(seed, o, R);
   const n = Math.max(2, o.rooms | 0), minS = Math.max(3, Math.min(o.minRoom, n <= 5 ? 4 : 99)), maxS = Math.max(minS + 1, n <= 5 ? Math.min(o.maxRoom, 6) : o.maxRoom), Dh = Math.max(minS, Math.min(n <= 3 ? 5 : 6, maxS)), D = Dh, tw = Math.max(minS, Math.min(7, Math.round((minS + maxS) / 2)));
   const fp = FOOTPRINTS[o.footprint] && o.footprint !== "auto" ? o.footprint : n <= 3 ? R.pick(["row", "row", "Lc"]) : n <= 5 ? R.pick(["Lc", "Lc", "row", "rect"]) : n <= 7 ? R.pick(["Lc", "rect", "L", "T"]) : n <= 9 ? R.pick(["rect", "L", "L", "T"]) : R.pick(["L", "T", "U", "T"]);
   const halls = [], strips = []; let exits = [];
@@ -242,7 +243,7 @@ function makeHousePlan(seed, o, R) {
   const dist = new Map([[hallIn.id, 0]]); for (let ch = true; ch;) { ch = false; for (const l of links) { const da = dist.get(l.a), db = dist.get(l.b); if (da !== undefined && db === undefined) { dist.set(l.b, da + 1); ch = true; } else if (db !== undefined && da === undefined) { dist.set(l.a, db + 1); ch = true; } } }
   const type = BUILDING_TYPES[o.buildingType] && o.buildingType !== "auto" ? o.buildingType : TYPE_OF_SET[o.purposeSet] ?? R.pick(["inn", "manor", "keep", "temple", "workshop"]);
   const ptype = BUILDING_TYPES[o.levelType] && o.levelType !== "auto" ? o.levelType : type;
-  const fits = (r, p) => PURPOSES[p] && r.w >= PURPOSES[p].min[0] && r.h >= PURPOSES[p].min[1];
+  const fits = (r, p) => roomFits(r.w, r.h, p);
   const free = () => list.filter(r => !r.hall && !r.hint);
   const dOf = r => dist.get(r.id) ?? 9;
   const made = new Map();
@@ -290,6 +291,37 @@ function makeHousePlan(seed, o, R) {
     if (cands.length) { const c = cands.sort((u, v) => u.d - v.d)[Math.floor(cands.length / 2)]; exits.push({ x: c.x, y: c.y, dir: c.dir }); }
   }
   return { cols: W + 2 * M, rows: H + 2 * M, rooms: list, links, exits: fl ? [] : exits, house: type, floor: fl, floors };
+}
+
+/**
+ * A round tower: every floor is one round room inside the same round wall, with the stairs against the wall, the way wizard towers
+ * and lighthouses are drawn. Each floor has its own use, the ground floor first in the building's list and the top floor, when the
+ * building has one, its ritual room (a summoning circle under the roof, as in most wizard towers).
+ */
+function makeTowerPlan(seed, o, R) {
+  const D = Math.max(11, Math.min(15, 9 + Math.max(2, o.rooms | 0))), M = 2;
+  const floors = Math.max(1, o.floors | 0 || 1), fl = Math.min(Math.max(-(o.basements | 0), o.floor | 0), floors - 1);
+  const side = R.pick(["S", "S", "E", "W", "N"]); // the front door, chosen once for the whole tower
+  if (fl) R = rng(`${seed}:floor${fl}`);
+  const type = BUILDING_TYPES[o.buildingType] && o.buildingType !== "auto" ? o.buildingType : KITS.has(o.buildingType) ? o.buildingType : "tower";
+  const ptype = (BUILDING_TYPES[o.levelType] || KITS.has(o.levelType)) && o.levelType !== "auto" ? o.levelType : type;
+  const room = { id: 0, x: M, y: M, w: D, h: D, shape: "round", sd: 0 };
+  const fits = p => PURPOSES[p] && D - 4 >= PURPOSES[p].min[0] && D - 4 >= PURPOSES[p].min[1];
+  const ground = (PROGRAMS[ptype] ?? PROGRAMS.tower).map(e => e[0]).filter(p => p !== "stairwell" && fits(p));
+  const upper = (UPPER[ptype] ?? UPPER.tower).map(e => e[0]).filter(p => p !== "stairwell" && fits(p));
+  // the top floor is the tower's showpiece: a ritual room, or else the grandest room the ground floor had no space for (a summoning hall...)
+  const crown = floors > 2 ? (upper.includes("ritual") ? "ritual" : (PROGRAMS[ptype] ?? []).filter(e => e[2] && e[0] !== ground[0] && fits(e[0])).map(e => e[0])[0]) : null;
+  if (fl === 0) room.hint = ground[0] ?? "study";
+  else if (fl > 0 && fl === floors - 1 && crown) room.hint = crown;
+  else if (fl > 0) { const list = upper.filter(p => p !== crown); room.hint = list.length ? list[(fl - 1) % list.length] : "study"; }
+  const c = M + (D - 1) / 2, mid = Math.floor(c);
+  const at = { S: { x: mid, y: M + D - 1 }, N: { x: mid, y: M }, E: { x: M + D - 1, y: mid }, W: { x: M, y: mid } }[side];
+  // the stairs stand against the round wall, a quarter of the way further round on every floor (so a flight never stands over
+  // the one below it), starting opposite the front door; the flight down to the cellar goes against the wall to the left of the door
+  const SIDES = ["N", "E", "S", "W"], i0 = (SIDES.indexOf(side) + 2) % 4, up = k => SIDES[(((i0 + k) % 4) + 4) % 4];
+  const order = (first, avoid) => [first, ...SIDES.filter(q => q !== first && !avoid.includes(q))];
+  const towerSides = { up: order(up(fl), [up(fl - 1), ...(fl ? [] : [side])]), down: order(up(fl - 1), [up(fl), ...(fl ? [] : [side])]) };
+  return { cols: D + 2 * M, rows: D + 2 * M, rooms: [room], links: [], exits: fl ? [] : [{ ...at, dir: side }], house: type, floor: fl, floors, round: true, towerSides };
 }
 
 /** What one level is built from. The ground floor uses the options as they are. Every other level may have its own layout and its own type
@@ -745,6 +777,25 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
       continue;
     }
     for (const l of lanes) polyOpen.add(l.key);
+    // a corridor that meets a round room off its middle cuts only a sliver of the outline: open it out along the curve to a full square
+    // (the corridor's side walls run on to the new edges), or the room behind it looks sealed and a token can hardly get through
+    const rm = rooms[pd.room];
+    const besideOther = polyDoors.some(q => q !== pd && q.room === pd.room && Math.hypot(q.a.x - pd.a.x, q.a.y - pd.a.y) <= 2.1); // two doorways side by side share the curve
+    if (rm?.shape === "round" && !besideOther && Math.hypot(hits[0].x - hits[1].x, hits[0].y - hits[1].y) < 0.95) {
+      const poly = polys[pd.room], cx = rm.x + rm.w / 2, cy = rm.y + rm.h / 2;
+      const out = th => { let best = null; poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length], ex = b.x - a.x, ey = b.y - a.y, dx = Math.cos(th), dy = Math.sin(th), den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) return; const t = ((a.x - cx) * ey - (a.y - cy) * ex) / den, u = ((a.x - cx) * dy - (a.y - cy) * dx) / den; if (t > 0 && u >= -1e-9 && u <= 1 + 1e-9 && (!best || t < best.t)) best = { x: cx + t * dx, y: cy + t * dy, t: 1, i }; }); return best; };
+      let a0 = Math.atan2(hits[0].y - cy, hits[0].x - cx), a1 = Math.atan2(hits[1].y - cy, hits[1].x - cx);
+      if (a1 - a0 > Math.PI) a1 -= 2 * Math.PI; else if (a0 - a1 > Math.PI) a1 += 2 * Math.PI;
+      const sgn = a1 >= a0 ? 1 : -1, was = [hits[0], hits[1]];
+      for (let k = 0; k < 60; k++) {
+        const h0 = out(a0), h1 = out(a1); if (!h0 || !h1) break;
+        hits[0] = h0; hits[1] = h1; if (Math.hypot(h0.x - h1.x, h0.y - h1.y) >= 1) break;
+        a0 -= sgn * 0.02; a1 += sgn * 0.02;
+      }
+      // not where the corridor runs on past the room (its side wall would then cross the corridor's own floor)
+      const onHall = k => { const mx = (S[k].x + hits[k].x) / 2, my = (S[k].y + hits[k].y) / 2, x = Math.floor(mx), y = Math.floor(my); return inside(x, y) && type[idx(x, y)] === 2; };
+      if (onHall(0) || onHall(1)) { hits[0] = was[0]; hits[1] = was[1]; }
+    }
     const owner = "c" + pd.link;
     chordDoors.push({ dir: "d", x1: r2(hits[0].x), y1: r2(hits[0].y), x2: r2(hits[1].x), y2: r2(hits[1].y), rooms: [pd.room, -1], cave: isCave(pd.link) || rooms[pd.room]?.shape === "cave" });
     for (let k = 0; k < 2; k++) if (hits[k].t > 0.02) extraWalls.push({ dir: "d", x1: S[k].x, y1: S[k].y, x2: r2(hits[k].x), y2: r2(hits[k].y), owner });
@@ -753,6 +804,26 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
     gaps.get(pd.room).push([hits[0], hits[1]]);
   }
 
+  // a front door in a shaped room's outline (a round tower): the doorway is the stretch of outline between the two edges of the exit cell
+  for (const e of plan.exits ?? []) {
+    if (!inside(e.x, e.y)) continue;
+    const rid = roomAt[idx(e.x, e.y)], poly = rid >= 0 ? polys[rid] : null; if (!poly) continue;
+    const across = e.dir === "N" || e.dir === "S", far = e.dir === "S" || e.dir === "E" ? 1 : -1, hits = [];
+    for (const v of across ? [e.x, e.x + 1] : [e.y, e.y + 1]) {
+      let best = null;
+      poly.forEach((p, i) => {
+        const q = poly[(i + 1) % poly.length], a0 = across ? p.x : p.y, a1 = across ? q.x : q.y;
+        if ((a0 - v) * (a1 - v) > 0 || a0 === a1) return;
+        const t = (v - a0) / (a1 - a0), pt = { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t }, d = (across ? pt.y : pt.x) * far;
+        if (!best || d > best.d) best = { ...pt, d };
+      });
+      if (best) hits.push({ x: best.x, y: best.y });
+    }
+    if (hits.length !== 2) continue;
+    chordDoors.push({ dir: "d", x1: r2(hits[0].x), y1: r2(hits[0].y), x2: r2(hits[1].x), y2: r2(hits[1].y), rooms: [rid, -1], exit: true });
+    if (!gaps.has(rid)) gaps.set(rid, []);
+    gaps.get(rid).push(hits);
+  }
   // outlines with the door openings cut out
   const insertOn = (ring, pt) => {
     for (const v of ring) if (Math.hypot(v.x - pt.x, v.y - pt.y) < 1e-3) return v;
@@ -988,7 +1059,7 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
       r.lab = ok ? { x: c.x, y: c.y } : { x: s.x + 0.5, y: s.y + 0.5 };
     }
   }
-  const slots = makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
+  const slots = makeSlots({ towerSides: plan.towerSides, rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
   const res = { opts: o, seed: String(seed), cols, rows, type, roomAt, corrAt, rooms, links, walls, doors, slots, floorExt, caveCell, paths: pending };
   res.windows = WINDOW_GAP[o.windows] && (o.floor | 0) >= 0 && (o.layout === "house" || o.layout === "building") ? placeWindows(res, o.windows) : [];
   if (rooms.length && rooms.every(r => r.shape === "cave" && r.poly)) caveUnion(res, seed, rings, o);
@@ -1068,8 +1139,39 @@ function placeWindows(L, level) {
           }
         }
   }
+  // round walls (a round tower): windows spread evenly round the wall, each one a stretch of the outline, not in a doorway,
+  // on the stairs or behind tall furniture. Few, some and many: aim for one every 7, 4.5 or 2.6 squares of wall (some spots are always taken).
+  const ROUND_GAP = { few: 7, some: 4.5, many: 2.6 }[level] ?? 4.5, isIn = (x, y) => inside(Math.floor(x), Math.floor(y));
+  const ringOf = new Map();
+  for (const w of walls) {
+    if (w.dir !== "d") continue;
+    const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1); if (len < 0.6 || len > 2.5) continue;
+    const mx = (w.x1 + w.x2) / 2, my = (w.y1 + w.y2) / 2, nx = -(w.y2 - w.y1) / len, ny = (w.x2 - w.x1) / len;
+    const a = isIn(mx + nx * 0.35, my + ny * 0.35), b = isIn(mx - nx * 0.35, my - ny * 0.35); if (a === b) continue;
+    const ix = a ? mx + nx * 0.35 : mx - nx * 0.35, iy = a ? my + ny * 0.35 : my - ny * 0.35, room = roomAt[Math.floor(iy) * cols + Math.floor(ix)];
+    const rm = L.rooms?.find(q => q.id === room); if (!rm || rm.shape !== "round") continue;
+    if (!ringOf.has(room)) ringOf.set(room, []);
+    ringOf.get(room).push({ w, len, mx, my, ix, iy, ang: Math.atan2(my - (rm.y + rm.h / 2), mx - (rm.x + rm.w / 2)) });
+  }
+  const doorMid = doors.map(d => ({ x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 }));
+  for (const [room, segs] of ringOf) {
+    segs.sort((p, q) => p.ang - q.ang);
+    const total = segs.reduce((t, q) => t + q.len, 0), k = Math.max(2, Math.round(total / ROUND_GAP)), step = total / k;
+    let acc = 0; const at = segs.map(q => { const c = acc + q.len / 2; acc += q.len; return c; });
+    const used = new Set();
+    for (let i = 0; i < k; i++) {
+      const want = (i + 0.5) * step, order = segs.map((q, j) => j).sort((p, q) => Math.abs(at[p] - want) - Math.abs(at[q] - want));
+      for (const j of order.slice(0, 6)) {
+        const q = segs[j]; if (used.has(j) || used.has(j - 1) || used.has(j + 1)) continue;
+        if (doorMid.some(d => Math.hypot(d.x - q.mx, d.y - q.my) < 1.6) || hits(Math.floor(q.ix), Math.floor(q.iy))) continue;
+        used.add(j); out.push({ dir: "d", x1: q.w.x1, y1: q.w.y1, x2: q.w.x2, y2: q.w.y2, room, ring: q.w }); break;
+      }
+    }
+  }
+  for (const win of out) if (win.ring) { const i = walls.indexOf(win.ring); if (i >= 0) walls.splice(i, 1); else win.skip = true; delete win.ring; win.done = true; }
   // cut each window out of its wall
   for (const win of out) {
+    if (win.done) { delete win.done; continue; }
     const line = win.dir === "h" ? win.y1 : win.x1, a = win.dir === "h" ? win.x1 : win.y1;
     const i = walls.findIndex(w => w.dir === win.dir && (win.dir === "h" ? w.y1 === line && Math.min(w.x1, w.x2) <= a && Math.max(w.x1, w.x2) >= a + 1 : w.x1 === line && Math.min(w.y1, w.y2) <= a && Math.max(w.y1, w.y2) >= a + 1));
     if (i < 0) { win.skip = true; continue; }
@@ -1247,7 +1349,7 @@ function keepDoorsOffStairs({ doors, walls, anchors, cols, rows, type, roomAt, c
   }
 }
 
-function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs = 0, walls = [], purposeSet = "mixed", floor = 0, floors = 1, basements = 0, dirs = [], anchors = [], stairOf = () => "straight" }) {
+function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, doors, seed, stairs = 0, walls = [], purposeSet = "mixed", floor = 0, floors = 1, basements = 0, dirs = [], anchors = [], stairOf = () => "straight" }) {
   const SR = rng(`${seed}:slots`);
   const keep = new Set(); // cells next to a door must stay free
   const doorCell = new Set(); // the squares on either side of a doorway: no stair landing may be one of them
@@ -1262,6 +1364,58 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
   const nearDoor = (x, y, d = 1.4) => doorMid.some(([mx, my]) => Math.hypot(mx - x, my - y) < d);
   const slots = [], pool = new Map(), made = new Map(); // made: how many rooms already got each purpose // pool: a purposed room's wall spots, used only to place stairs
   const add = s => slots.push({ id: slots.length, key: `${s.mode}:${r2(s.ax)},${r2(s.ay)}`, ...s });
+  /**
+   * A round room is furnished in the biggest square inside it; this spreads that square out to fill the circle (the same arrangement,
+   * further apart toward the wall) and stands whatever was against the square's sides flat against the round wall, facing the
+   * middle, as furniture stands in a round tower. Then a few torches go on the wall. Nothing ends up in front of a door.
+   */
+  const roundOut = (r, box, from) => {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, Rw = Math.min(r.w, r.h) / 2 - 0.12, half = Math.min(box.w, box.h) / 2, bx = box.x + box.w / 2, by = box.y + box.h / 2;
+    const rho = Rw - 0.25, SIDE = { 0: "N", 90: "E", 180: "S", 270: "W" };
+    const doorMid = (doors ?? []).filter(d => d.dir === "d" || d.exit).map(d => ({ x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 }));
+    const put = [];
+    for (let i = slots.length - 1; i >= from; i--) {
+      const q = slots[i]; if (q.room !== r.id && q.room !== undefined) continue;
+      const rot = (((Math.round(q.rot || 0) % 360) + 360) % 360), side = SIDE[rot], dep = q.fit?.h ?? 0.8, wid = q.fit?.w ?? 0.8;
+      const back = side === "N" ? q.ay - dep / 2 - box.y : side === "S" ? box.y + box.h - (q.ay + dep / 2) : side === "W" ? q.ax - dep / 2 - box.x : side === "E" ? box.x + box.w - (q.ax + dep / 2) : 9;
+      const u = Math.max(-1, Math.min(1, (q.ax - bx) / half)), v = Math.max(-1, Math.min(1, (q.ay - by) / half));
+      let x = cx + rho * u * Math.sqrt(1 - (v * v) / 2), y = cy + rho * v * Math.sqrt(1 - (u * u) / 2);
+      if (q.mode === "free" && back < 0.45 && q.kind !== "stairs") { // against the wall: flat to the curve, its back corners just inside it
+        const th = Math.atan2(y - cy, x - cx), d = Math.sqrt(Math.max(0, Rw * Rw - (wid / 2) ** 2)) - dep / 2 - 0.05;
+        x = cx + d * Math.cos(th); y = cy + d * Math.sin(th);
+        q.rot = Math.round((th * 180 / Math.PI + 90) * 10) / 10; q.radial = true;
+      }
+      if (doorMid.some(m => Math.hypot(m.x - x, m.y - y) < 1.8)) { slots.splice(i, 1); continue; }
+      q.ax = r2(x); q.ay = r2(y); q.key = `${q.mode}:${q.ax},${q.ay}`;
+      put.push(q);
+    }
+    // two things the spreading pushed onto each other: the later one goes
+    for (let i = slots.length - 1; i >= from; i--) {
+      const q = slots[i]; if (!q.fit || q.kind === "tabletop") continue;
+      if (slots.some((o, j) => j >= from && j < i && o.fit && o.kind !== "tabletop" && Math.hypot(o.ax - q.ax, o.ay - q.ay) < Math.min(Math.max(o.fit.w, o.fit.h), Math.max(q.fit.w, q.fit.h)) * 0.55)) slots.splice(i, 1);
+    }
+    // a round room with nothing in the middle (most rooms are furnished along their walls) gets a rug there, so the floor is not bare
+    if (!slots.slice(from).some(q => q.mode === "free" && q.kind !== "light" && Math.hypot(q.ax - cx, q.ay - cy) < Math.max(2, Rw * 0.4))) {
+      const R2 = rng(`${seed}:centre:${r.id}:${floor}`), w = Math.min(4, Math.round(Rw * 0.7 * 2) / 2), h = Math.max(2, Math.round(w * 0.7 * 2) / 2);
+      add({ room: r.id, kind: "rug", mode: "free", ax: r2(cx), ay: r2(cy), nx: 0, ny: 0, rot: R2() < 0.5 ? 0 : 90, fit: { w, h } });
+    }
+    // torches round the wall, clear of the door
+    const n = Math.max(4, Math.round(Rw * 2 * Math.PI / 7));
+    for (let k = 0; k < n; k++) {
+      const th = (k + 0.5) * 2 * Math.PI / n, ax = cx + (Rw + 0.12) * Math.cos(th), ay = cy + (Rw + 0.12) * Math.sin(th);
+      if (doorMid.some(m => Math.hypot(m.x - ax, m.y - ay) < 1.6)) continue;
+      add({ room: r.id, kind: "light", mode: "wall", ax: r2(ax), ay: r2(ay), nx: r2(-Math.cos(th)), ny: r2(-Math.sin(th)), rot: Math.round(th * 180 / Math.PI + 90), fit: { w: 0.4, h: 0.5 } });
+    }
+    // the wall between them: the theme's wall things (crates, barrels, chests...) every couple of squares where nothing else stands
+    const taken = slots.slice(from).filter(q => q.mode === "free" && q.kind !== "tabletop" && q.kind !== "light"), spots = Math.round(Rw * 2 * Math.PI / 2.3);
+    for (let k = 0; k < spots; k++) {
+      const th = (k + 0.25) * 2 * Math.PI / spots, x = cx + (Rw - 0.55) * Math.cos(th), y = cy + (Rw - 0.55) * Math.sin(th);
+      if (doorMid.some(m => Math.hypot(m.x - x, m.y - y) < 2)) continue;
+      if (taken.some(q => Math.hypot(q.ax - x, q.ay - y) < 0.7 + Math.max(q.fit?.w ?? 0.6, q.fit?.h ?? 0.6) / 2)) continue;
+      add({ room: r.id, kind: "wall", mode: "wall", ax: r2(cx + Rw * Math.cos(th)), ay: r2(cy + Rw * Math.sin(th)), nx: r2(-Math.cos(th)), ny: r2(-Math.sin(th)), rot: Math.round(th * 180 / Math.PI + 90), ring: true });
+    }
+    slots.forEach((q, i) => (q.id = i));
+  };
   for (const r of rooms) {
     const R = rng(`${seed}:scatter:${r.id}`);
     const free = (x, y) => !keep.has(`${x},${y}`);
@@ -1272,10 +1426,11 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
       const box = !r.poly ? r : r.shape === "cave" ? null : inscribedRect(r);
       const cellIn = (x, y) => !r.poly || [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
       let pu = !box ? "general" : r.purpose && r.purpose !== "auto" ? r.purpose : r.hint && PURPOSES[r.hint] ? r.hint : autoPurpose(box, purposeSet, rng(`${seed}:purpose:${r.id}${r.repick ? ":" + r.repick : ""}`), made);
-      if (box && pu !== "general" && PURPOSES[pu] && box.w >= PURPOSES[pu].min[0] && box.h >= PURPOSES[pu].min[1]) {
+      if (box && pu !== "general" && roomFits(box.w, box.h, pu)) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) add(s0);
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) add(s0);
+        if (r.shape === "round") roundOut(r, box, startIdx);
       }
     }
     const oldStart = slots.length;
@@ -1405,12 +1560,16 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
     for (const r of dir ? bySize : bySize.slice(si, si + 1)) {
       // only a wall square to the grid: the stairs, their landings, railings and the Change Level area are all square to it
       const all = (pool.has(r.id) ? pool.get(r.id) : slots.filter(sl => sl.room === r.id && sl.kind === "wall")).filter(sl => sl.kind === "wall");
-      const cand = all.filter(sl => Math.abs((sl.rot || 0) - Math.round((sl.rot || 0) / 90) * 90) < 0.5);
+      let cand = all.filter(sl => Math.abs((sl.rot || 0) - Math.round((sl.rot || 0) / 90) * 90) < 0.5);
+      // a round tower: the side of the tower this floor's flight belongs on, then the others (see makeTowerPlan)
+      const towerOrder = dir && r.shape === "round" ? towerSides?.[dir] : null;
+      if (towerOrder) cand = towerOrder.map(sd => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2, v = { N: [cx, r.y, 0, 1, 0], S: [cx, r.y + r.h, 0, -1, 180], W: [r.x, cy, 1, 0, 270], E: [r.x + r.w, cy, -1, 0, 90] }[sd];
+        return { kind: "wall", mode: "wall", room: r.id, ax: v[0], ay: v[1], nx: v[2], ny: v[3], rot: v[4], key: `wall:${r2(v[0])},${r2(v[1])}`, _new: true }; });
       if (!cand.length) { if (all.length) slanted ??= { r, st: all[Math.floor(all.length / 2)] }; continue; }
       last ??= { r, st: cand[Math.floor(cand.length / 2)] };
       if (!dir) break;
       // the spots nearest the middle of the room first; then each slid along its wall by up to a square and a half
-      const mid = (cand.length - 1) / 2, order = cand.map((c, i) => [c, Math.abs(i - mid)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
+      const mid = (cand.length - 1) / 2, order = towerOrder ? cand : cand.map((c, i) => [c, Math.abs(i - mid)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
       for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {
         for (const c of order) {
           const h = [Math.round(Math.cos((c.rot || 0) * Math.PI / 180)), Math.round(Math.sin((c.rot || 0) * Math.PI / 180))], at = { ax: c.ax + h[0] * k, ay: c.ay + h[1] * k };
@@ -1447,7 +1606,7 @@ function makeSlots({ rooms, rings, type, roomAt, cols, rows, doors, seed, stairs
       Object.assign(st, { ax: best.ax, ay: best.ay, nx: n[0], ny: n[1], rot }); st.key = `${st.mode}:${r2(st.ax)},${r2(st.ay)}`;
     }
     if (dir) { st.dir = dir; st.floor = floor + (dir === "up" ? 1 : -1); st.stairType = ty; } // on a level in a stack: the first stairs go up (if there is a level above), the next go down
-    if (pool.has(r.id)) { st.id = slots.length; slots.push(st); }
+    if (pool.has(r.id) || st._new) { delete st._new; st.id = slots.length; slots.push(st); }
     // nothing may stand on the stairs or their landings, or crowd them
     const g = stairGeoOf(st), parts = g ? [...g.shapes, g.landLow, g.landHigh] : [];
     for (let k = slots.length - 1; k >= 0; k--) {
