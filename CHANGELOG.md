@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The front door opens into the room where business is done, so whoever keeps it sees who comes in. In an inn that is the common room; in a keep, the guard post; in a temple, the shrine (at the end opposite the altar); in a smithy, workshop or alchemist's shop, the shop itself; in a cottage, the living room. The door goes in that room's outside wall, on the street side where it can. If the room is shut in by other rooms, it trades places with one on the outside. The old way in at the end of the passage stays as a side door unless it is close by. Manors and towers keep their entrance hall.
+  - An inn's common room has its bar on the wall facing the front door, or on a side wall when a door is in the way, with the fire on another wall. An inn of five rooms or more always has a great hall for its common room. In 57 test inns, common rooms with a bar went from 5 to 41 and with a fire from 27 to 37.
+  - A shrine's altar stands at the far end from the door, with the benches facing it down the room; a nave with pillars keeps its benches inside them. A guard post has its weapon racks on the far wall. An alchemist's shop has a counter two squares in from the door, to one side of it.
 - Buildings are less boxy, after how real houses were built (the medieval hall house, and houses added to over time):
   - A great hall: in a building of six rooms or more, often the main room (an inn's common room, a manor's dining hall, a keep's barracks, a temple's shrine) spans the whole depth of the building at one end, with no passage through it. The passage to the other rooms opens off its side.
   - The outside wall is no longer one straight line. Now and then a room is a square shallower (a notch, which the main roof runs over as a covered porch) or pushes out a square (a bay with its own small roof). The wall facing the passage stays in line.

@@ -75,6 +75,7 @@ const CLEAR = { chest: 0.9, shelf: 0.9, rack: 0.9, cage: 0.8, hearth: 1, alchemy
 const LOW = new Set(["rug", "debris", "ritual", "runner"]); // lying on the floor: may go anywhere
 import { STAIRS, stairGeometry } from "./stairs.js";
 
+const OPP = { N: "S", S: "N", W: "E", E: "W" };
 const RSIDE = { N: 0, S: 180, W: 270, E: 90 };
 
 export { STAIR_TYPES, stairTypeFor } from "./stairs.js";
@@ -176,7 +177,7 @@ function board(r, blocked, R, emit, opts = {}) {
     parallel(side, role, iw, ih, dist, o = {}) {
       const horiz = side === "N" || side === "S", L = horiz ? r.w : r.h, c = (o.at ?? 0.5) * L;
       const cx = horiz ? r.x + c : side === "W" ? r.x + dist : r.x + r.w - dist, cy = !horiz ? r.y + c : side === "N" ? r.y + dist : r.y + r.h - dist;
-      return b.put(role, cx, cy, iw, ih, horiz ? (side === "N" ? 0 : 180) : 90) ? { cx, cy } : null;
+      return b.put(role, cx, cy, iw, ih, RSIDE[side]) ? { cx, cy } : null; // (its back to the wall)
     },
     /** a tight block of the same thing (crates, barrels, sacks) built out from a corner: 0 NW, 1 NE, 2 SW, 3 SE */
     pile(role, iw, ih, corner, nx, ny, o = {}) {
@@ -242,20 +243,31 @@ const horizOf = r => r.w >= r.h;
 
 export const PURPOSES = {
   tavern: { name: "Tavern / common room", min: [5, 5], story: "Where the building meets the public: a bar with the barrels and bottles behind it, tables out on the floor, a fire on the far wall.", fn(b) {
-    const r = b.r, h = horizOf(r), a = h ? "N" : "W", o = h ? "S" : "E", c = centreOf(r);
-    const L = h ? r.w : r.h, bar = b.R() < 0.6 && (h ? r.h : r.w) >= 7;
-    if (bar) { // behind the bar: barrels and a wine rack against the wall; the counter stands in front of them with stools on the customers' side
-      b.along(a, "keg", 0.8, 0.8, { gap: 0.1, max: 4, from: 1.4, to: L - 1.4 - 4.2 });
-      b.along(a, "winerack", 1.8, 0.77, { max: 1, from: 1.4 + 4.3, prob: 0.9 });
-      const len = Math.min(4.2, L - 3);
-      const cc = b.parallel(a, "bar", len, len / 4, 1.55, { at: (1.4 + len / 2) / L });
-      if (cc) for (let k = 0; k < Math.floor(len / 1.1); k++) { const off = -len / 2 + 0.55 + k * 1.1; b.put("seat", h ? cc.cx + off : (a === "W" ? cc.cx + 1.0 : cc.cx - 1.0), h ? (a === "N" ? cc.cy + 1.0 : cc.cy - 1.0) : cc.cy + off, 0.55, 0.55, RSIDE[a]); }
-    } else b.along(a, "shelf", 1.6, 0.6, { gap: 0.6, prob: 0.55 });
-    if (b.R() < 0.7) b.along(o, "hearth", 3, 0.9, { max: 1, from: 1.5, to: 1.5 });
+    // The bar faces the way in, so whoever keeps it sees who comes through the door: on the wall opposite the front door, or on a side
+    // wall when that one is too short or has a door in the way. A room without an outside door keeps the bar on its north or west wall.
+    const r = b.r, h = horizOf(r), c = centreOf(r), e = b.opts?.entry, lenOf = s => (s === "N" || s === "S" ? r.w : r.h), depOf = s => (s === "N" || s === "S" ? r.h : r.w);
+    const across = s => (s === "N" || s === "S" ? ["W", "E"] : ["N", "S"]);
+    const walls = e ? [OPP[e], ...across(e).sort((u, v) => lenOf(v) - lenOf(u))].filter(s => lenOf(s) >= 5 && depOf(s) >= 6) : depOf(h ? "N" : "W") >= 7 ? [h ? "N" : "W"] : [];
+    let a = e ? OPP[e] : h ? "N" : "W", cc = null;
+    if (walls.length && (e || b.R() < 0.6)) for (const w of walls) { // the counter stands out from the wall, with stools on the customers' side
+      const L = lenOf(w), len = Math.min(4.2, L - 2.6), end = (1.4 + len / 2) / L;
+      for (const t of [end, 1 - end, 0.5]) if ((cc = b.parallel(w, "bar", len, Math.max(0.8, len / 4), 1.55, { at: t }))) { // (clear of a door in that wall)
+        a = w; const inward = { N: [0, 1], S: [0, -1], W: [1, 0], E: [-1, 0] }[w], along = w === "N" || w === "S";
+        b.along(w, "keg", 0.8, 0.8, { gap: 0.1, max: 4, from: t * L - len / 2, to: L - t * L - len / 2 }); // behind it barrels and a wine rack against the wall
+        b.along(w, "winerack", 1.8, 0.77, { max: 1, prob: 0.9 });
+        for (let k = 0; k < Math.floor(len / 1.1); k++) { const off = -len / 2 + 0.55 + k * 1.1; b.put("seat", cc.cx + (along ? off : inward[0]), cc.cy + (along ? inward[1] : off), 0.55, 0.55, RSIDE[w]); }
+        break;
+      }
+      if (cc) break;
+    }
+    const bar = !!cc;
+    if (!bar) b.along(a, "shelf", 1.6, 0.6, { gap: 0.6, prob: 0.55 });
+    const fires = e ? [OPP[a], ...across(a)].filter(s => s !== e && s !== a) : [OPP[a]]; // the fire: never on the bar's wall nor the door's
+    if (b.R() < (e ? 0.9 : 0.7)) for (const o of fires) if (b.along(o, "hearth", 3, 0.9, { max: 1, from: 1.5, to: 1.5 })) break; // (the next wall if a door is in the way)
     if (r.w >= 9 && r.h >= 8 && b.R() < 0.5) for (const f of [1 / 3, 2 / 3]) b.put("pillar", r.x + r.w * f, c.y, 0.9, 0.9, 0); // roof posts in the middle of the room
     const reg = { x: r.x + 1.2, y: r.y + 1.2, w: r.w - 2.4, h: r.h - 2.4 };
-    if (bar) { if (h) { reg.y += 2.6; reg.h -= 2.6; } else { reg.x += 2.6; reg.w -= 2.6; } }
-    const nx = Math.max(1, Math.floor(reg.w / 3.2)), ny = Math.max(1, Math.floor(reg.h / 2.8));
+    if (bar) { if (a === "N" || a === "S") { reg.h -= 2.6; if (a === "N") reg.y += 2.6; } else { reg.w -= 2.6; if (a === "W") reg.x += 2.6; } }
+    const nx = Math.max(1, Math.floor((reg.w + 0.4) / 2.8)), ny = Math.max(1, Math.floor(reg.h / 2.8)); // (as many tables as fit, with room to pass between)
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       if (b.R() > 0.9) continue;
       const stag = (j % 2 ? 0.45 : -0.45) * (nx > 1 ? 1 : 0), turn = b.R() < 0.25 && reg.h >= 4.5;
@@ -495,15 +507,19 @@ export const PURPOSES = {
     b.lights(3);
   } },
   shrine: { name: "Shrine / temple", min: [5, 5], fn(b) {
-    const r = b.r, h = horizOf(r), c = centreOf(r), wid = h ? r.h : r.w, len = h ? r.w : r.h, far = h ? "E" : "S";
-    b.along(far, "altar", 2, 1.1, { max: 1, from: (wid - 2) / 2, to: (wid - 2) / 2 });
-    b.put("rug", c.x, c.y, h ? len - 3 : 1.2, h ? 1.2 : len - 3, 0, { free: true });
+    // the altar stands at the far end from the door, the benches face it down the room's length
+    const r = b.r, h = horizOf(r), c = centreOf(r), e = b.opts?.entry, far = e ? OPP[e] : h ? "E" : "S", ew = far === "E" || far === "W";
+    const wid = ew ? r.h : r.w, len = ew ? r.w : r.h;
+    const at = (t, s) => (ew ? [far === "E" ? r.x + t : r.x + r.w - t, c.y + s] : [c.x + s, far === "S" ? r.y + t : r.y + r.h - t]); // t from the door's end, s across
+    if (!b.along(far, "altar", 2, 1.1, { max: 1, from: (wid - 2) / 2, to: (wid - 2) / 2 }) && !b.along(far, "altar", 2, 1.1, { max: 1, gap: 0.2 })) // (off the middle if a door is there,
+      for (const t of [len - 2.4, len - 3]) if (b.put("altar", ...at(t, 0), ew ? 1.1 : 2, ew ? 2 : 1.1, 0)) break; // or standing free a little out from that wall)
+    b.put("rug", c.x, c.y, ew ? len - 3 : 1.2, ew ? 1.2 : len - 3, 0, { free: true });
     for (let t = 1.4; t < len - 3.4; t += 1.3) for (const sg of [-1, 1]) {
-      const off = sg * (0.6 + (wid - 3 > 4 ? 1.6 : 1.1) / 1);
-      b.put("bench", h ? r.x + t : c.x + off, h ? c.y + off : r.y + t, 1.8, 0.5, h ? 90 : 0);
+      const off = sg * (wid >= 8 ? Math.min(2.2, wid / 2 - 2.6) : 0.6 + (wid - 3 > 4 ? 1.6 : 1.1)); // (inside the row of pillars, when there is one)
+      b.put("bench", ...at(t, off), 1.8, 0.5, ew ? 90 : 0);
     }
-    for (const sg of [-1, 1]) b.put("candelabra", h ? r.x + r.w - 1.2 : c.x + sg * 1.6, h ? c.y + sg * 1.6 : r.y + r.h - 1.2, 0.6, 0.6, 0);
-    if (wid >= 7) for (let t = 2.4; t < len - 4; t += 3.2) for (const sg of [-1, 1]) b.put("pillar", h ? r.x + t : c.x + sg * (wid / 2 - 1.2), h ? c.y + sg * (wid / 2 - 1.2) : r.y + t, 0.9, 0.9, 0);
+    for (const sg of [-1, 1]) b.put("candelabra", ...at(len - 1.2, sg * 1.6), 0.6, 0.6, 0);
+    if (wid >= 8) for (let t = 2.4; t < len - 4; t += 3.2) for (const sg of [-1, 1]) b.put("pillar", ...at(t, sg * (wid / 2 - 1.2)), 0.9, 0.9, 0);
     b.lights(3.4);
   } },
   ritual: { name: "Ritual chamber", min: [6, 6], fn(b) {
@@ -553,9 +569,12 @@ export const PURPOSES = {
     b.lights(4);
   } },
   alchemist: { name: "Alchemist's lab", min: [5, 5], fn(b) {
-    const r = b.r, h = horizOf(r), c = centreOf(r), big = r.w >= 7 && r.h >= 6;
-    b.along(h ? "N" : "W", "alchemy", 2, 1, { gap: 0.4, max: big ? 2 : 9, prob: 0.9 });
-    b.along(h ? "S" : "E", "shelf", 1.4, 0.6, { gap: 0.5, prob: 0.7 });
+    const r = b.r, h = horizOf(r), c = centreOf(r), big = r.w >= 7 && r.h >= 6, e = b.opts?.entry;
+    // a shop: a counter across the front part of the room, to one side of the door, where customers are served; the work goes on behind it
+    if (e) { const L = e === "N" || e === "S" ? r.w : r.h, first = b.R() < 0.5; // (clear of the doorway: two squares in, to one side)
+      for (const at of first ? [0.25, 0.75] : [0.75, 0.25]) if (b.parallel(e, "bar", Math.min(2.4, L * 0.4), 0.6, 2.6, { at })) break; }
+    b.along(e ? OPP[e] : h ? "N" : "W", "alchemy", 2, 1, { gap: 0.4, max: big ? 2 : 9, prob: 0.9 });
+    b.along(e ? (e === "N" || e === "S" ? "W" : "N") : h ? "S" : "E", "shelf", 1.4, 0.6, { gap: 0.5, prob: 0.7 });
     b.put("brew", c.x - (big ? 1.6 : 0), c.y, 1.5, 1.5, 0);
     if (big) b.tableSet(c.x + 1.6, c.y, 2, 1, { role: "alchemy", sides: ["S"], rot: 0 }); // a bench to work at in the middle of the room
     for (const [x, y] of cornersOf(r)) if (b.R() < 0.5) b.put("brazier", x + 0.2, y + 0.2, 0.75, 0.75, 0);
@@ -591,12 +610,14 @@ export const PURPOSES = {
     b.lights(4);
   } },
   guardpost: { name: "Guard post", min: [4, 4], fn(b) {
-    const r = b.r, c = centreOf(r);
-    b.along("N", "rack", 1.4, 0.55, { gap: 0.3, prob: 0.9 });
-    b.along("W", "bed", 1, 2, { max: 1, from: 1.4 });
-    b.along("E", "chest", 0.95, 0.7, { max: 1, from: 1.4 });
+    // at a gate: the guards' table between the door and the room, the racks on the far wall, a cot and a chest on the sides
+    const r = b.r, c = centreOf(r), e = b.opts?.entry, far = e ? OPP[e] : "N", sides = far === "N" || far === "S" ? ["W", "E"] : ["N", "S"];
+    if (!b.along(far, "rack", 1.4, 0.55, { gap: 0.3, prob: 0.9 })) b.along(sides[1], "rack", 1.4, 0.55, { gap: 0.3, max: 2 });
+    b.along(sides[0], "bed", 1, 2, { max: 1, from: 1.4 });
+    b.along(sides[1], "chest", 0.95, 0.7, { max: 1, from: 1.4 });
     b.tableSet(c.x + 0.3, c.y + 0.6, 1.6, 0.9, { rot: 0 });
-    b.put("brazier", r.x + r.w - 1.1, r.y + r.h - 1.1, 0.75, 0.75, 0);
+    const [bx, by] = { N: [r.x + r.w - 1.1, r.y + r.h - 1.1], S: [r.x + 1.1, r.y + 1.1], W: [r.x + r.w - 1.1, r.y + 1.1], E: [r.x + 1.1, r.y + r.h - 1.1] }[far];
+    b.put("brazier", bx, by, 0.75, 0.75, 0);
     b.lights(4);
   } },
   gallery: { name: "Statue hall", min: [6, 5], fn(b) {

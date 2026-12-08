@@ -192,7 +192,8 @@ function makeHousePlan(seed, o, R) {
   // a great hall: in a bigger house the main room (the common room, the hall, the nave) is open the whole depth of the building at one end,
   // with no passage through it, as in a medieval hall house; the passage to the other rooms starts at its side
   let great = null;
-  if ((fp === "rect" || fp === "L" || fp === "T") && n >= 6 && R() < 0.6) {
+  const innish = o.buildingType === "inn" || o.buildingType === "temple"; // (an inn's common room or a temple's nave is the biggest room it has)
+  if ((fp === "rect" || fp === "L" || fp === "T") && n >= (innish ? 5 : 6) && (R() < 0.6 || innish)) {
     const main = halls[0], wing = halls[1], gw = Math.max(5, Math.min(8, tw + 1));
     const clearOf = gx => !wing || wing.x + wing.w + 1 < gx || wing.x > gx + gw;
     const gx = clearOf(0) ? 0 : clearOf(main.w - gw) ? main.w - gw : null;
@@ -414,6 +415,45 @@ function makeHousePlan(seed, o, R) {
     if (["kitchen+tavern", "dininghall+kitchen", "kitchen+pantry", "kitchen+storage", "bathroom+bedroom", "bedroom+study", "guardpost+armory", "pantry+storage", "parlor+dininghall", "library+study"].includes(pair) || R() < Math.min(0.5, o.loops * 1.2)) {
       const shut = Q => Q.hint === "bathroom" && links.some(l => l.a === Q.id || l.b === Q.id); // a washroom has one door: no walking through it to the next room
       if (!shut(A) && !shut(B)) link(A.id, B.id);
+    }
+  }
+  // the front door opens into the room where the business is done, as the person who keeps it must see who comes in: an inn's
+  // common room with the bar, a keep's guard post, a temple's shrine (at the end opposite the altar), a shop or workshop, a cottage's
+  // living room. A manor or a tower keeps its entrance hall. The door goes in that room's outside wall, on the street side where it can;
+  // the old way in at the end of the passage stays as a side door unless it is close by.
+  const FRONT = { inn: "tavern", keep: "guardpost", temple: "shrine", workshop: "smithy", smithy: "smithy", alchemist: "alchemist", cottage: "parlor" };
+  let FR = !fl && FRONT[ptype] ? list.find(r => !r.hall && r.hint === FRONT[ptype]) : null;
+  const inAny = (x, y) => list.some(q => holds(q, x, y));
+  const runsOf = FR => { const runs = [];
+    for (const [dir, dx, dy] of [["N", 0, -1], ["S", 0, 1], ["W", -1, 0], ["E", 1, 0]]) {
+      const horiz = dir === "N" || dir === "S", cells = [];
+      for (let t = 0; t < (horiz ? FR.w : FR.h); t++) {
+        const x = horiz ? FR.x + t : dir === "W" ? FR.x : FR.x + FR.w - 1, y = horiz ? (dir === "N" ? FR.y : FR.y + FR.h - 1) : FR.y + t;
+        cells.push(holds(FR, x, y) && !inAny(x + dx, y + dy) ? { x, y } : null);
+      }
+      let run = [];
+      for (const c of [...cells, null]) { if (c) run.push(c); else { if (run.length >= 3) runs.push({ dir, cells: run }); run = []; } }
+    }
+    return runs; };
+  // shut in by other rooms, it trades places with a room on the outside that it suits; an inn's common room, the biggest room in a real
+  // inn, also trades with a much bigger one on the outside (one by the kitchen, if it was by the kitchen)
+  const touch = (a, b) => { for (let y = a.y - 1; y <= a.y + a.h; y++) for (let x = a.x - 1; x <= a.x + a.w; x++) if (holds(b, x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => holds(a, x + dx, y + dy))) return true; return false; };
+  if (FR && exits.length && (!runsOf(FR).length || ptype === "inn")) {
+    const street = exits[0].dir, fixed = new Set(["stairwell", "bathroom", "kitchen"]), shut = !runsOf(FR).length, kit = list.find(q => q.hint === "kitchen"), byKit = kit && touch(FR, kit);
+    const swap = list.filter(q => q !== FR && !q.hall && !q.add && !q.cut && !fixed.has(q.hint) && fits(q, FR.hint) && (!q.hint || fits(FR, q.hint)) && runsOf(q).length
+        && (shut || (q.w * q.h >= FR.w * FR.h * 1.3 && (!byKit || touch(q, kit)))))
+      .sort((u, v) => (runsOf(v).some(w => w.dir === street) - runsOf(u).some(w => w.dir === street)) || v.w * v.h - u.w * u.h || u.y - v.y || u.x - v.x)[0];
+    if (swap) { [swap.hint, FR.hint] = [FR.hint, swap.hint]; FR = swap; }
+  }
+  if (FR && exits.length) {
+    const street = exits[0].dir, runs = runsOf(FR), longX = FR.w >= FR.h;
+    const endWall = d => (d === "W" || d === "E") === longX; // a short end of the room
+    const score = u => (u.dir === street ? 10 : 0) + (ptype === "temple" && endWall(u.dir) ? 12 : 0) + Math.min(u.cells.length, 8) * 0.5;
+    const best = runs.sort((u, v) => score(v) - score(u) || u.cells[0].y - v.cells[0].y || u.cells[0].x - v.cells[0].x)[0];
+    if (best) {
+      const c = best.cells, two = c.length >= 4 && FR.w >= 5 && FR.h >= 5, m = Math.floor((c.length - (two ? 2 : 1)) / 2), door = c.slice(m, m + (two ? 2 : 1)).map(q => ({ x: q.x, y: q.y, dir: best.dir }));
+      const near = e => door.some(d => Math.abs(d.x - e.x) + Math.abs(d.y - e.y) < 6);
+      exits = [...door, ...exits.filter(e => !near(e))];
     }
   }
   // a back door out of the kitchen
@@ -1602,6 +1642,8 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
       // a shaped room is furnished inside the biggest plain rectangle that fits in it
       const box = !r.poly ? ownBox(r) : r.shape === "cave" ? null : inscribedRect(r);
       const cellIn = (x, y) => !r.poly || [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
+      // the side of the room its outside door is on (the front door of a shop, an inn's common room...), if it has one
+      const entryOf = R => { for (const d of doors) if (d.exit && d.rooms && (d.dir === "h" || d.dir === "v")) { const k = d.rooms.indexOf(R.id); if (k >= 0) return d.dir === "h" ? (k ? "N" : "S") : (k ? "W" : "E"); } return null; };
       const ownsFoot = q => { if (!q.fit || q.kind === "light") return true; const t = Math.round(((q.rot || 0) % 180 + 180) % 180) === 90, w = t ? q.fit.h : q.fit.w, h = t ? q.fit.w : q.fit.h;
         for (let y = Math.floor(q.ay - h / 2 + 0.1); y <= Math.floor(q.ay + h / 2 - 0.1); y++) for (let x = Math.floor(q.ax - w / 2 + 0.1); x <= Math.floor(q.ax + w / 2 - 0.1); x++) if (!(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id)) return false;
         return true; };
@@ -1610,7 +1652,7 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
       if (box && pu !== "general" && roomFits(fitBox.w, fitBox.h, pu)) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt, entry: entryOf(r) })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
         if (r.shape === "round") roundOut(r, box, startIdx);
       }
     }
