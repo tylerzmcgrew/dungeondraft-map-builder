@@ -1,10 +1,22 @@
 # Dungeondraft Map Builder
 
-**Version 0.36.0** · Foundry VTT V14
+**Version 0.40.0** · Foundry VTT V14
 
 A Foundry VTT module that builds dungeons, caves and buildings for you: the layout, floors, walls, doors, stairs, furniture, lights and roof, using the module's own art and your Dungeondraft asset packs. A building with several floors and basements becomes one scene with Foundry's own Scene Levels.
 
 Requires Foundry V14 and [Dungeondraft Asset Tiles](https://github.com/tylerzmcgrew/dungeondraft-tiles) 1.1.6 or newer. Your own packs are optional: the module ships its own starter art. Recommended: Baileywiki Better Levels and Baileywiki Mass Edit.
+
+## Installation
+
+In Foundry, go to **Add-on Modules → Install Module** and paste this into **Manifest URL**:
+
+```
+https://github.com/tylerzmcgrew/dungeondraft-map-builder/releases/latest/download/module.json
+```
+
+Or download `module.zip` from the [latest release](https://github.com/tylerzmcgrew/dungeondraft-map-builder/releases/latest) and unzip it into your Foundry `Data/modules/` folder.
+
+Then enable **Dungeondraft Map Builder** in your world under **Manage Modules**.
 
 ## How to use
 
