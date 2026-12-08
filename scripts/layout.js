@@ -243,6 +243,35 @@ function makeHousePlan(seed, o, R) {
       }
     }
   });
+  // no empty pockets inside the house: a piece of a strip too short to be a room of its own, shut in by other rooms, is cut into
+  // rectangles, and each goes to a room beside it whose whole side it runs along (a room first, then a passage), so that room grows;
+  // what is still left over joins the room beside it as a corner of that room (below, once the house is turned)
+  {
+    const has = (x, y) => rooms.some(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+    const bx0 = Math.min(...rooms.map(r => r.x)) - 1, by0 = Math.min(...rooms.map(r => r.y)) - 1, bx1 = Math.max(...rooms.map(r => r.x + r.w)), by1 = Math.max(...rooms.map(r => r.y + r.h));
+    const out = new Set(), st = [[bx0, by0]];
+    while (st.length) { const [x, y] = st.pop(), k = key(x, y); if (x < bx0 || y < by0 || x > bx1 || y > by1 || out.has(k) || has(x, y)) continue; out.add(k); st.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]); }
+    const pocket = new Set(); for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (!out.has(key(x, y)) && !has(x, y)) pocket.add(key(x, y));
+    const rects = () => { const left = new Set(pocket), got = []; // the pockets as rectangles, as the strips are cut
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) { if (!left.has(key(x, y))) continue;
+        let w = 1; while (left.has(key(x + w, y))) w++; let h = 1; while ([...Array(w).keys()].every(i => left.has(key(x + i, y + h)))) h++;
+        for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) left.delete(key(xx, yy)); got.push({ x, y, w, h }); } return got; };
+    for (let pass = 0; pass < 8 && pocket.size; pass++) {
+      let changed = false;
+      for (const P of rects()) {
+        // a room beside it whose side lies within the piece's side: it takes the part of the piece in front of it
+        const cand = rooms.filter(q => !q.great && !q.outshut && (((q.x + q.w === P.x || P.x + P.w === q.x) && q.y >= P.y && q.y + q.h <= P.y + P.h) || ((q.y + q.h === P.y || P.y + P.h === q.y) && q.x >= P.x && q.x + q.w <= P.x + P.w)))
+          .sort((u, v) => !!u.hall - !!v.hall || u.w * u.h - v.w * v.h || u.y - v.y || u.x - v.x);
+        const q = cand[0]; if (!q) continue;
+        const side = q.x + q.w === P.x || P.x + P.w === q.x, part = side ? { x: P.x, y: q.y, w: P.w, h: q.h } : { x: q.x, y: P.y, w: q.w, h: P.h };
+        const nx = Math.min(q.x, part.x), ny = Math.min(q.y, part.y); q.w = Math.max(q.x + q.w, part.x + part.w) - nx; q.h = Math.max(q.y + q.h, part.y + part.h) - ny; q.x = nx; q.y = ny;
+        for (let y = part.y; y < part.y + part.h; y++) for (let x = part.x; x < part.x + part.w; x++) pocket.delete(key(x, y));
+        changed = true; break; // (the pocket changed: cut it again)
+      }
+      if (!changed) break;
+    }
+    for (const P of rects()) rooms.push({ ...P, shape: "rect", sd: 0, pocket: true });
+  }
   // a lean-to (an outshut): a small one-storey room built against an outside wall later, for a store, a woodshed or a workshop.
   // Only on the ground floor; the dice are rolled on every floor alike, so the rest of the house stays the same everywhere.
   if (n >= 5 && R() < 0.55) {
@@ -268,6 +297,14 @@ function makeHousePlan(seed, o, R) {
   if (tr) [W, H] = [H, W];
   const M = 2;
   for (const r of rooms) { r.x += M; r.y += M; } for (const e of exits) { e.x += M; e.y += M; }
+  // a pocket left over above becomes a corner of the room it shares the most wall with (a room before a passage), as an L-shaped room's
+  for (const P of rooms.filter(q => q.pocket)) {
+    const edge = q => { const ov = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)); return (q.x + q.w === P.x || P.x + P.w === q.x) ? ov(q.y, q.y + q.h, P.y, P.y + P.h) : (q.y + q.h === P.y || P.y + P.h === q.y) ? ov(q.x, q.x + q.w, P.x, P.x + P.w) : 0; };
+    const q = rooms.filter(q => !q.pocket && !q.outshut && edge(q) > 0).sort((u, v) => !!u.hall - !!v.hall || edge(v) - edge(u) || u.w * u.h - v.w * v.h || u.y - v.y || u.x - v.x)[0];
+    if (!q) { delete P.pocket; continue; } // (cannot happen: a pocket is shut in by rooms)
+    (q.add ??= []).push({ x: P.x - q.x, y: P.y - q.y, w: P.w, h: P.h, pocket: true });
+    rooms.splice(rooms.indexOf(P), 1);
+  }
   // L-shaped rooms: now and then a room reaches round the corner of the room beside it, along the outside wall, as rooms grow round
   // a closet, a chimney or a neighbour's corner in a real house. The block changes hands on every floor alike (its own dice, after the
   // turning, before the lean-to is taken away upstairs), and never on the passage side, so both rooms keep their doors.
@@ -362,8 +399,8 @@ function makeHousePlan(seed, o, R) {
     program = fl > 0 ? [...bath, ...rest] : k >= 0 ? [...rest.slice(0, k + 1), ...bath.map(e => ["bathroom", "near:kitchen", e[2]]), ...rest.slice(k + 1)] : program;
   }
   // straighten an L-shaped room and its partner again on this floor (the corner goes back; the wall between them is only on this floor)
-  const unL = r => { if (!r.add && !r.cut) return; const blk = (r.add ?? r.cut)[0], ax = r.x + blk.x, ay = r.y + blk.y;
-    for (const q of list) for (const k of ["add", "cut"]) if (q[k]?.some(b => q.x + b.x === ax && q.y + b.y === ay && b.w === blk.w && b.h === blk.h)) delete q[k]; };
+  const unL = r => { const blk = [...(r.add ?? []), ...(r.cut ?? [])].find(b => !b.pocket); if (!blk) return; const ax = r.x + blk.x, ay = r.y + blk.y; // (a pocket's corner stays)
+    for (const q of list) for (const k of ["add", "cut"]) if (q[k]?.some(b => q.x + b.x === ax && q.y + b.y === ay && b.w === blk.w && b.h === blk.h)) { q[k] = q[k].filter(b => !(q.x + b.x === ax && q.y + b.y === ay && b.w === blk.w && b.h === blk.h)); if (!q[k].length) delete q[k]; } };
   for (const [p, where, big] of program) {
     if (big && fl >= 0) { const G = list.find(r => r.great && !r.hint && fits(r, p)); if (G) { give(G, p); continue; } } // the great hall is the main room
     if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
