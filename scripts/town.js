@@ -74,39 +74,68 @@ export function makeTown(seed, o = {}) {
   const big = size === "town" || size === "city", walled = o.walls === "auto" || o.walls == null ? big : !!o.walls;
   const cx = Math.round(cols / 2 + (R() - 0.5) * cols * 0.08), cy = Math.round(rows / 2 + (R() - 0.5) * rows * 0.08);
   const roads = [], squares = [];
-  const road = (x, y, w, h, kind = "road") => { const r = { x, y, w, h, kind }; roads.push(r); return r; };
-  // the main road runs right through, east to west; a village or bigger has a road crossing it
-  const mw = big ? 4 : 3;
-  const main = road(0, cy - (mw >> 1), cols, mw, "main");
-  let cross = null, mx0 = cx, mx1 = cx;
-  if (size !== "hamlet") {
-    const crossX = big ? cx + Math.round((R() - 0.5) * 16) : cx;
-    cross = road(crossX - 1, 0, mw - 1, rows, "main");
+  /**
+   * A street that is not ruled straight: short stretches of 10 to 20 squares, each nudged up to half its width from the last (so the
+   * way stays open at every jog), and a joint over each jog so the corner is not a sharp step. `zero`: stretches kept on the line
+   * (where it meets the market or a crossroads). dev(t): how far it may stray at t. Returns { segs, kind, x, y, w, h } (the line it follows).
+   */
+  const wavy = (ax, base, a0, a1, w, kind, dev, zero = []) => {
+    const segs = [], ms = Math.max(1, w >> 1), inZero = t => zero.some(([p, q]) => t >= p && t < q);
+    let off = 0, t = a0;
+    while (t < a1) {
+      let len = R.int(10, 20);
+      const next = zero.map(([p]) => p).filter(p => p > t); if (next.length) len = Math.min(len, Math.min(...next) - t);
+      if (inZero(t)) { const z = zero.find(([p, q]) => t >= p && t < q); len = z[1] - t; }
+      len = Math.max(1, Math.min(len, a1 - t));
+      const D = dev(t);
+      let nxt = inZero(t) ? 0 : Math.max(-D, Math.min(D, off + R.int(-ms, ms)));
+      if (Math.abs(nxt - off) > ms) { nxt = off + Math.sign(nxt - off) * ms; if (inZero(t)) len = Math.min(len, 3); } // ease back onto the line
+      if (segs.length && nxt !== off) { const lo = Math.min(off, nxt), hi = Math.max(off, nxt); // the joint over the jog
+        const jr = ax === "x" ? { x: t - 1, y: base + lo, w: 2, h: w + hi - lo } : { x: base + lo, y: t - 1, w: w + hi - lo, h: 2 }; roads.push({ ...jr, kind: "joint" }); }
+      off = nxt;
+      const r = ax === "x" ? { x: t, y: base + off, w: len, h: w, kind } : { x: base + off, y: t, w, h: len, kind };
+      roads.push(r); segs.push(r); t += len;
+    }
+    return ax === "x" ? { segs, kind, x: a0, y: base, w: a1 - a0, h: w } : { segs, kind, x: base, y: a0, w, h: a1 - a0 };
+  };
+  // the main road runs right through, east to west; a village or bigger has a road crossing it; the market is the main street
+  // widened for a stretch beside the crossing (a town or city), or a green at the crossroads (a village)
+  const mw = big ? 4 : 3, cw = mw - 1;
+  const crossX = size === "hamlet" ? null : big ? cx + Math.round((R() - 0.5) * 16) : cx;
+  let mx0 = cx, mx1 = cx;
+  if (big) { const len = size === "city" ? 56 : 40, side = R() < 0.5 ? -1 : 1; mx0 = side < 0 ? crossX - 1 - len : crossX - 1 + cw; mx1 = mx0 + len; }
+  const half = size === "city" ? 8 : 6;
+  const wallLR = big ? [Math.max(6, cx - Math.round(cols * (size === "city" ? 0.42 : 0.4))), Math.min(cols - 6, cx + Math.round(cols * (size === "city" ? 0.42 : 0.4)))] : null;
+  const outX = t => (wallLR ? t < wallLR[0] - 2 || t > wallLR[1] + 2 : Math.abs(t - cx) > (size === "hamlet" ? 32 : 48));
+  const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(big ? [[mx0 - 4, mx1 + 4]] : [])];
+  const main = wavy("x", cy - (mw >> 1), 0, cols, mw, "main", t => (outX(t) ? 5 : size === "hamlet" || size === "village" ? 2 : 1), mainZero);
+  let cross = null;
+  if (crossX != null) {
+    const outY = t => (big ? Math.abs(t - cy) > rows * 0.36 : Math.abs(t - cy) > 38);
+    cross = wavy("y", crossX - 1, 0, rows, cw, "main", t => (outY(t) ? 4 : 1), [[cy - half - 6, cy + half + 6]]);
   }
-  // the market: the main street widened for a stretch (a town or city), or a green at the crossroads (a village)
-  if (big) {
-    const len = size === "city" ? 56 : 40, half = size === "city" ? 8 : 6, side = R() < 0.5 ? -1 : 1;
-    mx0 = side < 0 ? cross.x - len : cross.x + cross.w; mx1 = mx0 + len;
-    squares.push({ x: mx0, y: cy - half, w: len, h: half * 2, kind: "market" });
-  } else if (size === "village") squares.push({ x: cross.x - 8, y: cy - 7, w: 16 + cross.w, h: 14, kind: "green" });
+  if (big) squares.push({ x: mx0, y: cy - half, w: mx1 - mx0, h: half * 2, kind: "market" });
+  else if (size === "village") squares.push({ x: crossX - 9, y: cy - 7, w: 16 + cw, h: 14, kind: "green" });
   // back lanes along the ends of the plots, and side streets between them (a town or city)
   const lanes = [], depth = size === "city" ? 21 : 22;
   let wallBox = null;
   if (big) {
-    const half = squares[0].h / 2, rings = size === "city" ? 2 : 1;
-    for (const s of [-1, 1]) {
-      let y = s < 0 ? cy - half - depth - 3 : cy + half + depth;
-      for (let k = 0; k < rings; k++) { lanes.push(road(0, y, cols, 3, "lane")); y += s * (depth * 2 + 3); }
-    }
-    const ys = lanes.map(l => l.y), top = Math.min(...ys) - depth - 2, bot = Math.max(...ys) + 3 + depth + 2;
-    const left = Math.max(6, cx - Math.round(cols * (size === "city" ? 0.42 : 0.4))), right = Math.min(cols - 6, cx + Math.round(cols * (size === "city" ? 0.42 : 0.4)));
-    wallBox = { x: left, y: Math.max(6, top), w: right - left, h: Math.min(rows - 6, bot) - Math.max(6, top) };
-    // lanes stop at the wall; side streets cross between them every 30 to 44 squares
-    for (const l of lanes) { l.x = wallBox.x + 2; l.w = wallBox.w - 4; }
-    const yTop = Math.min(...lanes.map(l => l.y)), yBot = Math.max(...lanes.map(l => l.y + l.h));
+    const rings = size === "city" ? 2 : 1, ys = [];
+    for (const sd of [-1, 1]) { let y = sd < 0 ? cy - half - depth - 3 : cy + half + depth; for (let k = 0; k < rings; k++) { ys.push(y); y += sd * (depth * 2 + 3); } }
+    const top = Math.min(...ys) - depth - 2, bot = Math.max(...ys) + 3 + depth + 2;
+    wallBox = { x: wallLR[0], y: Math.max(6, top), w: wallLR[1] - wallLR[0], h: Math.min(rows - 6, bot) - Math.max(6, top) };
+    // lanes stop at the wall (they wander a square or two)
+    for (const y of ys) lanes.push(wavy("x", y, wallBox.x + 2, wallBox.x + wallBox.w - 2, 3, "lane", () => 2, cross ? [[crossX - 6, crossX + cw + 6]] : []));
+    for (const l of lanes) for (const r of l.segs) fillR(r, ROAD);
+    for (const r of roads) fillR(r, ROAD);
+    // side streets cross between the outermost lanes every 30 to 44 squares, from lane to lane
+    const yTop = Math.min(...ys), yBot = Math.max(...ys) + 3;
     for (let x = wallBox.x + R.int(24, 34); x < wallBox.x + wallBox.w - 20; x += R.int(30, 44)) {
-      if (Math.abs(x - cross.x) < 16 || (x > mx0 - 4 && x < mx1 + 4)) continue; // not beside the cross street, nor into the market
-      road(x, yTop, 3, yBot - yTop, "street");
+      if (Math.abs(x - crossX) < 16 || (x > mx0 - 4 && x < mx1 + 4)) continue; // not beside the cross street, nor into the market
+      let a = yTop - 3; while (a < yTop + 4 && at(x + 1, a) !== ROAD) a++;
+      let b = yBot + 3; while (b > yBot - 4 && at(x + 1, b - 1) !== ROAD) b--;
+      if (b - a < 20) continue;
+      wavy("y", x, a, b, 3, "street", () => 1, [[a, a + 4], [b - 4, b], [cy - half - 3, cy + half + 3]]);
     }
   }
   for (const r of roads) fillR(r, ROAD);
@@ -182,8 +211,13 @@ export function makeTown(seed, o = {}) {
     if (big && r < 0.18) return { type: R.pick(["workshop", "alchemist"]), rooms: R.int(3, 4), floors: two };
     return { type: "cottage", rooms: R.int(2, 4), floors: two };
   };
-  /** Fill one side of a road with plots. side: -1 = above / left of it, 1 = below / right. */
-  const frontage = (r, side, { onMarket = false, depthMax = depth, gapIn = null, pick = null, once = false, from = null, to = null } = {}) => {
+  /** Fill one side of a road with plots (a road of several stretches: each stretch in turn). side: -1 = above / left of it, 1 = below / right. */
+  const frontage = (r, side, opts = {}) => {
+    if (!r.segs) return frontRect(r, side, opts);
+    let any = false; for (const sg of r.segs) if (sg.w >= 3 && sg.h >= 3 && frontRect(sg, side, opts)) { any = true; if (opts.once) return true; }
+    return any;
+  };
+  const frontRect = (r, side, { onMarket = false, depthMax = depth, gapIn = null, pick = null, once = false, from = null, to = null } = {}) => {
     const ax = r.w >= r.h ? "x" : "y", want = ax === "x" ? (side < 0 ? "S" : "N") : (side < 0 ? "E" : "W");
     const f = ax === "x" ? (side < 0 ? r.y - 1 : r.y + r.h) : (side < 0 ? r.x - 1 : r.x + r.w);
     const t0 = Math.max(from ?? -1e9, ax === "x" ? r.x : r.y), t1 = Math.min(to ?? 1e9, ax === "x" ? r.x + r.w : r.y + r.h);
@@ -223,7 +257,7 @@ export function makeTown(seed, o = {}) {
   for (const side of [-1, 1]) frontage(main, side);
   if (cross) for (const side of [-1, 1]) frontage(cross, side);
   for (const l of lanes) for (const side of [-1, 1]) frontage(l, side);
-  for (const r of roads.filter(r => r.kind === "street")) for (const side of [-1, 1]) frontage(r, side, { depthMax: 14 });
+  for (const r of roads.filter(r => r.kind === "street")) for (const side of [-1, 1]) frontRect(r, side, { depthMax: 14 });
   // a market square's short ends face the streets too
   for (const s of squares) for (const side of [-1, 1]) frontage({ x: s.x, y: s.y, w: 1, h: s.h }, side < 0 ? -1 : 1, { onMarket: true, depthMax: 16 });
 
