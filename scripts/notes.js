@@ -42,7 +42,7 @@ export function roomNotes(L, { assigns = [], slotOv = {}, seed = "props", doorSt
       (list ? `<h3>What is here</h3><ul>${list}</ul>` : "") +
       (doors.length ? `<h3>Doors</h3><ul>${doors.join("")}</ul>` : "") +
       (up || down ? `<p><b>Stairs:</b> ${[up ? "up" : "", down ? "down" : ""].filter(Boolean).join(" and ")}.</p>` : "");
-    out.push({ id: r.id, title: title.get(r.id), x: r.poly ? r.poly.reduce((a, p) => a + p.x, 0) / r.poly.length : r.x + r.w / 2, y: r.poly ? r.poly.reduce((a, p) => a + p.y, 0) / r.poly.length : r.y + r.h / 2, html, hall: k === "hall" });
+    out.push({ id: r.id, title: title.get(r.id), x: r.poly ? r.poly.reduce((a, p) => a + p.x, 0) / r.poly.length : r.lab?.x ?? r.x + r.w / 2, y: r.poly ? r.poly.reduce((a, p) => a + p.y, 0) / r.poly.length : r.lab?.y ?? r.y + r.h / 2, html, hall: k === "hall" });
   }
   return out;
 }

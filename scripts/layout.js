@@ -267,6 +267,40 @@ function makeHousePlan(seed, o, R) {
   if (tr) [W, H] = [H, W];
   const M = 2;
   for (const r of rooms) { r.x += M; r.y += M; } for (const e of exits) { e.x += M; e.y += M; }
+  // L-shaped rooms: now and then a room reaches round the corner of the room beside it, along the outside wall, as rooms grow round
+  // a closet, a chimney or a neighbour's corner in a real house. The block changes hands on every floor alike (its own dice, after the
+  // turning, before the lean-to is taken away upstairs), and never on the passage side, so both rooms keep their doors.
+  if (n >= 5 && fp !== "round") {
+    const E = rng(`${seed}:ell`), opts3 = [];
+    const at = (x, y) => rooms.find(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+    const plain = q => q && !q.hall && !q.great && !q.outshut && !q.add && !q.cut;
+    for (const A of rooms) for (const B of rooms) {
+      if (A === B || !plain(A) || !plain(B)) continue;
+      const side = A.x + A.w === B.x && A.y === B.y && A.h === B.h ? "E" : B.x + B.w === A.x && A.y === B.y && A.h === B.h ? "W" : A.y + A.h === B.y && A.x === B.x && A.w === B.w ? "S" : B.y + B.h === A.y && A.x === B.x && A.w === B.w ? "N" : null;
+      if (!side) continue;
+      const across = side === "E" || side === "W", len = across ? B.w : B.h, dep = across ? B.h : B.w; // len: B's size away from A; dep: the shared side
+      const dd = Math.floor(dep / 2); if (dd < 2 || dep - dd < 3) continue;
+      for (const k of [2, 3]) {
+        if (len - k < 3 || (len - k < 4 && dep - dd < 4)) continue; // what is left of B keeps a part at least 4 squares across, so a room still fits it
+        for (const end of [0, 1]) { // which end of the shared side: the block sits in that corner of B
+          const bx = across ? (side === "E" ? B.x : B.x + B.w - k) : (end ? B.x + B.w - dd : B.x), by = across ? (end ? B.y + B.h - dd : B.y) : (side === "S" ? B.y : B.y + B.h - k);
+          const blk = across ? { x: bx, y: by, w: k, h: dd } : { x: bx, y: by, w: dd, h: k };
+          // the block's far side (across the shared wall's line) must be the outside of the house, with no lean-to there
+          const out = []; if (across) for (let x = blk.x; x < blk.x + blk.w; x++) out.push([x, end ? blk.y + blk.h : blk.y - 1]); else for (let y = blk.y; y < blk.y + blk.h; y++) out.push([end ? blk.x + blk.w : blk.x - 1, y]);
+          if (out.some(([x, y]) => at(x, y))) continue;
+          const lean = rooms.some(q => q.outshut && q.x < blk.x + blk.w + 1 && q.x + q.w > blk.x - 1 && q.y < blk.y + blk.h + 1 && q.y + q.h > blk.y - 1);
+          if (!lean) opts3.push({ A, B, blk });
+        }
+      }
+    }
+    const want = n >= 9 ? 2 : 1;
+    for (let t = 0; t < want && opts3.length && E() < 0.6; t++) {
+      const live = opts3.filter(c => plain(c.A) && plain(c.B)); if (!live.length) break;
+      const { A, B, blk } = live[Math.floor(E() * live.length)];
+      A.add = [{ x: blk.x - A.x, y: blk.y - A.y, w: blk.w, h: blk.h }]; // (kept relative to the room, so moving it in the editor moves its corner too)
+      B.cut = [{ x: blk.x - B.x, y: blk.y - B.y, w: blk.w, h: blk.h }];
+    }
+  }
   if ((o.floor | 0) !== 0) for (let i = rooms.length - 1; i >= 0; i--) if (rooms[i].outshut) rooms.splice(i, 1);
   const order = rooms.map((r, i) => i).sort((a, b) => rooms[a].y - rooms[b].y || rooms[a].x - rooms[b].x);
   const list = order.map((i, id) => ({ id, ...rooms[i] }));
@@ -293,14 +327,14 @@ function makeHousePlan(seed, o, R) {
   const dist = new Map([[hallIn.id, 0]]); for (let ch = true; ch;) { ch = false; for (const l of links) { const da = dist.get(l.a), db = dist.get(l.b); if (da !== undefined && db === undefined) { dist.set(l.b, da + 1); ch = true; } else if (db !== undefined && da === undefined) { dist.set(l.a, db + 1); ch = true; } } }
   const type = BUILDING_TYPES[o.buildingType] && o.buildingType !== "auto" ? o.buildingType : TYPE_OF_SET[o.purposeSet] ?? R.pick(["inn", "manor", "keep", "temple", "workshop"]);
   const ptype = BUILDING_TYPES[o.levelType] && o.levelType !== "auto" ? o.levelType : type;
-  const fits = (r, p) => roomFits(r.w, r.h, p);
+  const fits = (r, p) => { const m = mainRect(r); return roomFits(m.w, m.h, p); }; // (an L-shaped room is furnished in its main part)
   const free = () => list.filter(r => !r.hall && !r.hint);
   const dOf = r => dist.get(r.id) ?? 9;
   const made = new Map();
   const give = (r, p) => { r.hint = p; made.set(p, (made.get(p) ?? 0) + 1); };
   if (floors > 1 || (o.basements | 0) > 0) { // one room is the stairwell, in the same place on every floor, so the stairs line up
     const both = floors > 2 || (o.basements | 0) > 1 || (floors > 1 && (o.basements | 0) > 0); // a floor with flights both up and down needs a roomier stairwell
-    let cand = list.filter(r => !r.hall && ((r.w >= 3 && r.h >= 4) || (r.w >= 4 && r.h >= 3)) && list.some(h => h.hall && shared(r, h) >= 3));
+    let cand = list.filter(r => !r.hall && !r.add && !r.cut && ((r.w >= 3 && r.h >= 4) || (r.w >= 4 && r.h >= 3)) && list.some(h => h.hall && shared(r, h) >= 3));
     if (both && cand.some(r => (r.w >= 4 && r.h >= 5) || (r.w >= 5 && r.h >= 4))) cand = cand.filter(r => (r.w >= 4 && r.h >= 5) || (r.w >= 5 && r.h >= 4));
     // an L, a U or a grand stair, with its landings, needs a stairwell of at least 5 x 4 (6 x 5 when it also holds a second flight)
     const types = new Set(); for (let fl2 = -(o.basements | 0); fl2 < floors - 1; fl2++) types.add(stairTypeFor(o, fl2));
@@ -326,6 +360,9 @@ function makeHousePlan(seed, o, R) {
     const bath = program.filter(e => e[0] === "bathroom"), rest = program.filter(e => e[0] !== "bathroom"), k = rest.findIndex(e => e[0] === "kitchen");
     program = fl > 0 ? [...bath, ...rest] : k >= 0 ? [...rest.slice(0, k + 1), ...bath.map(e => ["bathroom", "near:kitchen", e[2]]), ...rest.slice(k + 1)] : program;
   }
+  // straighten an L-shaped room and its partner again on this floor (the corner goes back; the wall between them is only on this floor)
+  const unL = r => { if (!r.add && !r.cut) return; const blk = (r.add ?? r.cut)[0], ax = r.x + blk.x, ay = r.y + blk.y;
+    for (const q of list) for (const k of ["add", "cut"]) if (q[k]?.some(b => q.x + b.x === ax && q.y + b.y === ay && b.w === blk.w && b.h === blk.h)) delete q[k]; };
   for (const [p, where, big] of program) {
     if (big && fl >= 0) { const G = list.find(r => r.great && !r.hint && fits(r, p)); if (G) { give(G, p); continue; } } // the great hall is the main room
     if (p === "stairwell") continue; // the stairwell is chosen above, once, so it lines up on every floor; a second one would have stairs to nowhere
@@ -335,7 +372,9 @@ function makeHousePlan(seed, o, R) {
     const score = p === "bathroom" && fl > 0 ? r => Math.min(wetCells(r), 12) * 5 - r.w * r.h * 0.3 + R() * 3 // over the pipes first, then the smaller room
       : r => (where === "front" ? -dOf(r) * 6 : where === "back" ? dOf(r) * 6 : 0) + r.w * r.h * (big ? 0.4 : 0.05) + (near.some(q => shared(q, r) >= 3) ? 30 : 0) + R() * 3;
     const sc = new Map(cand.map(r => [r, score(r)])); // score each room once: drawing inside the comparator made the pick depend on how the sort ran
-    give(cand.sort((u, v) => sc.get(v) - sc.get(u) || u.id - v.id)[0], p);
+    const pick = cand.sort((u, v) => sc.get(v) - sc.get(u) || u.id - v.id)[0];
+    if (p === "bathroom") unL(pick); // a washroom is a plain room, cut down to size below
+    give(pick, p);
   }
   for (const r of free()) { // nothing may be left empty: fill what is left with rooms that suit the building
     const opts = ((fl < 0 ? BELOWFILL : fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(p => p !== "stairwell" && fits(r, p)).concat(KITS.has(ptype) ? [] : (fl > 0 ? ["storage"] : ["storage", "pantry"]).filter(p => fits(r, p))); if (!opts.length) continue; // (a larder belongs by the kitchen, not upstairs)
@@ -344,7 +383,7 @@ function makeHousePlan(seed, o, R) {
   // a washroom is a small room: a big room given to one is cut in two, the washroom at the end over the pipes (or beside the kitchen),
   // the rest a room of its own. The new wall is only on this floor.
   for (const r of [...list]) {
-    if (r.hint !== "bathroom" || r.hall || r.w * r.h <= 16) continue;
+    if (r.hint !== "bathroom" || r.hall || r.add || r.cut || r.w * r.h <= 16) continue;
     const alongX = r.w >= r.h, len = alongX ? r.w : r.h, cut = 3;
     if (len - cut < 3) continue;
     const ends = [0, len - cut].map(at => alongX ? { x: r.x + at, y: r.y, w: cut, h: r.h } : { x: r.x, y: r.y + at, w: r.w, h: cut });
@@ -381,7 +420,7 @@ function makeHousePlan(seed, o, R) {
   const kit = fl ? null : list.find(r => r.hint === "kitchen");
   if (kit) {
     const inRoom = (x, y) => list.some(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h), cands = [];
-    for (let y = kit.y; y < kit.y + kit.h; y++) for (let x = kit.x; x < kit.x + kit.w; x++) for (const [dx, dy, dir] of [[-1, 0, "W"], [1, 0, "E"], [0, -1, "N"], [0, 1, "S"]]) if (!inRoom(x + dx, y + dy) && !exits.some(e => Math.hypot(e.x - x, e.y - y) < 4)) cands.push({ x, y, dir, d: Math.abs(x - (kit.x + kit.w / 2)) + Math.abs(y - (kit.y + kit.h / 2)) });
+    for (let y = kit.y; y < kit.y + kit.h; y++) for (let x = kit.x; x < kit.x + kit.w; x++) if (holds(kit, x, y)) for (const [dx, dy, dir] of [[-1, 0, "W"], [1, 0, "E"], [0, -1, "N"], [0, 1, "S"]]) if (!inRoom(x + dx, y + dy) && !exits.some(e => Math.hypot(e.x - x, e.y - y) < 4)) cands.push({ x, y, dir, d: Math.abs(x - (kit.x + kit.w / 2)) + Math.abs(y - (kit.y + kit.h / 2)) });
     if (cands.length) { const c = cands.sort((u, v) => u.d - v.d)[Math.floor(cands.length / 2)]; exits.push({ x: c.x, y: c.y, dir: c.dir }); }
   }
   return { cols: W + 2 * M, rows: H + 2 * M, rooms: list, links, exits: fl ? [] : exits, house: type, floor: fl, floors };
@@ -642,7 +681,7 @@ export function floodProblems(L) {
   const F = 6, { cols, rows, rooms, walls } = L, W = cols * F, H = rows * F, blocked = new Uint8Array(W * H);
   const mark = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = Math.floor(x * F) + dx, j = Math.floor(y * F) + dy; if (i >= 0 && j >= 0 && i < W && j < H && (dx === 0 || dy === 0)) blocked[j * W + i] = 1; } };
   for (const w of walls) { const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), n = Math.max(2, Math.ceil(len * F * 3)); for (let k = 0; k <= n; k++) mark(w.x1 + ((w.x2 - w.x1) * k) / n, w.y1 + ((w.y2 - w.y1) * k) / n); }
-  const spot = r => (r.poly && r.lab ? r.lab : { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  const spot = r => (r.lab ?? { x: r.x + r.w / 2, y: r.y + r.h / 2 });
   const s = spot(rooms[0]), seen = new Uint8Array(W * H), q = [[Math.floor(s.x * F), Math.floor(s.y * F)]];
   seen[q[0][1] * W + q[0][0]] = 1; let leak = false;
   while (q.length) {
@@ -699,9 +738,11 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
   for (const r of rooms) {
     r.poly = polys[r.id];
     for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) {
+      if (inRects(r.cut, r, xx, yy)) continue; // the corner the room beside it reaches into
       if (inside(xx, yy) && (!r.poly || cellTouched(r.poly, xx, yy))) { type[idx(xx, yy)] = 1; roomAt[idx(xx, yy)] = r.id; }
     }
   }
+  for (const r of rooms) for (const a of r.add ?? []) for (let yy = r.y + a.y; yy < r.y + a.y + a.h; yy++) for (let xx = r.x + a.x; xx < r.x + a.x + a.w; xx++) if (inside(xx, yy)) { type[idx(xx, yy)] = 1; roomAt[idx(xx, yy)] = r.id; } // an L-shaped room's corner
   // floor cells well inside a shaped room, nearest first (corridor ends start there)
   const deepCells = r => {
     if (!r.poly) return null;
@@ -1171,7 +1212,7 @@ function buildLayoutRaw(plan, opts = {}, seed = "x") {
       const ok = pointInPoly(r.poly, c.x, c.y);
       const s = ok ? c : snap(r, { x: Math.floor(r.x + r.w / 2), y: Math.floor(r.y + r.h / 2) });
       r.lab = ok ? { x: c.x, y: c.y } : { x: s.x + 0.5, y: s.y + 0.5 };
-    }
+    } else if (r.cut || r.add) { const m = mainRect(r); r.lab = { x: m.x + m.w / 2, y: m.y + m.h / 2 }; } // an L-shaped room: the middle of its main part
   }
   const slots = makeSlots({ towerSides: plan.towerSides, rooms, rings, type, roomAt, cols, rows, doors, seed: String(seed), stairs: stackDirs(o).length || (o.layout === "house" ? 0 : o.stairs | 0), dirs: stackDirs(o), anchors: stairAnchors(seed, opts), walls, purposeSet: KITS.has(o.buildingType) && (!o.purposeSet || o.purposeSet === "mixed") ? o.buildingType : o.purposeSet, floor: o.floor | 0, floors: o.floors | 0, basements: o.basements | 0, stairOf: fl => stairTypeFor(o, fl) });
   const res = { opts: o, seed: String(seed), cols, rows, type, roomAt, corrAt, rooms, links, walls, doors, slots, floorExt, caveCell, paths: pending };
@@ -1559,13 +1600,17 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
     r.purposeUsed = "general"; const startIdx = slots.length;
     {
       // a shaped room is furnished inside the biggest plain rectangle that fits in it
-      const box = !r.poly ? r : r.shape === "cave" ? null : inscribedRect(r);
+      const box = !r.poly ? ownBox(r) : r.shape === "cave" ? null : inscribedRect(r);
       const cellIn = (x, y) => !r.poly || [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
-      let pu = !box ? "general" : r.purpose && r.purpose !== "auto" ? r.purpose : r.hint && PURPOSES[r.hint] ? r.hint : autoPurpose(box, purposeSet, rng(`${seed}:purpose:${r.id}${r.repick ? ":" + r.repick : ""}`), made);
-      if (box && pu !== "general" && roomFits(box.w, box.h, pu)) {
+      const ownsFoot = q => { if (!q.fit || q.kind === "light") return true; const t = Math.round(((q.rot || 0) % 180 + 180) % 180) === 90, w = t ? q.fit.h : q.fit.w, h = t ? q.fit.w : q.fit.h;
+        for (let y = Math.floor(q.ay - h / 2 + 0.1); y <= Math.floor(q.ay + h / 2 - 0.1); y++) for (let x = Math.floor(q.ax - w / 2 + 0.1); x <= Math.floor(q.ax + w / 2 - 0.1); x++) if (!(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id)) return false;
+        return true; };
+      const fitBox = r.cut ? mainRect(r) : box; // (an L-shaped room must suit the purpose in its main part)
+      let pu = !box ? "general" : r.purpose && r.purpose !== "auto" ? r.purpose : r.hint && PURPOSES[r.hint] ? r.hint : autoPurpose(fitBox, purposeSet, rng(`${seed}:purpose:${r.id}${r.repick ? ":" + r.repick : ""}`), made);
+      if (box && pu !== "general" && roomFits(fitBox.w, fitBox.h, pu)) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) add(s0);
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
         if (r.shape === "round") roundOut(r, box, startIdx);
       }
     }
@@ -1639,9 +1684,10 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
         }
       });
     }
-    const cen = r.poly ? centroid(r.poly) : { x: r.x + r.w / 2, y: r.y + r.h / 2 };
-    const okCentre = r.poly ? pointInPoly(r.poly, cen.x, cen.y) && distToPoly(r.poly, cen.x, cen.y) >= 1.2 : mine(Math.floor(r.x + r.w / 2), Math.floor(r.y + r.h / 2));
-    if (r.w >= 5 && r.h >= 5 && okCentre) add({ room: r.id, kind: "centre", mode: "centre", ax: r.poly ? cen.x : r.x + r.w / 2, ay: r.poly ? cen.y : r.y + r.h / 2, nx: 0, ny: 0, rot: 0 });
+    const mr = r.poly ? r : mainRect(r); // (an L-shaped room: the middle of its main part, clear of the corner it gave away)
+    const cen = r.poly ? centroid(r.poly) : { x: mr.x + mr.w / 2, y: mr.y + mr.h / 2 };
+    const okCentre = r.poly ? pointInPoly(r.poly, cen.x, cen.y) && distToPoly(r.poly, cen.x, cen.y) >= 1.2 : [-1, 0].every(j => [-1, 0].every(i => mine(Math.floor(cen.x + i), Math.floor(cen.y + j))));
+    if (mr.w >= 5 && mr.h >= 5 && okCentre) add({ room: r.id, kind: "centre", mode: "centre", ax: cen.x, ay: cen.y, nx: 0, ny: 0, rot: 0 });
     for (let y = r.y + 2; y < r.y + r.h - 2; y++) for (let x = r.x + 2; x < r.x + r.w - 2; x++) {
       if (r.poly) { if (!pointInPoly(r.poly, x + 0.5, y + 0.5) || distToPoly(r.poly, x + 0.5, y + 0.5) < 2) continue; }
       else {
@@ -1779,8 +1825,46 @@ function wideCells(A, B) {
   }
   return null;
 }
+/** A door between two rooms where one is L-shaped: the middle of the longest straight run of wall they really share (at least 3 squares). */
+function directCellsL(A, B, nearEnd) {
+  const runs = [];
+  const box = R => { let x0 = R.x, y0 = R.y, x1 = R.x + R.w, y1 = R.y + R.h; for (const a of R.add ?? []) { x0 = Math.min(x0, R.x + a.x); y0 = Math.min(y0, R.y + a.y); x1 = Math.max(x1, R.x + a.x + a.w); y1 = Math.max(y1, R.y + a.y + a.h); } return { x0, y0, x1, y1 }; };
+  const a = box(A), b = box(B), x0 = Math.max(a.x0, b.x0) - 1, y0 = Math.max(a.y0, b.y0) - 1, x1 = Math.min(a.x1, b.x1) + 1, y1 = Math.min(a.y1, b.y1) + 1;
+  for (const [dx, dy] of [[1, 0], [0, 1]]) { // cell p in A, its neighbour p + (dx, dy) in B (or the other way round), along lines
+    const lines = new Map();
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const pa = holds(A, x, y) && holds(B, x + dx, y + dy) ? [{ x, y }, { x: x + dx, y: y + dy }] : holds(B, x, y) && holds(A, x + dx, y + dy) ? [{ x: x + dx, y: y + dy }, { x, y }] : null;
+      if (!pa) continue;
+      const key = dx ? x : y, pos = dx ? y : x; if (!lines.has(key)) lines.set(key, []); lines.get(key).push({ pos, pa });
+    }
+    for (const list of lines.values()) { list.sort((u, v) => u.pos - v.pos); let run = [list[0]]; for (let i = 1; i <= list.length; i++) { if (i < list.length && list[i].pos === list[i - 1].pos + 1) run.push(list[i]); else { if (run.length >= 3) runs.push(run); if (i < list.length) run = [list[i]]; } } }
+  }
+  if (!runs.length) return null;
+  const run = runs.sort((u, v) => v.length - u.length || u[0].pos - v[0].pos)[0], pick = run[nearEnd ? 0 : Math.floor((run.length - 1) / 2)].pa;
+  return [pick[0], pick[1]];
+}
+/** Is cell (x, y) in one of a room's extra rectangles (given relative to the room)? */
+const inRects = (list, r, x, y) => !!list?.some(a => x >= r.x + a.x && x < r.x + a.x + a.w && y >= r.y + a.y && y < r.y + a.y + a.h);
+/** Does room R hold cell (x, y)? (its rectangle, less any corner it gave away, plus any it took) */
+const holds = (R, x, y) => (x >= R.x && x < R.x + R.w && y >= R.y && y < R.y + R.h && !inRects(R.cut, R, x, y)) || inRects(R.add, R, x, y);
+/** The box round all of a room's cells (an L-shaped room that took a corner reaches outside its rectangle); furniture is laid out in it, and the cells that are not the room's are blocked. */
+export function ownBox(r) {
+  if (!r.add?.length) return r;
+  let x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+  for (const a of r.add) { x0 = Math.min(x0, r.x + a.x); y0 = Math.min(y0, r.y + a.y); x1 = Math.max(x1, r.x + a.x + a.w); y1 = Math.max(y1, r.y + a.y + a.h); }
+  return { ...r, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+/** The biggest plain rectangle of a room that gave a corner away (for laying out its furniture). */
+export function mainRect(r) {
+  const c = r.cut?.[0]; if (!c) return r;
+  const opts = [{ x: r.x, y: r.y, w: r.w, h: r.h }];
+  const a = { x: r.x, y: r.y, w: c.x > 0 ? c.x : r.w - c.w, h: r.h }; if (c.x === 0) a.x = r.x + c.w; // beside the corner, full depth
+  const b = { x: r.x, y: c.y > 0 ? r.y : r.y + c.h, w: r.w, h: c.y > 0 ? c.y : r.h - c.h }; // the full width, short of the corner
+  return [a, b].sort((u, v) => v.w * v.h - u.w * u.h)[0];
+}
 function directCells(A, B, nearEnd = false) {
   if (A.poly || B.poly || A.shape !== "rect" || B.shape !== "rect") return null;
+  if (A.add || A.cut || B.add || B.cut) return directCellsL(A, B, nearEnd);
   // nearEnd: the door goes next to the end of the shared wall, not the middle (a washroom: the rest of the wall is free for the tub)
   const mid = (a0, a1, b0, b1) => { const lo = Math.max(a0, b0), hi = Math.min(a1, b1); return hi - lo >= 3 ? (nearEnd ? lo : Math.floor((lo + hi - 1) / 2)) : null; };
   for (const [P, Q] of [[A, B], [B, A]]) {

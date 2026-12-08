@@ -887,7 +887,7 @@ export function mountBuilder(root, ctx) {
     if (S.mode === "rooms") canvas.style.cursor = S.addArmed ? "copy" : cursorFor(roomHandle(fx, fy));
     else canvas.style.cursor = S.mode === "add" ? "copy" : "pointer";
     if (S.pop) return;
-    const rl = S.mode === "doors" ? null : S.L.rooms.find(r => { const c = r.poly && r.lab ? r.lab : { x: r.x + r.w / 2, y: r.y + r.h / 2 }; return Math.hypot(c.x - fx, c.y - fy) < 0.8; });
+    const rl = S.mode === "doors" ? null : S.L.rooms.find(r => { const c = r.lab ?? { x: r.x + r.w / 2, y: r.y + r.h / 2 }; return Math.hypot(c.x - fx, c.y - fy) < 0.8; });
     if (rl) {
       const pu = PURPOSES[rl.purposeUsed], chosen = S.plan.rooms[rl.id]?.purpose && S.plan.rooms[rl.id].purpose !== "auto";
       showTip(ev, [`Room ${rl.id + 1}: ${pu ? pu.name : "no special purpose"}`, `${rl.w}×${rl.h} squares, ${ROOM_SHAPES[rl.shape || "rect"]?.toLowerCase() ?? "custom shape"}. ${chosen ? "Type chosen by you." : "Type picked automatically."}`, "Pick the room (Fill & edit points) to change its type."]);
