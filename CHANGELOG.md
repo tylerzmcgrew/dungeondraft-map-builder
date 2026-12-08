@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.0
 - Towns and cities: "Make a town or city…" on the first screen of Simple mode. A hamlet, village, town or city seen from above, laid out as real medieval towns were: a main street that widens into a cobbled market (or a crossroads with a green, in a village), long narrow plots along every street with the house on the street front and its garden or yard behind, back lanes along the plot ends, a temple on the market, inns, shops and smithies, and fields and woods round it. A town or city has a wall with round towers and a gate on every road.
   - Every house is a real Map Builder building, turned so its front door faces the street. Click buildings in the preview to build them with their rooms inside: each becomes a scene of its own with every floor, and a pin on the town map opens it.
   - Build the town map: the whole town as one light picture (no walls), its roofs painted as the buildings' own roofs. Or drag over the preview to mark a part (up to 120 by 120 squares) and build it at full size: one square is 5 feet, and every building has its outside walls and closed doors, as does the town wall.

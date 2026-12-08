@@ -21,6 +21,14 @@ Four steps, with the preview on the right:
 
 **Fine-tune it in Advanced** moves the same building into Advanced mode without losing anything.
 
+**Make your own by hand…** (beside Design with AI) lists the rooms yourself: the ground floor's and the upper floors', where each goes (by the front door, at the front, at the back, anywhere, or next to another room) and which are big, plus the kind of building, its size, floors and look. It is saved as one of your starting points; **Change its rooms** opens it again.
+
+### Towns and cities
+
+**Make a town or city…** on the first screen lays out a hamlet, village, town or city seen from above, after real medieval towns: a main street with a market, long plots with the house on the street and a garden behind, back lanes, side streets, a temple and inns, fields round it, and (for a town or city) a wall with towers and gates. A city has a castle in one corner of its wall. **Water** adds a river with a bridge, or a coast with a quay and jetties. **Paint quarters** brushes a market, a rich or a poor quarter, or a park over the preview, and the town is laid out again round it.
+
+Every house is a real Map Builder building turned so its door faces the street. Click buildings to build them with their rooms inside. **Build the town map** makes the whole town as one scene, with a pin on each building built. Or drag over the preview to mark a part (up to 120 by 120 squares) and **Build the part at full size**: one square is 5 feet, every building has its walls and doors, and the buildings picked are built in place, with their floors as levels of the scene and working stairs. All of the town is drawn by the module; no pack art is needed.
+
 ### Advanced
 
 The full editor, in tabs:
