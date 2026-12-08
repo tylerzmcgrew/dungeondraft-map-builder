@@ -1434,11 +1434,12 @@ export function mountBuilder(root, ctx) {
     g.fillStyle = "#5f7a40"; g.fillRect(0, 0, T.cols, T.rows);
     for (const f of T.fields) { g.fillStyle = ["#b9a556", "#88a04e", "#a88757", "#9db262"][f.crop]; g.fillRect(f.x, f.y, f.w, f.h); }
     for (const y of T.yards) { g.fillStyle = y.kind === "garden" ? "#557236" : "#7c6a4e"; g.fillRect(y.x, y.y, y.w, y.h); g.strokeStyle = "rgba(60,45,30,.6)"; g.lineWidth = px; g.strokeRect(y.x, y.y, y.w, y.h); }
+    if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
     for (const r of T.roads) { g.fillStyle = "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
     for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
     for (const tr of T.trees) { g.fillStyle = tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
     if (T.wall) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
-      for (const tw of T.wall.towers) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
+      for (const tw of [...T.wall.towers, ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
     for (const b of T.buildings) {
       const on = t.picked.has(b.id);
       g.fillStyle = on ? "#e8c35a" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
