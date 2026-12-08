@@ -37,7 +37,14 @@ Four steps, with the preview on the right:
 
 ### Towns and cities
 
-The **Town and City Builder** is a window of its own: open it with the **Town Builder** button in the Scenes tab, the city button in the Tiles tools, or **Make a town or city…** on the building wizard's first screen. It goes in three steps (**Lay out**, **Change**, **Build**) and lays out a hamlet, village, town or city seen from above, after real medieval towns: a main street with a market, long plots with the house on the street and a garden behind, back lanes, side streets, a temple and inns, fields round it, and (for a town or city) a wall with towers and gates. A city has a castle in one corner of its wall. **Water** adds a river with a bridge, or a coast with a quay and jetties. **Paint quarters** brushes a market, a rich or a poor quarter, or a park over the preview, and the town is laid out again round it.
+The **Town and City Builder** is a window of its own: open it with the **Town Builder** button in the Scenes tab, the city button in the Tiles tools, or **Make a town or city…** on the building wizard's first screen. It goes in three steps (**Lay out**, **Change**, **Build**) and lays out a hamlet, village, town or city seen from above, after real medieval towns: streets with a market, long plots with the house on the street and a garden behind, back lanes, temples and inns, fields round it, and (for a town or city) a wall with towers and a gatehouse at every gate.
+
+- **Shape:** a crossroads, a long street, houses round a green, a planned grid, a ring town, or a hilltop with a castle on the hill; or let the size choose. The wall follows the shape.
+- **Water:** a river with a bridge (sometimes a stream joins it), a coast with a quay and jetties, a bay, a lake beside the town, or an island with bridges to the land.
+- **Climate:** green land, desert (sand, palms, an oasis), snow (snow on the ground and the roofs, pines), swamp, tropical or mountains. **Land** adds woods, hills, a cliff or marsh.
+- **Always has:** choose which important buildings every town gets, and how many: temples, inns, a town hall, a mayor's house, storehouses, guardhouses, stables, smithies… and your own kinds of building too.
+- Outside the gates are a suburb of houses, inns and stables, a tannery by the water, a windmill, the gallows by the road, and sometimes a monastery in its own walled close. Temples have a graveyard, and in a town some streets belong to one trade.
+- The places that matter are named on the map with generic names ("Inn 2", "Town hall", "North gate", "Market"). In Foundry they are text tags: double-click one to rename it or hide it.
 
 Every house is a real Map Builder building turned so its door faces the street. The map gets most of the window, with three tools above it (as in the room view), each with its steps written out:
 

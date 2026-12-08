@@ -5,6 +5,10 @@
 - Every gate in a town wall has a gatehouse: a tower on each side and a roof over the passage. Walls turn with towers at the bends.
 - The places that matter are named on the map with generic names: "Inn 2", "Town hall", "North gate", "Market", "Bridge", "Quay"... In Foundry they are text tags you can see at a glance; double-click one to rename it, or hide it. A tick box turns them off in the preview.
 - Always has: in the town window, choose which important buildings every town gets and how many of each. Any kind of building can be chosen, your own kinds (made by hand or by an AI) as well. Each goes where it belongs: a temple or town hall on the market, a guardhouse or stables by a gate, an inn on the main street, a storehouse by the quay. The window says if one did not fit.
+- Water: besides a river or a coast, a bay curving round the town, a lake beside it, or an island with bridges to the land. A river bends more, and sometimes a stream joins it.
+- Climate: green land, desert (sand, palms, an oasis, clay roofs, fields only near water), snow (snow on the ground, the roofs and the pines, frozen ponds), swamp (pools, reeds, willows), tropical (palms, thatch) or mountains (rocks, pines, slate roofs, a cliff, hills). Land adds woods, hills, a cliff or marsh to any of them.
+- Outskirts: outside the gates of a walled town, a suburb of houses, inns, smithies and stables along each road. A tannery by the water, a windmill out among the fields, the gallows beside the road in, and sometimes a monastery in its own walled close with a chapel, a dormitory and graves. Temples in town have a graveyard behind, and in a town or city some lanes are the street of one trade ("Smiths' Street").
+- Town and city maps are bigger, with more country round the town for all of this; the towns themselves are the same size.
 - New kinds of building: town hall, mayor's house / office, storehouse / granary, guardhouse and stables / livery, in towns and in the building wizard.
 - Fixed: a few town buildings had their door on a back yard instead of the street.
 

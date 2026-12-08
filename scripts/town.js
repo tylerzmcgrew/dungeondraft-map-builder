@@ -15,8 +15,8 @@ import { RECIPE_RESET } from "./recipes.js";
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
   village: { name: "Village", cols: 136, rows: 100, text: "a crossroads with a green" },
-  town: { name: "Town", cols: 176, rows: 132, text: "a market street, lanes and a wall" },
-  city: { name: "City", cols: 230, rows: 176, text: "a big market, many streets, a wall" }
+  town: { name: "Town", cols: 216, rows: 164, text: "a market street, lanes and a wall" },
+  city: { name: "City", cols: 284, rows: 216, text: "a big market, many streets, a wall" }
 };
 export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep",
   townhall: "Town hall", office: "Mayor's house", storehouse: "Storehouse", guardhouse: "Guardhouse", stables: "Stables" };
@@ -44,6 +44,26 @@ export const TOWN_MUST = {
 };
 /** Your own kinds of building (made by hand, or from an AI design) can be asked for too: { id: name }. */
 export const townMustOf = (type, name) => TOWN_MUST[type] ?? { name: name ?? type, near: "any", rooms: [6, 5, 4], floors: 2 };
+/** Where a town is: the ground, the trees, the crops and the roofs follow it. */
+export const TOWN_CLIMATES = {
+  temperate: ["Green land", "grass, fields, woods"],
+  desert: ["Desert", "sand, palms, an oasis, clay roofs"],
+  snow: ["Snow", "snow on the ground and the roofs, pines"],
+  swamp: ["Swamp", "wet ground, pools and reeds"],
+  tropical: ["Tropical", "lush green, palms, thatch"],
+  mountain: ["Mountains", "rocks, pines, slate roofs, cliffs"]
+};
+/** The water at a town. */
+export const TOWN_WATERS = {
+  none: ["None", null],
+  river: ["River", "through the town, with a bridge; sometimes a stream joins it"],
+  coast: ["Coast", "the sea along one side, a quay and jetties"],
+  bay: ["Bay", "the sea curving round the town, a quay"],
+  lake: ["Lake", "a lake beside the town"],
+  island: ["Island", "water all round, bridges to the land"]
+};
+/** The country round a town (any of them). */
+export const TOWN_LAND = { woods: ["Woods", "thick woods round the fields"], hills: ["Hills", "rolling hills"], cliffs: ["Cliffs", "a cliff along one side"], marsh: ["Marsh", "pools and reeds"] };
 /** The shapes a town can take, after the forms real ones grew into or were laid out in. */
 export const TOWN_SHAPES = {
   auto: ["As fits", "chosen for the size"],
@@ -65,7 +85,7 @@ export function townDefaults(size, walled) {
     storehouse: big ? 1 : 0, guardhouse: walled ? (size === "city" ? 4 : 2) : 0, stables: big ? 1 : 0 };
 }
 
-const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9, PARK = 10;
+const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9, PARK = 10, CLIFF = 11;
 /** Quarters painted by hand (o.paint, one per square): a market, a rich quarter, a poor quarter, a park. */
 export const DISTRICTS = { 1: "market", 2: "rich", 3: "poor", 4: "park" };
 
@@ -131,14 +151,17 @@ export function makeTown(seed, o = {}) {
   const cx = Math.round(cols / 2 + (R() - 0.5) * cols * 0.08), cy = Math.round(rows / 2 + (R() - 0.5) * rows * 0.08);
   const roads = [], squares = [];
   const shape = pickShape(size, R, o);
+  const climate = TOWN_CLIMATES[o.climate] ? o.climate : "temperate", land = new Set((o.land ?? []).filter(k => TOWN_LAND[k]));
+  if (climate === "swamp") land.add("marsh"); if (climate === "mountain") { land.add("hills"); land.add("cliffs"); }
+  const water = TOWN_WATERS[o.water] ? o.water : "none", R2 = rng(`${seed}:land`); // (the land has its own dice, so the streets stay as they were)
   // ---- the outline: the line of the town wall, or the edge of the houses of a town without one. Not a box: an oval that bulges
   // and dips (a town grew out along its roads), rounder for a ring or hilltop town, long and narrow along a one-street village,
   // a rounded square for a planned town. poly: [[x, y]...]; D[i]: how far a square's middle is inside it (less than 0: outside).
   const poly = [];
   {
-    let rx = { hamlet: 30, village: 46, town: cols * 0.45, city: cols * 0.45 }[size], ry = { hamlet: 22, village: 36, town: rows * 0.45, city: rows * 0.45 }[size];
+    let rx = { hamlet: 30, village: 46, town: 79, city: 104 }[size], ry = { hamlet: 22, village: 36, town: 59, city: 79 }[size]; // (the country round it: fields, woods, the land)
     let p = 2, amp = 0.1;
-    if (shape === "street") { rx = Math.min(cols * 0.44, rx * 1.2); ry *= 0.55; amp = 0.07; }
+    if (shape === "street") { rx = Math.min({ hamlet: 42, village: 60, town: 77, city: 101 }[size], rx * 1.2); ry *= 0.55; amp = 0.07; }
     else if (shape === "green") { ry *= 0.85; amp = 0.08; }
     else if (shape === "grid") { p = 4; amp = 0.03; }
     else if (shape === "ring" || shape === "hill") { const r = Math.min(rx, ry * 1.15); rx = r; ry = Math.min(r, rows * 0.45); amp = 0.05; }
@@ -204,10 +227,10 @@ export function makeTown(seed, o = {}) {
   // a river: across the main road, away from the market and the crossroads, as towns grew at a bridge or a ford. It bends gently;
   // one bridge carries the main road over it. rows[y] = [x0, x1): the water in that row.
   let river = null;
-  if (o.water === "river") {
+  if (water === "river") {
     const away = streetMarket ? (mx0 < (crossX ?? cx) ? 1 : -1) : R() < 0.5 ? -1 : 1, from = crossX ?? cx;
     const rx = from + away * (size === "city" ? R.int(30, 44) : size === "town" ? R.int(24, 34) : size === "village" ? R.int(18, 26) : R.int(10, 18));
-    const rw = { hamlet: 5, village: 5, town: 6, city: 8 }[size], A = big ? 2.5 : 4, P = R.int(50, 80), ph = R() * 6.28, rowsW = [], mid = [];
+    const rw = { hamlet: 5, village: 5, town: 6, city: 8 }[size], A = big ? 3.5 : 5, P = R.int(45, 75), ph = R() * 6.28, rowsW = [], mid = [];
     const at0 = y => rx + A * Math.sin((y - cy) * 6.283 / P + ph) - A * Math.sin(ph);
     for (let y = 0; y <= rows; y++) mid.push(at0(y)); // the line it follows, for the painting
     for (let y = 0; y < rows; y++) { const xm = at0(y + 0.5); rowsW.push([Math.round(xm - rw / 2), Math.round(xm - rw / 2) + rw]); }
@@ -220,14 +243,18 @@ export function makeTown(seed, o = {}) {
   // houses, the cross street running down to it, wooden jetties out into the water; outside the town the shore wanders, with a beach.
   // sea.side: 1 = the sea is to the south, -1 = to the north. Water is past edge(x) (a row number, a fraction).
   let sea = null;
-  if (o.water === "coast") {
+  if (water === "coast" || water === "bay") {
     const sd = R() < 0.5 ? 1 : -1, off = Math.max(size === "hamlet" ? 16 : 20, Math.round((sd > 0 ? yMax - cy : cy - yMin) * 0.6));
     const base = cy + sd * off + (sd < 0 ? -3 : 0);
     const qy = sd > 0 ? base : base - 1, row = sd > 0 ? qy + 1 : qy + 2, need = walled ? WT + 2 : 0;
     let qx0 = crossX ?? cx, qx1 = qx0; while (qx0 > 2 && dIn(qx0 - 1, row) > need) qx0--; while (qx1 < cols - 2 && dIn(qx1 + 1, row) > need) qx1++;
     if (qx1 - qx0 < 16) { qx0 = Math.max(2, (crossX ?? cx) - 12); qx1 = Math.min(cols - 2, (crossX ?? cx) + 12); }
     const line = sd > 0 ? qy + 4 : qy, P = R.int(40, 70), ph = R() * 6.28;
-    const edge = x => { const d = x < qx0 ? qx0 - x : x > qx1 ? x - qx1 : 0, k = Math.min(1, d / 10); return line + sd * k * (2.5 + 3.5 * Math.sin(x * 6.283 / P + ph)); };
+    // a bay: past the quay the shore curves round toward the town, as far as just short of the main road (headlands either side)
+    const bayIn = water === "bay" ? Math.max(0, Math.abs(line - cy) - 7) : 0, bayL = Math.max(12, Math.min(qx0, cols - qx1) * 0.8);
+    const edge = x => { const d = x < qx0 ? qx0 - x : x > qx1 ? x - qx1 : 0, k = Math.min(1, d / 10);
+      if (bayIn) { const t = Math.min(1, d / bayL), s3 = t * t * (3 - 2 * t); return line - sd * bayIn * s3 + sd * k * 1.5 * Math.sin(x * 6.283 / P + ph); }
+      return line + sd * k * (2.5 + 3.5 * Math.sin(x * 6.283 / P + ph)); };
     const pts = []; for (let x = 0; x <= cols; x++) pts.push(edge(x));
     sea = { side: sd, quay: { x: qx0, y: qy, w: qx1 - qx0, h: 4, kind: "quay" }, line, edge: pts, cell: x => edge(x + 0.5), piers: [], boats: [] };
   }
@@ -416,6 +443,79 @@ export function makeTown(seed, o = {}) {
       }
     }
   }
+  // ---- the land round the town: a lake or an oasis, an island's water, a stream into the river, marsh pools, a cliff, hills ----
+  const ponds = [], streams = [], spans = [], mounds = [], rocks = [];
+  let cliff = null, isle = null;
+  const blob = (x0, y0, rx, ry, n = 32) => { const ph = R2() * 6.28, a2 = 0.08 + R2() * 0.1, a3 = 0.05 + R2() * 0.08, pts = [];
+    for (let i = 0; i < n; i++) { const t = i / n * 6.2832, k = 1 + a2 * Math.sin(2 * t + ph) + a3 * Math.sin(3 * t + ph * 2); pts.push({ x: x0 + Math.cos(t) * rx * k, y: y0 + Math.sin(t) * ry * k }); }
+    return pts; };
+  const inPts = (pts, x, y) => { let s = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) s = !s; } return s; };
+  const boxOf = pts => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    return { x0: Math.floor(x0), y0: Math.floor(y0), x1: Math.ceil(x1), y1: Math.ceil(y1) }; };
+  const shore = (x0, y0, x1, y1) => { for (let y = Math.max(0, y0); y <= Math.min(rows - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(cols - 1, x1); x++)
+    if (G[y * cols + x] === FREE && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === WATER)) G[y * cols + x] = BANK; };
+  /** A pond or a lake at (x0, y0), if it is clear of the town and of every road: true if made. */
+  const pond = (x0, y0, rx, ry, kind, gap = 4) => {
+    const pts = blob(x0, y0, rx, ry), b = boxOf(pts);
+    if (b.x0 < -rx * 0.5 || b.y0 < -ry * 0.5 || b.x1 > cols + rx * 0.5 || b.y1 > rows + ry * 0.5) return false; // (a lake may run off the map a little)
+    for (let y = b.y0 - 2; y <= b.y1 + 2; y++) for (let x = b.x0 - 2; x <= b.x1 + 2; x++) { if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+      if ([[0.5, 0.5], [-1, 0.5], [2, 0.5], [0.5, -1], [0.5, 2]].some(([dx, dy]) => inPts(pts, x + dx, y + dy)) && (G[y * cols + x] !== FREE || dIn(x, y) > -gap)) return false; }
+    for (let y = Math.max(0, b.y0); y <= Math.min(rows - 1, b.y1); y++) for (let x = Math.max(0, b.x0); x <= Math.min(cols - 1, b.x1); x++) if (inPts(pts, x + 0.5, y + 0.5)) G[y * cols + x] = WATER;
+    shore(b.x0 - 1, b.y0 - 1, b.x1 + 1, b.y1 + 1);
+    ponds.push({ pts, kind, x: x0, y: y0, rx, ry }); return true;
+  };
+  /** From the middle of the town toward angle a: the first point `past` squares outside the outline (or the edge of the map). */
+  const outAt = (a, past) => { let t = 0; const ok = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows;
+    while (ok(cx + Math.cos(a) * t, cy + Math.sin(a) * t) && dIn(cx + Math.cos(a) * t, cy + Math.sin(a) * t) > -past) t += 0.5; return { x: cx + Math.cos(a) * t, y: cy + Math.sin(a) * t }; };
+  /** A water crossing: where road r runs over water, the stretch of it, as a bridge to paint. */
+  const spanOver = (r, wet) => { const hz = r.w >= r.h; let s0 = -1;
+    for (let t = 0; t <= (hz ? r.w : r.h); t++) { const x = hz ? r.x + t : r.x + r.w / 2, y = hz ? r.y + r.h / 2 : r.y + t, w = t < (hz ? r.w : r.h) && wet(x + (hz ? 0.5 : 0), y + (hz ? 0 : 0.5));
+      if (w && s0 < 0) s0 = t; if (!w && s0 >= 0) { spans.push(hz ? { x: r.x + s0, y: r.y, w: t - s0, h: r.h } : { x: r.x, y: r.y + s0, w: r.w, h: t - s0 }); s0 = -1; } } };
+  if (water === "lake") { const r0 = { hamlet: 13, village: 17, town: 22, city: 26 }[size];
+    outer: for (let k = 0; k < 5; k++) { const rx = r0 * (1 - k * 0.16), ry = rx * (0.6 + R2() * 0.2), a0 = R2() * 6.28;
+      for (let i = 0; i < 12; i++) { const a = a0 + i * 0.5236, p = outAt(a, 7); if (pond(p.x + Math.cos(a) * rx, p.y + Math.sin(a) * ry, rx, ry, "lake")) break outer; } } }
+  if (climate === "desert" && water === "none") { // an oasis: the spring the town grew round
+    outer: for (let k = 0; k < 4; k++) { const rx = 7 - k, ry = rx * 0.7, a0 = R2() * 6.28;
+      for (let i = 0; i < 12; i++) { const a = a0 + i * 0.5236, p = outAt(a, 6); if (pond(p.x + Math.cos(a) * rx, p.y + Math.sin(a) * ry, rx, ry, "oasis", 3)) break outer; } } }
+  if (water === "island") { // the town on an island: water all round a little way out from the outline; the roads cross on bridges
+    const gp = { hamlet: 6, village: 7, town: 8, city: 9 }[size] + R2.int(0, 3), ph = R2() * 6.28, pts = [];
+    for (let i = 0; i < 120; i++) { const a = i / 120 * 6.2832; pts.push(outAt(a, gp + 2.5 * Math.sin(3 * a + ph) + 1.5 * Math.sin(5 * a + ph * 1.7))); }
+    isle = { pts };
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const i = y * cols + x; if (G[i] !== ROAD && !inPts(pts, x + 0.5, y + 0.5)) G[i] = WATER; }
+    for (const r of roads) if (r.kind !== "pier") spanOver(r, (x, y) => !inPts(pts, x, y));
+    shore(0, 0, cols - 1, rows - 1);
+  }
+  if (river && R2() < 0.65) { // a stream joins the river outside the town (a fork in it, from upstream)
+    const top = R2() < 0.5; let ys = top ? Math.floor(yMin) - R2.int(6, 14) : Math.ceil(yMax) + R2.int(6, 14);
+    if (ys > 4 && ys < rows - 5 && dIn(river.mid[ys], ys) < -4) {
+      const dir = R2() < 0.5 ? -1 : 1, pts = [{ x: river.mid[ys] + dir * river.rw * 0.3, y: ys }], sw = big ? 2.6 : 2.2;
+      let x = pts[0].x, y = ys, a = Math.atan2(top ? -1 : 1, dir * (1.2 + R2()));
+      while (x > -2 && x < cols + 2 && y > -2 && y < rows + 2 && pts.length < 200) { a += (R2() - 0.5) * 0.5; const t = Math.atan2(top ? -1 : 1, dir * 1.6); a = a * 0.8 + t * 0.2; x += Math.cos(a) * 2; y += Math.sin(a) * 2; pts.push({ x, y }); }
+      const wetS = (px, py) => { for (let i = 1; i < pts.length; i++) { const p = pts[i - 1], q = pts[i], dx = q.x - p.x, dy = q.y - p.y, l = dx * dx + dy * dy, u = Math.max(0, Math.min(1, ((px - p.x) * dx + (py - p.y) * dy) / l));
+        if (Math.hypot(px - p.x - u * dx, py - p.y - u * dy) < sw / 2 + 0.2) return true; } return false; };
+      let ok = true; for (let yy = 0; yy < rows && ok; yy++) for (let xx = 0; xx < cols; xx++) if (wetS(xx + 0.5, yy + 0.5) && dIn(xx, yy) > -3) { ok = false; break; }
+      if (ok) {
+        for (let yy = 0; yy < rows; yy++) for (let xx = 0; xx < cols; xx++) { const i = yy * cols + xx; if ((G[i] === FREE || G[i] === BANK) && wetS(xx + 0.5, yy + 0.5)) G[i] = WATER; }
+        for (const r of roads) if (r.kind !== "pier") spanOver(r, wetS);
+        shore(0, 0, cols - 1, rows - 1); streams.push({ pts, w: sw });
+      }
+    }
+  }
+  if (land.has("marsh")) { const n = { hamlet: 8, village: 12, town: 16, city: 22 }[size] * (climate === "swamp" ? 2 : 1);
+    for (let k = 0, made = 0; k < n * 8 && made < n; k++) { const rx = 1.8 + R2() * 4.5; if (pond(R2() * cols, R2() * rows, rx, rx * (0.5 + R2() * 0.4), "marsh", 3)) made++; } }
+  if (land.has("cliffs")) { // a cliff along one side, the drop away from the town; the roads go down it through a cutting
+    const cs = sea ? -sea.side : R2() < 0.5 ? -1 : 1, base = cs < 0 ? yMin - R2.int(8, 13) : yMax + R2.int(8, 13);
+    if (base > 5 && base < rows - 6) { const P = R2.int(40, 70), ph = R2() * 6.28, ys = [];
+      for (let x = 0; x <= cols; x++) ys.push(base + 3 * Math.sin(x * 6.283 / P + ph) + 1.2 * Math.sin(x * 6.283 / (P / 3.3) + ph * 2));
+      for (let x = 0; x < cols; x++) { const yc = (ys[x] + ys[x + 1]) / 2; for (let y = Math.floor(yc - 1.5); y <= Math.ceil(yc + 1.5); y++) {
+        const i = y * cols + x; if (y >= 0 && y < rows && Math.abs(y + 0.5 - yc) < 1.2 && (G[i] === FREE || G[i] === BANK)) G[i] = CLIFF; } }
+      cliff = { side: cs, ys };
+      for (let k = 0; k < cols / 3; k++) { const x = R2() * cols, y = ys[x | 0] + cs * (1.8 + R2() * 5); if (at(x | 0, y | 0) === FREE) rocks.push({ x, y, r: 0.4 + R2() * 0.8 }); } // fallen rock below
+    }
+  }
+  if (land.has("hills")) for (let k = 0, n = R2.int(3, 6) + (climate === "mountain" ? 3 : 0); k < n; k++) { const p = outAt(R2() * 6.28, R2.int(6, 30)); mounds.push({ x: p.x, y: p.y, r: R2.int(10, 22) }); }
+  if (climate === "mountain") for (let k = 0; k < cols * rows / 300; k++) { const x = R2() * cols, y = R2() * rows; if (at(x | 0, y | 0) === FREE && dIn(x, y) < -2) rocks.push({ x, y, r: 0.4 + R2() * 1.1 }); }
+
   // ---- the town wall along the outline: two squares thick, a round tower every 26 squares or so and where it turns, a gate with a
   // gatehouse (two towers either side of a roofed passage) where a road goes through, a tower each side where it meets the water ----
   let wall = null;
@@ -464,7 +564,8 @@ export function makeTown(seed, o = {}) {
     wall = { x: Math.floor(xMin), y: Math.floor(yMin), w: Math.ceil(xMax - xMin), h: Math.ceil(yMax - yMin), t: WT, poly, towers, gates };
   }
   // where houses may go: inside the wall (a square clear of it), or inside the edge of a town without one
-  const inside = (x, y) => dIn(x, y) >= (walled ? WT + 1.5 : 0.5);
+  let zone = null; // (for a while, while the suburbs outside the gates are laid out, somewhere else is where houses go)
+  const inside = (x, y) => (zone ? zone(x, y) : dIn(x, y) >= (walled ? WT + 1.5 : 0.5));
   const T_shape = shape;
 
   // ---- the buildings ----
@@ -507,20 +608,24 @@ export function makeTown(seed, o = {}) {
   /** Set down candidate c (already turned) with its walls' corner at (bx, by). */
   const put = (spec, c, bx, by, want) => {
     for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.cells[y * c.w + x]) G[(by + y) * cols + bx + x] = HOUSE;
-    const roofStyle = spec.type === "temple" || spec.type === "manor" || spec.type === "keep" ? "shingle" : wall ? R.pick(["tile", "tile", "tile", "shingle", "shingle", "shake", "thatch"]) : R.pick(["thatch", "thatch", "thatch", "shake", "shake", "tile"]);
-    const b = { id: buildings.length, type: spec.type, label: TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle,
+    const ROOFS = { desert: ["tile"], tropical: ["thatch", "thatch", "tile"], snow: ["shingle", "shake", "shake"], mountain: ["shingle", "shingle", "shake"], swamp: ["thatch", "shake"] }[climate];
+    const roofStyle = ROOFS ? (spec.type === "temple" || spec.type === "keep" ? ROOFS[0] : R2.pick(ROOFS))
+      : spec.type === "temple" || spec.type === "manor" || spec.type === "keep" ? "shingle" : wall ? R.pick(["tile", "tile", "tile", "shingle", "shingle", "shake", "thatch"]) : R.pick(["thatch", "thatch", "thatch", "shake", "shake", "tile"]);
+    const b = { id: buildings.length, type: spec.type, label: spec.label ?? TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle,
       x: bx, y: by, w: c.w, h: c.h, ox: bx - c.x0, oy: by - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want };
     buildings.push(b);
     return b;
   };
   // which building on a plot: the market and the middle of town get shops and inns and two floors, the edges cottages and smithies
-  const far = (x, y) => Math.min(1, Math.hypot((x - cx) / (cols * 0.45), (y - cy) / (rows * 0.45)));
+  const far = (x, y) => Math.min(1, Math.hypot((x - cx) / { hamlet: 43, village: 61, town: 79, city: 104 }[size], (y - cy) / { hamlet: 32, village: 45, town: 59, city: 79 }[size]));
+  let trade = null; const guilds = [];
   const specAt = (x, y, onMarket) => {
     const q = dist(x, y);
     if (q === 2) { const r = R(); return r < 0.35 ? { type: "manor", rooms: R.int(5, 7), floors: 2 } : r < 0.45 ? { type: R.pick(["alchemist", "workshop"]), rooms: R.int(4, 5), floors: 2 } : { type: "cottage", rooms: R.int(4, 5), floors: 2 }; }
     if (q === 3) return R() < 0.1 ? { type: "smithy", rooms: 3, floors: 1 } : { type: "cottage", rooms: R.int(2, 3), floors: R() < 0.6 ? 1 : 2 };
     const d = far(x, y), r = R(), two = big ? (d < 0.5 ? 2 : R() < 0.5 ? 2 : 1) : (R() < 0.25 ? 2 : 1);
     if (onMarket && r < 0.55) return { type: R.pick(["alchemist", "workshop", "smithy"]), rooms: R.int(3, 5), floors: two };
+    if (trade && r < 0.5) return { type: trade, rooms: R.int(3, 4), floors: trade === "smithy" ? 1 : two }; // a street of one trade
     if (d > 0.55 && r < 0.12) return { type: "smithy", rooms: 3, floors: 1 };
     if (size === "city" && d < 0.45 && r < 0.06) return { type: "manor", rooms: R.int(7, 9), floors: 2 };
     if (big && r < 0.18) return { type: R.pick(["workshop", "alchemist"]), rooms: R.int(3, 4), floors: two };
@@ -637,19 +742,114 @@ export function makeTown(seed, o = {}) {
   for (const s of squares) for (const side of [-1, 1]) frontage({ ...s, h: s.h }, side, { onMarket: true });
   for (const side of [-1, 1]) frontage(main, side);
   if (cross) for (const side of [-1, 1]) frontage(cross, side);
-  for (const l of lanes) for (const side of [-1, 1]) frontage(l, side);
+  // the lanes; in a town or city some lanes are the street of one trade (the smiths, the craftsmen, the apothecaries), as the guilds kept together
+  for (const l of lanes) {
+    trade = big && l.kind !== "quay" && R2() < 0.3 ? R2.pick(["smithy", "workshop", "alchemist"]) : null; const n0 = buildings.length;
+    for (const side of [-1, 1]) frontage(l, side);
+    const mine = trade ? buildings.slice(n0).filter(b => b.type === trade) : [];
+    if (mine.length >= 3) guilds.push({ trade, x: mine.reduce((a, b) => a + b.x + b.w / 2, 0) / mine.length, y: mine.reduce((a, b) => a + b.y + b.h / 2, 0) / mine.length });
+  }
+  trade = null;
   for (const r of roads.filter(r => r.kind === "street")) for (const side of [-1, 1]) frontRect(r, side, { depthMax: 14 });
   // a market square's short ends face the streets too
   for (const s of squares) for (const side of [-1, 1]) frontage({ x: s.x, y: s.y, w: 1, h: s.h }, side < 0 ? -1 : 1, { onMarket: true, depthMax: 16 });
 
+  // ---- the outskirts: a suburb outside each gate (inns for those who came after the gates shut, smithies, stables, poor houses), the
+  // trades not wanted inside (a tannery by the water), a windmill, the gallows by the road out, a monastery in its own walled close,
+  // and graves round the temple ----
+  const lenOut = walled ? { hamlet: 12, village: 16, town: 24, city: 32 }[size] : 0;
+  if (walled && wall) {
+    zone = (x, y) => { const d = dIn(x, y); return d < -3 && d > -lenOut; };
+    const outSpec = () => { const r = R2(); return r < 0.14 ? { type: "inn", rooms: R2.int(5, 6), floors: 2 } : r < 0.24 ? { type: "smithy", rooms: 3, floors: 1 } : r < 0.32 ? { type: "stables", rooms: 4, floors: 1 } : { type: "cottage", rooms: R2.int(2, 4), floors: R2() < 0.5 ? 1 : 2 }; };
+    for (const l of [main, ...(cross ? [cross] : [])]) for (const side of [-1, 1]) frontage(l, side, { pick: outSpec, depthMax: 12 });
+  }
+  const wetNear = (x, y, d) => { for (let yy = y - d; yy <= y + d; yy += 2) for (let xx = x - d; xx <= x + d; xx += 2) if (at(xx, yy) === WATER) return true; return false; };
+  if (big || (size === "village" && R2() < 0.4)) { // the tannery: downwind, by water if there is any
+    const tan = () => ({ type: "workshop", rooms: 4, floors: 1, label: "Tannery" });
+    let done = false;
+    for (const needWet of [true, false]) { if (done) break;
+      zone = (x, y) => { const d = dIn(x, y); return d < -Math.max(3, lenOut - 2) && d > -(lenOut + 22) && (!needWet || wetNear(x, y, 10)); };
+      for (const l of [main, ...(cross ? [cross] : [])]) { if (done) break; for (const side of [-1, 1]) if (frontage(l, side, { pick: tan, once: true, depthMax: 14 })) { done = true; break; } } }
+  }
+  zone = null;
+  const extras = [];
+  const clearAt = (x, y, r) => { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (at(xx, yy) !== FREE) return false; return true; };
+  const roadNear = (x, y, r) => { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (at(xx, yy) === ROAD) return true; return false; };
+  const keep = (x, y, r) => { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (at(xx, yy) === FREE) G[yy * cols + xx] = YARD; }; // (no field over it)
+  if (size !== "hamlet" || R2() < 0.5) for (let k = 0; k < 120; k++) { // a windmill out among the fields, near a road (on a hill if there is one)
+    const m = mounds.length && k < 40 ? R2.pick(mounds) : null, p = m ? { x: m.x + (R2() - 0.5) * m.r, y: m.y + (R2() - 0.5) * m.r } : outAt(R2() * 6.28, lenOut + R2.int(6, 22)), x = Math.round(p.x), y = Math.round(p.y);
+    if (x < 5 || y < 5 || x > cols - 6 || y > rows - 6 || dIn(x, y) > -6 || !clearAt(x, y, 3) || !roadNear(x, y, 9)) continue;
+    keep(x, y, 3); extras.push({ kind: "windmill", x: x + 0.5, y: y + 0.5, a: R2() * 1.57 }); break;
+  }
+  if (big) for (let k = 0; k < 120; k++) { // the gallows: beside the road out, past the last houses, where all who came in would see it
+    const sg = R2.pick(main.segs ?? [main]); if (!sg || sg.w < sg.h) continue;
+    const x = Math.round(sg.x + R2() * sg.w), side = R2() < 0.5 ? -1 : 1, y = side < 0 ? sg.y - 4 : sg.y + sg.h + 3;
+    if (dIn(x, y) > -(lenOut + 3) || dIn(x, y) < -(lenOut + 16) || !clearAt(x, y, 2)) continue;
+    keep(x, y, 2); extras.push({ kind: "gallows", x: x + 0.5, y: y + 0.5 }); break;
+  }
+  // a monastery: a walled close outside the town, its chapel at the far end facing the gate, the dormitory and a workshop along the sides
+  let monastery = null;
+  const yardPut = (spec, I, want) => { const P = pool(spec.type, spec.rooms, spec.floors);
+    for (let i = 0; i < P.list.length; i++) { const c = facing(P.list[i], want); if (!c || c.w > I.w || c.h > I.h) continue;
+      const xs = [], ys = [], mid = (a, n) => (p, q) => Math.abs(p - a - n / 2) - Math.abs(q - a - n / 2);
+      if (want === "S") ys.push(I.y); else if (want === "N") ys.push(I.y + I.h - c.h); else for (let y = I.y; y + c.h <= I.y + I.h; y++) ys.push(y);
+      if (want === "E") xs.push(I.x); else if (want === "W") xs.push(I.x + I.w - c.w); else for (let x = I.x; x + c.w <= I.x + I.w; x++) xs.push(x);
+      ys.sort(mid(I.y, I.h - c.h)); xs.sort(mid(I.x, I.w - c.w));
+      for (const by of ys) for (const bx of xs) { let ok = true;
+        for (let y = -1; y <= c.h && ok; y++) for (let x = -1; x <= c.w && ok; x++) { const mine = x >= 0 && y >= 0 && x < c.w && y < c.h && c.cells[y * c.w + x], v = at(bx + x, by + y);
+          if (mine) { if (v !== BAILEY || (I.gate && Math.hypot(bx + x + 0.5 - I.gate.x, by + y + 0.5 - I.gate.y) < 5)) ok = false; } else if (v === HOUSE) ok = false; }
+        if (!ok || !c.outs.some(p => at(bx + p.x, by + p.y) === BAILEY)) continue;
+        P.list.splice(i, 1); return put(spec, c, bx, by, want); } }
+    return null; };
+  if (size !== "hamlet" && (big || R2() < 0.35)) {
+    const mw = size === "city" ? 32 : 28, mh = size === "city" ? 24 : 22;
+    for (let k = 0; k < 160 && !monastery; k++) {
+      const p = outAt(R2() * 6.28, 6 + R2.int(0, 10) + mh / 2), x0 = Math.round(p.x - mw / 2), y0 = Math.round(p.y - mh / 2);
+      if (x0 < 3 || y0 < 3 || x0 + mw > cols - 3 || y0 + mh > rows - 3) continue;
+      let ok = true; for (let y = y0 - 2; y < y0 + mh + 2 && ok; y++) for (let x = x0 - 2; x < x0 + mw + 2 && ok; x++) if (at(x, y) !== FREE || dIn(x, y) > -5) ok = false;
+      if (!ok) continue;
+      // the gate on the side nearest a road, and a path out to it
+      let best = null;
+      for (const [dx, dy, gx, gy, want] of [[0, -1, x0 + (mw >> 1) - 1, y0, "S"], [0, 1, x0 + (mw >> 1) - 1, y0 + mh - 1, "N"], [-1, 0, x0, y0 + (mh >> 1) - 1, "E"], [1, 0, x0 + mw - 1, y0 + (mh >> 1) - 1, "W"]]) {
+        let t = 1; while (t < 45 && at(gx + dx * t, gy + dy * t) !== ROAD && at(gx + dx * t + Math.abs(dy) * 2, gy + dy * t + Math.abs(dx) * 2) !== ROAD) { const v = at(gx + dx * t, gy + dy * t); if (v !== FREE && v !== BANK) { t = 99; break; } t++; }
+        if (t < 45 && (!best || t < best.t)) best = { t, dx, dy, gx, gy, want };
+      }
+      if (!best) continue;
+      const { t, dx, dy, gx, gy } = best, I = { x: x0 + 1, y: y0 + 1, w: mw - 2, h: mh - 2, gate: { x: gx + (dy ? 1.5 : 0.5), y: gy + (dy ? 0.5 : 1.5) } };
+      for (let y = y0; y < y0 + mh; y++) for (let x = x0; x < x0 + mw; x++) G[y * cols + x] = x === x0 || y === y0 || x === x0 + mw - 1 || y === y0 + mh - 1 ? WALL : BAILEY;
+      const gate = dy ? { x: gx, y: gy, w: 3, h: 1 } : { x: gx, y: gy, w: 1, h: 3 }; fillR(gate, BAILEY);
+      const path = dy ? { x: gx, y: dy < 0 ? gy - t + 1 : gy + 1, w: 3, h: t - 1, kind: "path" } : { x: dx < 0 ? gx - t + 1 : gx + 1, y: gy, w: t - 1, h: 3, kind: "path" };
+      if (path.w > 0 && path.h > 0) { roads.push(path); fillR(path, ROAD); }
+      monastery = { x: x0, y: y0, w: mw, h: mh, gate, front: best.want };
+      // the chapel against the far wall, facing the gate; the dormitory and a workshop along the sides, facing in
+      // (best.want is the way a door on the gate's side faces; the chapel, at the far end, faces the other way: toward the gate)
+      yardPut({ type: "temple", rooms: 3, floors: 1, label: "Chapel" }, I, { S: "N", N: "S", E: "W", W: "E" }[best.want]);
+      const sides = dy ? ["E", "W"] : ["S", "N"];
+      yardPut({ type: "manor", rooms: 4, floors: 2, label: "Dormitory" }, I, sides[0]) ?? yardPut({ type: "cottage", rooms: 4, floors: 2, label: "Dormitory" }, I, sides[0]);
+      yardPut({ type: "workshop", rooms: 3, floors: 1 }, I, sides[1]);
+    }
+  }
+  // graves round each temple in the town: the yard behind it
+  for (const b of buildings) if (b.type === "temple" && b.label !== "Chapel") for (const y of yards) if (y.of === b.id) y.kind = "graves";
+  if (monastery) { const M = monastery; let gy = null; // and a corner of the close
+    for (const [x, y] of [[M.x + 2, M.y + 2], [M.x + M.w - 9, M.y + 2], [M.x + 2, M.y + M.h - 8], [M.x + M.w - 9, M.y + M.h - 8]]) {
+      let ok = true; for (let yy = y; yy < y + 6 && ok; yy++) for (let xx = x; xx < x + 7 && ok; xx++) if (at(xx, yy) !== BAILEY || (xx >= M.gate.x - 2 && xx < M.gate.x + M.gate.w + 2 && Math.abs(yy - M.gate.y) < 5)) ok = false;
+      if (ok) { gy = { x, y, w: 7, h: 6, kind: "graves" }; break; } }
+    if (gy) yards.push(gy); }
+
   // ---- what is left: inside the town, orchards and paddocks (no bare ground shut in by houses); outside, fields and woods ----
   const fields = [], trees = [];
   const step = 3;
+  // the trees of the climate: palms in the desert and the tropics, pines in the snow and the mountains, willows in a swamp
+  const kindOf = () => ({ desert: "palm", tropical: R2() < 0.55 ? "palm" : null, snow: "pine", mountain: R2() < 0.75 ? "pine" : null, swamp: R2() < 0.5 ? "willow" : null }[climate] ?? null);
+  const tree = t => { const k = kindOf(); if (k) t.kind = k; trees.push(t); };
+  const dens = { desert: 0.25, tropical: 1.8, swamp: 1.3, mountain: 1.1 }[climate] ?? 1;
+  const nearWater = (x, y, d) => { for (let yy = y - d; yy <= y + d; yy += 3) for (let xx = x - d; xx <= x + d; xx += 3) if (at(xx, yy) === WATER) return true; return false; };
   for (let y = 1; y < rows - 1; y += step) for (let x = 1; x < cols - 1; x += step) {
-    if (at(x, y) === PARK) { if (R() < 0.3) trees.push({ x: x + R() * 2, y: y + R() * 2, r: 1.2 + R() * 1.2 }); continue; }
+    if (at(x, y) === PARK) { if (R() < 0.3) tree({ x: x + R() * 2, y: y + R() * 2, r: 1.2 + R() * 1.2 }); continue; }
     if (at(x, y) !== FREE) continue;
     const nearRoad = [[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at(x + dx, y + dy) === ROAD);
-    if (inside(x, y)) { if (!nearRoad && R() < 0.55) trees.push({ x: x + R() * 2, y: y + R() * 2, r: 0.9 + R() * 0.9, fruit: true }); }
+    if (inside(x, y)) { if (!nearRoad && R() < 0.55 * Math.min(1, dens * 1.5)) { const t = { x: x + R() * 2, y: y + R() * 2, r: 0.9 + R() * 0.9 }; if (climate === "desert" || climate === "snow") tree(t); else trees.push({ ...t, fruit: true }); } }
   }
   // fields: strips of crops in blocks outside the houses, the strips running across each block
   const FB = 18;
@@ -658,19 +858,27 @@ export function makeTown(seed, o = {}) {
     let ok = true; for (let yy = y - 1; yy < y + h + 1 && ok; yy++) for (let xx = x - 1; xx < x + w + 1 && ok; xx++) { const g = at(xx, yy); if (g !== FREE || inside(xx, yy)) ok = false; }
     if (!ok) continue;
     if (wall && x < wall.x + wall.w + 4 && x + w > wall.x - 4 && y < wall.y + wall.h + 4 && y + h > wall.y - 4) continue;
-    if (R() < 0.18) { for (let k = 0; k < w * h / 9; k++) trees.push({ x: x + R() * w, y: y + R() * h, r: 1.2 + R() * 1.4 }); continue; } // a wood
+    const woodP = land.has("woods") ? 0.6 : climate === "tropical" ? 0.35 : climate === "desert" ? 0 : 0.18;
+    if (R() < woodP) { for (let k = 0; k < w * h / (land.has("woods") ? 5 : 9); k++) tree({ x: x + R() * w, y: y + R() * h, r: 1.2 + R() * 1.4 }); continue; } // a wood
+    if (climate === "desert" && !nearWater(x + (w >> 1), y + (h >> 1), 18)) continue; // fields only where there is water to bring to them
+    if ((climate === "swamp" || climate === "mountain" || land.has("marsh")) && R2() < 0.45) continue; // less ground worth ploughing
+    if (mounds.some(m => Math.hypot(m.x - x - w / 2, m.y - y - h / 2) < m.r * 0.6) && R2() < 0.5) continue; // a hilltop left as rough pasture
     fields.push({ x, y, w, h, ax: R() < 0.5 ? "x" : "y", crop: R.int(0, 3) });
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) G[yy * cols + xx] = YARD;
   }
-  for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) trees.push({ x, y, r: 1 + R() * 1.6 }); }
-  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made, missing, shape: T_shape, hill: castle?.hill ? { x: castle.x + castle.w / 2, y: castle.y + castle.h / 2, r: Math.max(castle.w, castle.h) * 1.6 } : null, places: townPlaces({ squares, castle, wall, river, sea, buildings }) };
+  for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (R2() < Math.min(1, dens) && at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) tree({ x, y, r: 1 + R() * 1.6 }); }
+  if (dens >= 1 || land.has("woods")) for (let k = 0; k < cols * rows / 260 * (dens * (land.has("woods") ? 2.5 : 1) - 1); k++) { const x = R2() * cols, y = R2() * rows;
+    if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) tree({ x, y, r: 1 + R2() * 1.6 }); }
+  for (const p of ponds) if (p.kind === "oasis") for (let k = 0; k < 12; k++) { const a = R2() * 6.28, d = 1.1 + R2() * 0.6, x = p.x + Math.cos(a) * p.rx * d, y = p.y + Math.sin(a) * p.ry * d;
+    if (at(x | 0, y | 0) === FREE || at(x | 0, y | 0) === BANK) trees.push({ x, y, r: 1.2 + R2() * 0.8, kind: "palm" }); }
+  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made, missing, extras, monastery, guilds, climate, land: [...land], ponds, streams, spans, mounds, rocks, cliff, isle, shape: T_shape, hill: castle?.hill ? { x: castle.x + castle.w / 2, y: castle.y + castle.h / 2, r: Math.max(castle.w, castle.h) * 1.6 } : null, places: townPlaces({ squares, castle, wall, river, sea, buildings, ponds, spans, extras, monastery, guilds }) };
 }
 
 /**
  * The places worth a name on the map: every building that is not a plain house (by its kind: "Inn", "Town hall"…), the market or
  * green, the castle, each gate, the bridge and the quay. Generic names, for the GM to change. [{ x, y, text, kind, id? }]
  */
-function townPlaces({ squares, castle, wall, river, sea, buildings }) {
+function townPlaces({ squares, castle, wall, river, sea, buildings, ponds = [], spans = [], extras = [], monastery = null, guilds = [] }) {
   const out = [];
   for (const b of buildings) if (b.type !== "cottage") out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
   for (const q of squares) out.push({ x: q.x + q.w / 2, y: q.y + q.h / 2, text: q.kind === "green" ? "Village green" : "Market", kind: q.kind });
@@ -678,6 +886,13 @@ function townPlaces({ squares, castle, wall, river, sea, buildings }) {
   if (wall) for (const g of wall.gates) out.push({ x: g.cx, y: g.cy, text: `${g.dir} gate`, kind: "gate" });
   for (const b of river?.bridges ?? []) out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: "Bridge", kind: "bridge" });
   if (sea) out.push({ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y + sea.quay.h / 2, text: "Quay", kind: "quay" });
+  for (const e of extras) out.push({ x: e.x, y: e.y + 3, text: e.kind === "windmill" ? "Windmill" : "Gallows", kind: e.kind });
+  if (monastery) out.push({ x: monastery.x + monastery.w / 2, y: monastery.y + 3, text: "Monastery", kind: "monastery" });
+  for (const g of guilds) out.push({ x: g.x, y: g.y, text: { smithy: "Smiths' Street", workshop: "Craftsmen's Street", alchemist: "Apothecaries' Lane" }[g.trade], kind: "street" });
+  for (const p of ponds) if (p.kind !== "marsh") out.push({ x: p.x, y: p.y, text: p.kind === "oasis" ? "Oasis" : "Lake", kind: "lake" });
+  const named = []; // (one name for a bridge that is in pieces, and for bridges side by side)
+  for (const b of [...spans].sort((p, q) => q.w * q.h - p.w * p.h)) { const x = b.x + b.w / 2, y = b.y + b.h / 2;
+    if (b.w * b.h < 12 || named.some(n => Math.hypot(n.x - x, n.y - y) < 16)) continue; named.push({ x, y }); out.push({ x, y, text: "Bridge", kind: "bridge" }); }
   // the same name twice gets a number ("Inn 1", "Inn 2"), so each can be told apart and renamed
   const n = {}, k = {}; for (const p of out) n[p.text] = (n[p.text] ?? 0) + 1;
   for (const p of out) if (n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = `${p.text} ${k[p.text]}`; }
@@ -725,7 +940,7 @@ export function townWalls(T, R, skip = new Set()) {
       if (!own(x + 1, y)) add(`v:${x + 1}`, y, doors.has(`v:${x + 1}:${y}`));
     }
   }
-  if (T.wall) {
+  if (T.wall || T.castle || T.monastery) { // (a castle's curtain wall and a monastery's wall, in a town without one of its own too)
     const G = T.grid, C = T.cols, isW = (x, y) => x >= 0 && y >= 0 && x < C && y < T.rows && G[y * C + x] === WALL;
     for (let y = R.y; y < R.y + R.h; y++) for (let x = R.x; x < R.x + R.w; x++) {
       if (!isW(x, y)) continue;
@@ -747,6 +962,22 @@ export function townWalls(T, R, skip = new Set()) {
   return out;
 }
 
+/** The colours of the ground, the crops, the roads and the lawns in each climate (the preview uses them too). */
+export const TOWN_PAL = {
+  temperate: { ground: "#6d8b47", speck: ["rgba(90,120,55,.55)", "rgba(130,160,80,.4)", "rgba(70,100,45,.45)"], crops: [["#c9b260", "#b9a050"], ["#8fa652", "#7f9646"], ["#b58f5c", "#a37f4f"], ["#a9b866", "#97a85a"]],
+    prev: "#5f7a40", road: "#9c8662", lawn: "#7fa055", green: "#7c9c50", yard: "#8a7656", garden: "#5f7d3c", hedge: "rgba(70,90,40,.8)" },
+  desert: { ground: "#d4b98a", speck: ["rgba(190,160,110,.5)", "rgba(232,208,165,.5)", "rgba(170,140,95,.35)"], crops: [["#9fb35a", "#8ea24e"], ["#c3b45e", "#b3a452"], ["#7f9a4a", "#718b40"], ["#a9b866", "#97a85a"]],
+    prev: "#cdb184", road: "#c2a674", lawn: "#a7b060", green: "#9aa65a", yard: "#bfa070", garden: "#8f9a52", hedge: "rgba(150,120,80,.8)" },
+  snow: { ground: "#e8edf0", speck: ["rgba(200,212,222,.6)", "rgba(255,255,255,.7)", "rgba(180,195,205,.45)"], crops: [["#e3e6e4", "#d2d7d5"], ["#dfe3df", "#cdd3cd"], ["#e6e4de", "#d4d1ca"], ["#e0e5e2", "#ced5d2"]],
+    prev: "#dfe6ea", road: "#a39b8c", lawn: "#dce4e8", green: "#d3dde2", yard: "#c7c0b3", garden: "#cbd2cd", hedge: "rgba(120,130,125,.8)", snow: true },
+  swamp: { ground: "#566a3a", speck: ["rgba(70,90,50,.6)", "rgba(100,122,62,.45)", "rgba(58,74,44,.5)"], crops: [["#a99b55", "#998b4b"], ["#7f9448", "#71863f"], ["#9a7f52", "#8a7048"], ["#8f9e58", "#80904e"]],
+    prev: "#4e6234", road: "#7f6f52", lawn: "#66804a", green: "#63804a", yard: "#6f6248", garden: "#4f6a36", hedge: "rgba(50,65,35,.8)" },
+  tropical: { ground: "#4f8f3a", speck: ["rgba(60,120,45,.55)", "rgba(110,170,70,.45)", "rgba(40,95,35,.45)"], crops: [["#8fbf52", "#7fae46"], ["#b9c45e", "#a9b452"], ["#6fa848", "#5f983e"], ["#c4b05a", "#b4a04e"]],
+    prev: "#4a8636", road: "#a88b5e", lawn: "#6aa64a", green: "#64a046", yard: "#8a7a52", garden: "#4f8a36", hedge: "rgba(40,90,35,.8)" },
+  mountain: { ground: "#76805e", speck: ["rgba(120,125,110,.5)", "rgba(90,105,70,.5)", "rgba(150,150,140,.35)"], crops: [["#b9a862", "#a99854"], ["#879a52", "#798c48"], ["#a58a5c", "#957b50"], ["#9aa866", "#8b9a5a"]],
+    prev: "#6c7658", road: "#8f846c", lawn: "#7d9058", green: "#78905a", yard: "#857860", garden: "#5f7444", hedge: "rgba(70,80,55,.8)" }
+};
+
 /**
  * Paint a town (or the part R of it: { x, y, w, h } in squares) at `cellPx` pixels a square: grass, fields, gardens and yards,
  * roads, the market, trees, the town wall and its towers, and every roof. All drawn here, from no pack art. Needs a browser canvas.
@@ -761,34 +992,45 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
   const rect = (r, fill) => { g.fillStyle = fill; g.fillRect(r.x * c, r.y * c, r.w * c, r.h * c); };
   const vis = r => r.x < R.x + R.w && r.x + r.w > R.x && r.y < R.y + R.h && r.y + r.h > R.y;
   const speckle = (r, cols, n, s) => { for (let i = 0; i < n; i++) { g.fillStyle = cols[i % cols.length]; const x = (r.x + rnd() * r.w) * c, y = (r.y + rnd() * r.h) * c; g.beginPath(); g.ellipse(x, y, s * c * (0.6 + rnd()), s * c * (0.4 + rnd() * 0.6), rnd() * 3, 0, 6.3); g.fill(); } };
-  // grass
-  rect(R, "#6d8b47");
-  speckle(R, ["rgba(90,120,55,.55)", "rgba(130,160,80,.4)", "rgba(70,100,45,.45)"], Math.round(R.w * R.h * 0.9), 0.35);
+  const P = TOWN_PAL[T.climate] ?? TOWN_PAL.temperate;
+  // the ground: grass, sand, snow...
+  rect(R, P.ground);
+  speckle(R, P.speck, Math.round(R.w * R.h * 0.9), 0.35);
+  // hills: lit from the top left, in shade on the far side
+  for (const m of T.mounds ?? []) { const x = m.x * c, y = m.y * c, r = m.r * c, gr = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+    gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.2)"); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
   if (T.hill) { const h = T.hill, x = h.x * c, y = h.y * c, r = h.r * c, gr = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r); // the hill, lit from the top left
     gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.16)"); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
   // fields: strips of crops with furrows
-  const CROPS = [["#c9b260", "#b9a050"], ["#8fa652", "#7f9646"], ["#b58f5c", "#a37f4f"], ["#a9b866", "#97a85a"]];
+  const CROPS = P.crops;
   for (const f of T.fields) {
     if (!vis(f)) continue;
     const [a, b] = CROPS[f.crop], n = Math.max(2, Math.round((f.ax === "x" ? f.h : f.w) / 3));
     for (let i = 0; i < n; i++) { const t0 = i / n, t1 = (i + 1) / n; g.fillStyle = i % 2 ? a : b; if (f.ax === "x") g.fillRect(f.x * c, (f.y + f.h * t0) * c, f.w * c, f.h * (t1 - t0) * c); else g.fillRect((f.x + f.w * t0) * c, f.y * c, f.w * (t1 - t0) * c, f.h * c); }
     g.strokeStyle = "rgba(60,45,25,.25)"; g.lineWidth = Math.max(1, c * 0.06);
     for (let k = 0.5; k < (f.ax === "x" ? f.h : f.w); k += 0.5) { g.beginPath(); if (f.ax === "x") { g.moveTo(f.x * c, (f.y + k) * c); g.lineTo((f.x + f.w) * c, (f.y + k) * c); } else { g.moveTo((f.x + k) * c, f.y * c); g.lineTo((f.x + k) * c, (f.y + f.h) * c); } g.stroke(); }
-    g.strokeStyle = "rgba(70,90,40,.8)"; g.lineWidth = Math.max(1, c * 0.12); g.strokeRect(f.x * c, f.y * c, f.w * c, f.h * c); // a hedge round it
+    g.strokeStyle = P.hedge; g.lineWidth = Math.max(1, c * 0.12); g.strokeRect(f.x * c, f.y * c, f.w * c, f.h * c); // a hedge round it
   }
   // gardens (beds in rows) and yards (trodden earth), with a fence round each plot
   for (const y of T.yards) {
     if (!vis(y)) continue;
+    if (y.kind === "graves") { // a graveyard: grass, rows of headstones, a low wall round it
+      rect(y, P.green); speckle(y, P.speck, Math.round(y.w * y.h), 0.25);
+      for (let yy = y.y + 1; yy < y.y + y.h - 0.6; yy += 1.4) for (let xx = y.x + 0.8; xx < y.x + y.w - 0.6; xx += 1.2) { if (rnd() < 0.25) continue;
+        g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect((xx + 0.08) * c, (yy + 0.1) * c, c * 0.5, c * 0.3);
+        g.fillStyle = rnd() < 0.2 ? "#8b8478" : "#a6a094"; g.fillRect(xx * c, yy * c, c * 0.5, c * 0.28); }
+      g.strokeStyle = "#7d776c"; g.lineWidth = Math.max(1, c * 0.18); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c); continue;
+    }
     if (y.kind === "garden") {
-      rect(y, "#5f7d3c");
+      rect(y, P.garden);
       const along = y.w >= y.h ? "y" : "x"; g.fillStyle = "#6b5236";
       for (let k = 0.6; k < (along === "y" ? y.w : y.h) - 0.4; k += 1.2) { if (along === "y") g.fillRect((y.x + k) * c, (y.y + 0.5) * c, c * 0.55, (y.h - 1) * c); else g.fillRect((y.x + 0.5) * c, (y.y + k) * c, (y.w - 1) * c, c * 0.55); }
       speckle({ x: y.x + 0.5, y: y.y + 0.5, w: y.w - 1, h: y.h - 1 }, ["rgba(110,150,70,.9)", "rgba(80,130,55,.9)"], Math.round(y.w * y.h * 1.5), 0.18);
-    } else { rect(y, "#8a7656"); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2); }
+    } else { rect(y, P.yard); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2); }
     g.strokeStyle = "#5a4630"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c);
   }
   // parks: mown lawn
-  { const G = T.grid, C = T.cols; g.fillStyle = "#7fa055";
+  { const G = T.grid, C = T.cols; g.fillStyle = P.lawn;
     for (let y = Math.max(0, R.y); y < Math.min(T.rows, R.y + R.h); y++) for (let x = Math.max(0, R.x); x < Math.min(C, R.x + R.w); x++) if (G[y * C + x] === PARK) g.fillRect(x * c, y * c, c + 0.5, c + 0.5); }
   // the river: muddy banks, the water darker in the middle, ripples
   const RV = T.river;
@@ -817,6 +1059,41 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
       if ((SE.side > 0 ? y < e + 1 : y > e - 1) || x < R.x - 2 || x > R.x + R.w + 2 || y < R.y - 2 || y > R.y + R.h + 2) continue;
       const l = 0.8 + rnd() * 1.4; g.beginPath(); g.moveTo((x - l / 2) * c, y * c); g.quadraticCurveTo(x * c, (y - 0.3) * c, (x + l / 2) * c, y * c); g.stroke(); }
   }
+  // an island's water: everything outside its shore, a beach along it
+  if (T.isle) { const pts = T.isle.pts, ring = (grow) => { const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length, my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+      g.moveTo((mx + (pts[0].x - mx) * grow) * c, (my + (pts[0].y - my) * grow) * c); for (const p of pts) g.lineTo((mx + (p.x - mx) * grow) * c, (my + (p.y - my) * grow) * c); g.closePath(); };
+    const all = () => { g.rect(R.x * c, R.y * c, R.w * c, R.h * c); };
+    g.beginPath(); all(); ring(1.04); g.fillStyle = "#c9b27a"; g.fill("evenodd"); // the beach
+    g.beginPath(); all(); ring(1.07); g.fillStyle = "#4f8396"; g.fill("evenodd");
+    g.beginPath(); all(); ring(1.16); g.fillStyle = "#3b6e86"; g.fill("evenodd");
+    g.beginPath(); all(); ring(1.3); g.fillStyle = "#2f5f78"; g.fill("evenodd");
+    g.strokeStyle = "rgba(225,240,245,.5)"; g.lineWidth = Math.max(1, c * 0.1); g.beginPath(); ring(1.07); g.stroke(); }
+  // lakes, ponds, an oasis, marsh pools: a bank, the shallows, deeper water in the middle; reeds round a marsh pool
+  for (const p of T.ponds ?? []) { if (!vis({ x: p.x - p.rx - 2, y: p.y - p.ry - 2, w: p.rx * 2 + 4, h: p.ry * 2 + 4 })) continue;
+    const path = k => { g.beginPath(); p.pts.forEach((q, i) => { const x = (p.x + (q.x - p.x) * k) * c, y = (p.y + (q.y - p.y) * k) * c; if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.closePath(); };
+    const marsh = p.kind === "marsh";
+    g.lineJoin = "round"; path(1); g.strokeStyle = marsh ? "#55603a" : P.snow ? "#b9c2c6" : p.kind === "oasis" ? "#b59c6a" : "#7a6a48"; g.lineWidth = c * 1.6; g.stroke();
+    path(1); g.fillStyle = marsh ? "#4d6a5e" : P.snow ? "#a9c4d2" : "#4f8396"; g.fill();
+    path(0.7); g.fillStyle = marsh ? "#3f5a52" : P.snow ? "#c9dbe4" : "#3b6e86"; g.fill(); // (frozen over, in the snow)
+    if (!marsh && !P.snow) { path(0.4); g.fillStyle = "#2f5f78"; g.fill(); }
+    if (marsh || p.kind === "oasis") { g.strokeStyle = marsh ? "rgba(120,130,70,.9)" : "rgba(90,130,60,.9)"; g.lineWidth = Math.max(1, c * 0.06);
+      for (let k = 0; k < p.pts.length * 3; k++) { const q = p.pts[(rnd() * p.pts.length) | 0], f = 0.9 + rnd() * 0.25, x = (p.x + (q.x - p.x) * f) * c, y = (p.y + (q.y - p.y) * f) * c;
+        for (let j = 0; j < 3; j++) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rnd() - 0.5) * c * 0.6, y - c * (0.4 + rnd() * 0.4)); g.stroke(); } } } }
+  // a stream into the river
+  for (const st of T.streams ?? []) { const line = () => { g.beginPath(); st.pts.forEach((q, i) => (i ? g.lineTo(q.x * c, q.y * c) : g.moveTo(q.x * c, q.y * c))); };
+    g.lineJoin = g.lineCap = "round"; line(); g.strokeStyle = "#7a6a48"; g.lineWidth = (st.w + 1.4) * c; g.stroke();
+    line(); g.strokeStyle = P.snow ? "#b5cdd9" : "#4f8396"; g.lineWidth = st.w * c; g.stroke(); line(); g.strokeStyle = P.snow ? "#cddde5" : "#3d6478"; g.lineWidth = st.w * 0.5 * c; g.stroke(); g.lineCap = "butt"; }
+  // a cliff: the rock face, lit along its top edge, its shadow on the low ground, fallen rock below
+  if (T.cliff) { const { ys, side } = T.cliff, edgeAt = (d) => { g.beginPath(); ys.forEach((y, x) => (x ? g.lineTo(x * c, (y + side * d) * c) : g.moveTo(0, (y + side * d) * c))); };
+    edgeAt(1.2); for (let x = ys.length - 1; x >= 0; x--) g.lineTo(x * c, (ys[x] + side * 4.5) * c); g.closePath(); g.fillStyle = "rgba(0,0,0,.18)"; g.fill(); // shadow
+    edgeAt(-1.2); for (let x = ys.length - 1; x >= 0; x--) g.lineTo(x * c, (ys[x] + side * 1.3) * c); g.closePath(); g.fillStyle = "#6e6a62"; g.fill();
+    g.strokeStyle = "rgba(40,36,32,.5)"; g.lineWidth = Math.max(1, c * 0.06);
+    for (let x = 0.5; x < ys.length - 1; x += 0.7) { const y = ys[Math.floor(x)]; g.beginPath(); g.moveTo(x * c, (y - side * 1.1) * c); g.lineTo((x + (rnd() - 0.5) * 0.5) * c, (y + side * 1.2) * c); g.stroke(); }
+    edgeAt(-1.2); g.strokeStyle = "rgba(230,225,210,.6)"; g.lineWidth = Math.max(1, c * 0.12); g.stroke(); }
+  for (const k of T.rocks ?? []) { if (!vis({ x: k.x - k.r, y: k.y - k.r, w: k.r * 2, h: k.r * 2 })) continue;
+    g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse((k.x + k.r * 0.25) * c, (k.y + k.r * 0.3) * c, k.r * c, k.r * 0.8 * c, 0, 0, 6.3); g.fill();
+    g.fillStyle = P.snow ? "#9aa0a4" : "#8a867c"; g.beginPath(); g.ellipse(k.x * c, k.y * c, k.r * c, k.r * 0.8 * c, rnd() * 3, 0, 6.3); g.fill();
+    g.fillStyle = P.snow ? "rgba(255,255,255,.8)" : "rgba(255,255,255,.18)"; g.beginPath(); g.ellipse((k.x - k.r * 0.2) * c, (k.y - k.r * 0.25) * c, k.r * 0.55 * c, k.r * 0.4 * c, 0, 0, 6.3); g.fill(); }
   // a castle's bailey: trodden earth and gravel
   const K = T.castle;
   if (K && vis(K)) { rect(K, "#8f7d5e"); speckle(K, ["rgba(120,105,80,.55)", "rgba(165,150,120,.45)", "rgba(100,90,70,.4)"], Math.round(K.w * K.h * 1.3), 0.22); }
@@ -838,23 +1115,26 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
       g.fillStyle = "#4a3520"; for (let y = r.y + 0.5; y < r.y + r.h; y += 2) for (const x of [r.x + 0.05, r.x + r.w - 0.3]) g.fillRect(x * c, y * c, 0.25 * c, 0.25 * c);
       continue;
     }
-    g.save(); g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = c * 0.4; rect(r, "#9c8662"); g.restore();
+    g.save(); g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = c * 0.4; rect(r, P.road); g.restore();
     speckle(r, ["rgba(120,100,70,.5)", "rgba(170,150,115,.45)"], Math.round(r.w * r.h * 1.4), 0.22);
     if (r.kind === "main") { g.strokeStyle = "rgba(90,72,48,.45)"; g.lineWidth = Math.max(1, c * 0.12); const hz = r.w > r.h;
       for (const f of [0.35, 0.65]) { g.beginPath(); if (hz) { g.moveTo(r.x * c, (r.y + r.h * f) * c); g.lineTo((r.x + r.w) * c, (r.y + r.h * f) * c); } else { g.moveTo((r.x + r.w * f) * c, r.y * c); g.lineTo((r.x + r.w * f) * c, (r.y + r.h) * c); } g.stroke(); } }
   }
   // the bridge: stone, a parapet each side, cutwaters where the piers meet the stream
-  for (const b of RV?.bridges ?? []) {
-    if (!vis(b)) continue;
+  for (const b0 of [...(RV?.bridges ?? []), ...(T.spans ?? [])]) {
+    if (!vis(b0)) continue;
+    const up = b0.h > b0.w; let b = b0; // (one running north and south: drawn as one running east and west, turned)
+    if (up) { g.save(); g.translate(b0.x * c, b0.y * c); g.rotate(Math.PI / 2); g.translate(0, -b0.w * c); b = { x: 0, y: 0, w: b0.h, h: b0.w }; }
     g.fillStyle = "#8d877c"; g.fillRect(b.x * c, b.y * c, b.w * c, b.h * c);
     g.strokeStyle = "rgba(60,55,50,.35)"; g.lineWidth = Math.max(1, c * 0.05);
     for (let x = b.x + 0.5; x < b.x + b.w; x += 0.5) { g.beginPath(); g.moveTo(x * c, b.y * c); g.lineTo(x * c, (b.y + b.h) * c); g.stroke(); }
     g.fillStyle = "#6c675e"; for (const y of [b.y - 0.35, b.y + b.h]) g.fillRect((b.x - 0.3) * c, y * c, (b.w + 0.6) * c, 0.35 * c);
     g.fillStyle = "#6c675e"; for (let x = b.x + 1.5; x < b.x + b.w - 1; x += 2.5) for (const [y, d] of [[b.y - 0.35, -1], [b.y + b.h + 0.35, 1]]) { g.beginPath(); g.moveTo((x - 0.45) * c, y * c); g.lineTo(x * c, (y + d * 0.6) * c); g.lineTo((x + 0.45) * c, y * c); g.fill(); }
+    if (up) g.restore();
   }
   for (const s of T.squares) {
     if (!vis(s)) continue;
-    if (s.kind === "green") { rect(s, "#7c9c50"); speckle(s, ["rgba(140,175,90,.6)"], s.w * s.h, 0.3); continue; }
+    if (s.kind === "green") { rect(s, P.green); speckle(s, ["rgba(140,175,90,.6)"], s.w * s.h, 0.3); continue; }
     rect(s, "#8f8a80");
     const st = 0.5; // cobbles, half a square each
     for (let y = s.y; y < s.y + s.h; y += st) for (let x = s.x + ((y / st) % 2 ? st / 2 : 0) - st; x < s.x + s.w; x += st) {
@@ -866,6 +1146,22 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
   }
   // trees: a shadow, the crown, a lit side
   const tree = t => { const x = t.x * c, y = t.y * c, r = t.r * c;
+    if (t.kind === "palm") { // a palm: fronds out from the crown
+      g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.arc(x + r * 0.3, y + r * 0.35, r * 0.8, 0, 6.3); g.fill();
+      const n = 7, a0 = rnd() * 6.28; for (let k = 0; k < n; k++) { const a = a0 + k * 6.283 / n, ex = x + Math.cos(a) * r, ey = y + Math.sin(a) * r;
+        g.strokeStyle = k % 2 ? "#4f7f34" : "#5f9440"; g.lineWidth = Math.max(1, r * 0.32); g.lineCap = "round"; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a + 0.3) * r * 0.6, y + Math.sin(a + 0.3) * r * 0.6, ex, ey); g.stroke(); }
+      g.lineCap = "butt"; g.fillStyle = "#6b5232"; g.beginPath(); g.arc(x, y, r * 0.16, 0, 6.3); g.fill(); return; }
+    if (t.kind === "pine") { // a pine: a dark star of needles, snow on it in the snow
+      g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(x + r * 0.3, y + r * 0.35, r * 0.9, 0, 6.3); g.fill();
+      for (const [k, col] of [[1, "#2f4a2c"], [0.68, "#3b5a34"], [0.36, "#4a6b3e"]]) { g.fillStyle = col; g.beginPath();
+        for (let i = 0; i < 16; i++) { const a = i * 6.283 / 16, d = (i % 2 ? 0.55 : 1) * r * k; g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); } g.closePath(); g.fill(); }
+      if (T.climate === "snow") { g.fillStyle = "rgba(245,248,250,.75)"; for (let i = 0; i < 4; i++) { g.beginPath(); g.arc(x + (rnd() - 0.6) * r * 0.9, y + (rnd() - 0.6) * r * 0.9, r * (0.18 + rnd() * 0.15), 0, 6.3); g.fill(); } }
+      return; }
+    if (t.kind === "willow") { // a willow: a drooping, ragged crown
+      g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.arc(x + r * 0.25, y + r * 0.3, r, 0, 6.3); g.fill();
+      g.fillStyle = "#56703a"; g.beginPath(); for (let i = 0; i < 20; i++) { const a = i * 6.283 / 20, d = r * (0.8 + rnd() * 0.25); g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d); } g.closePath(); g.fill();
+      g.strokeStyle = "rgba(140,160,90,.6)"; g.lineWidth = Math.max(1, r * 0.06); for (let i = 0; i < 10; i++) { const a = rnd() * 6.28; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * r * 0.9, y + Math.sin(a) * r * 0.9); g.stroke(); }
+      return; }
     g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.arc(x + r * 0.25, y + r * 0.3, r, 0, 6.3); g.fill();
     g.fillStyle = t.fruit ? "#4f7a35" : "#3d6330"; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
     for (let k = 0; k < 5; k++) { g.fillStyle = t.fruit ? "rgba(120,165,80,.55)" : "rgba(95,140,70,.5)"; g.beginPath(); g.arc(x - r * 0.3 + rnd() * r * 0.4, y - r * 0.3 + rnd() * r * 0.4, r * (0.3 + rnd() * 0.25), 0, 6.3); g.fill(); }
@@ -883,8 +1179,24 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     g.restore();
   }
   for (const t of T.trees) if (t.x + t.r > R.x && t.x - t.r < R.x + R.w && t.y + t.r > R.y && t.y - t.r < R.y + R.h) tree(t);
+  for (const e of T.extras ?? []) { if (!vis({ x: e.x - 6, y: e.y - 6, w: 12, h: 12 })) continue; const x = e.x * c, y = e.y * c;
+    if (e.kind === "windmill") { // a post mill: a round stone base, the timber body, four sails of lattice
+      g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(x + c * 0.4, y + c * 0.5, c * 1.7, 0, 6.3); g.fill();
+      g.fillStyle = "#9d968a"; g.beginPath(); g.arc(x, y, c * 1.7, 0, 6.3); g.fill(); g.strokeStyle = "#5d574e"; g.lineWidth = Math.max(1, c * 0.1); g.stroke();
+      g.fillStyle = T.climate === "snow" ? "#dfe4e8" : "#7a5634"; g.beginPath(); g.arc(x, y, c * 1.05, 0, 6.3); g.fill();
+      g.save(); g.translate(x, y); g.rotate(e.a);
+      for (let k = 0; k < 4; k++) { g.rotate(Math.PI / 2); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(c * 0.4, -c * 0.25 + c * 0.25, c * 4.4, c * 0.9);
+        g.fillStyle = "#d9cdb4"; g.fillRect(c * 0.4, -c * 0.45, c * 4.4, c * 0.9); g.strokeStyle = "#6a5236"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(c * 0.4, -c * 0.45, c * 4.4, c * 0.9);
+        for (let t = 1; t < 4.4; t += 0.75) { g.beginPath(); g.moveTo(c * (0.4 + t), -c * 0.45); g.lineTo(c * (0.4 + t), c * 0.45); g.stroke(); } }
+      g.fillStyle = "#4a3620"; g.beginPath(); g.arc(0, 0, c * 0.35, 0, 6.3); g.fill(); g.restore();
+    } else if (e.kind === "gallows") { // a low mound, two posts and the beam, a rope
+      g.fillStyle = "rgba(60,45,30,.35)"; g.beginPath(); g.ellipse(x, y, c * 1.8, c * 1.4, 0, 0, 6.3); g.fill();
+      g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(x - c * 1.2 + c * 0.3, y - c * 0.15 + c * 0.35, c * 2.4, c * 0.3);
+      g.fillStyle = "#5a3e24"; g.fillRect(x - c * 1.2, y - c * 0.15, c * 2.4, c * 0.3); for (const dx of [-1.2, 0.9]) g.fillRect(x + dx * c, y - c * 0.3, c * 0.35, c * 0.6);
+      g.strokeStyle = "#b9a37a"; g.lineWidth = Math.max(1, c * 0.06); g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + c * 0.6); g.stroke(); g.beginPath(); g.arc(x, y + c * 0.75, c * 0.15, 0, 6.3); g.stroke();
+    } }
   // the town wall: dressed stone with a walk along the top, round towers with conical roofs
-  if (T.wall) {
+  if (T.wall || T.castle || T.monastery) { // (a castle's curtain wall and a monastery's wall, in a town without one of its own too)
     const G = T.grid, C = T.cols;
     for (let y = Math.max(0, R.y); y < Math.min(T.rows, R.y + R.h); y++) for (let x = Math.max(0, R.x); x < Math.min(C, R.x + R.w); x++) if (G[y * C + x] === WALL) {
       g.fillStyle = "#86827a"; g.fillRect(x * c, y * c, c + 0.5, c + 0.5);
@@ -898,7 +1210,7 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
       if (!isW(x - 1, y)) { g.moveTo(x * c, y * c); g.lineTo(x * c, (y + 1) * c); } if (!isW(x + 1, y)) { g.moveTo((x + 1) * c, y * c); g.lineTo((x + 1) * c, (y + 1) * c); }
     }
     g.stroke();
-    const w = T.wall;
+    const w = T.wall ?? { towers: [], gates: [] };
     if (K) { // the castle's well
       const wx = K.well.x * c, wy = K.well.y * c; g.fillStyle = "#6f6a62"; g.beginPath(); g.arc(wx, wy, c * 0.9, 0, 6.3); g.fill(); g.fillStyle = "#2c3f52"; g.beginPath(); g.arc(wx, wy, c * 0.55, 0, 6.3); g.fill(); }
     for (const gt of w.gates ?? []) { // the gatehouse: a slate roof over the passage, with a ridge along it
@@ -924,6 +1236,8 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     if (skip.has(b.id) || !hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
     const Ls = townBuildingLayouts(b), rc = bakeRoof(Ls[0], { cellPx: c, style: b.roofStyle, seed: Math.floor(hash01(b.seed) * 1e6) + 1, chimneys: true, more: Ls.slice(1) });
     g.drawImage(rc, b.ox * c, b.oy * c);
+    if (T.climate === "snow") { g.fillStyle = "rgba(244,247,250,.62)"; // snow lying on the roof
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect((b.x + x) * c, (b.y + y) * c, c + 0.5, c + 0.5); }
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
   return cv;

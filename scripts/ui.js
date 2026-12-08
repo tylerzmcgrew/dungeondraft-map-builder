@@ -15,7 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
-import { makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
+import { makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
@@ -1416,7 +1416,7 @@ export function mountBuilder(root, ctx) {
   const paintPack = a => { if (!a) return null; const out = []; for (let i = 0; i < a.length;) { let j = i; while (j < a.length && a[j] === a[i]) j++; out.push(`${a[i]}:${j - i}`); i = j; } return out.join(","); };
   const paintUnpack = (str, n) => { if (!str) return null; const a = new Uint8Array(n); let i = 0; for (const r of str.split(",")) { const [v, k] = r.split(":").map(Number); a.fill(v, i, Math.min(n, i + k)); i += k; } return a; };
   const TOWN_BRUSHES = [[1, "Market", "a cobbled square", "#c9c3b4"], [2, "Rich quarter", "manors, big houses, room between them", "#e8c35a"], [3, "Poor quarter", "small houses in tight rows", "#b06a3c"], [4, "Park", "lawn and trees, no houses", "#8fd060"], [0, "Rub out", null, null]];
-  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, paint: t.paint ? { size: t.size, runs: paintPack(t.paint) } : null })); };
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
   // your own building types (made by hand, or by an AI in a theme): they can be put in a town as well
   const townKits = () => { const out = new Map();
     try { for (const st of JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]")) if (st.kit?.id) out.set(st.kit.id, st.kit.name ?? st.name ?? st.kit.id); } catch (e) { /* ignore */ }
@@ -1424,12 +1424,12 @@ export function mountBuilder(root, ctx) {
     return out; };
   const townMust = t => t.must ?? townDefaults(t.size, t.walls === "auto" ? t.size === "town" || t.size === "city" : !!t.walls);
   function townMake() { const t = S.town;
-    t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, shape: t.shape, must: townMust(t), names: Object.fromEntries(townKits()), paint: t.paint }); townSave(); }
+    t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: townMust(t), names: Object.fromEntries(townKits()), paint: t.paint }); townSave(); }
   function townOpen() {
     const o = townLoad() ?? {};
     const size = o.size ?? "village", Z = TOWN_SIZES[size] ?? TOWN_SIZES.village;
-    S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", shape: o.shape ?? "auto", must: o.must ?? null, labels: o.labels ?? true, seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
-      paint: o.paint?.size === size ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6 };
+    S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", shape: o.shape ?? "auto", climate: o.climate ?? "temperate", land: o.land ?? [], must: o.must ?? null, labels: o.labels ?? true, seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
+      paint: o.paint?.size === size && o.paint.cols === Z.cols ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6 };
     townMake(); drawLeft(); draw();
   }
   function townClose() { S.town = null; drawLeft(); draw(); }
@@ -1446,26 +1446,35 @@ export function mountBuilder(root, ctx) {
     canvas.style.width = `${T.cols * cell}px`; canvas.style.height = `${T.rows * cell}px`;
     const g = canvas.getContext("2d"); g.setTransform(dpr * cell, 0, 0, dpr * cell, 0, 0); // drawn in squares
     const px = 1 / cell;
-    g.fillStyle = "#5f7a40"; g.fillRect(0, 0, T.cols, T.rows);
-    for (const f of T.fields) { g.fillStyle = ["#b9a556", "#88a04e", "#a88757", "#9db262"][f.crop]; g.fillRect(f.x, f.y, f.w, f.h); }
-    for (const y of T.yards) { g.fillStyle = y.kind === "garden" ? "#557236" : "#7c6a4e"; g.fillRect(y.x, y.y, y.w, y.h); g.strokeStyle = "rgba(60,45,30,.6)"; g.lineWidth = px; g.strokeRect(y.x, y.y, y.w, y.h); }
-    g.fillStyle = "#79994f"; for (let i = 0; i < T.cols * T.rows; i++) if (T.grid[i] === 10) g.fillRect(i % T.cols, (i / T.cols) | 0, 1.02, 1.02); // parks
+    const P = TOWN_PAL[T.climate] ?? TOWN_PAL.temperate;
+    g.fillStyle = P.prev; g.fillRect(0, 0, T.cols, T.rows);
+    for (const m of T.mounds ?? []) { const gr = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r); gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.2)"); g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.3); g.fill(); }
+    for (const f of T.fields) { g.fillStyle = P.crops[f.crop][1]; g.fillRect(f.x, f.y, f.w, f.h); }
+    if (T.isle) { g.beginPath(); g.rect(0, 0, T.cols, T.rows); T.isle.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fillStyle = "#3f6a80"; g.fill("evenodd"); }
+    for (const p of T.ponds ?? []) { g.beginPath(); p.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath(); g.fillStyle = p.kind === "marsh" ? "#4d6a5e" : P.snow ? "#b5cdd9" : "#3f6a80"; g.fill(); }
+    for (const st of T.streams ?? []) { g.beginPath(); st.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.strokeStyle = "#3f6a80"; g.lineWidth = st.w; g.lineJoin = "round"; g.stroke(); }
+    if (T.cliff) { g.fillStyle = "#6e6a62"; for (let x = 0; x < T.cols; x++) { const y = T.cliff.ys[x]; g.fillRect(x, y - 1.2, 1.02, 2.4); } }
+    for (const k of T.rocks ?? []) { g.fillStyle = "#8a867c"; g.beginPath(); g.arc(k.x, k.y, k.r, 0, 6.3); g.fill(); }
+    for (const e of T.extras ?? []) { g.fillStyle = e.kind === "windmill" ? "#d9cdb4" : "#5a3e24"; g.beginPath(); g.arc(e.x, e.y, e.kind === "windmill" ? 1.8 : 1, 0, 6.3); g.fill(); }
+    for (const y of T.yards) { g.fillStyle = y.kind === "graves" ? "#9a9a8a" : y.kind === "garden" ? P.garden : P.yard; g.fillRect(y.x, y.y, y.w, y.h); g.strokeStyle = "rgba(60,45,30,.6)"; g.lineWidth = px; g.strokeRect(y.x, y.y, y.w, y.h); }
+    g.fillStyle = P.lawn; for (let i = 0; i < T.cols * T.rows; i++) if (T.grid[i] === 10) g.fillRect(i % T.cols, (i / T.cols) | 0, 1.02, 1.02); // parks
     if (T.river) { g.fillStyle = "#3f6a80"; g.beginPath(); T.river.rows.forEach(([a], y) => (y ? g.lineTo(a, y) : g.moveTo(a, 0))); g.lineTo(T.river.rows[T.rows - 1][0], T.rows);
       g.lineTo(T.river.rows[T.rows - 1][1], T.rows); for (let y = T.rows - 1; y >= 0; y--) g.lineTo(T.river.rows[y][1], y); g.closePath(); g.fill(); }
     if (T.sea) { const fy = T.sea.side > 0 ? T.rows : 0; g.fillStyle = "#3f6a80"; g.beginPath(); T.sea.edge.forEach((e, x) => (x ? g.lineTo(x, e) : g.moveTo(0, e))); g.lineTo(T.cols, fy); g.lineTo(0, fy); g.closePath(); g.fill(); }
     if (T.hill) { const gr = g.createRadialGradient(T.hill.x - T.hill.r * 0.25, T.hill.y - T.hill.r * 0.25, 0, T.hill.x, T.hill.y, T.hill.r); // the hill: lit from the top left
       gr.addColorStop(0, "rgba(255,240,190,.22)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.18)"); g.fillStyle = gr; g.beginPath(); g.arc(T.hill.x, T.hill.y, T.hill.r, 0, 6.3); g.fill(); }
     if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
-    for (const r of T.roads) { g.fillStyle = r.kind === "quay" ? "#9a958a" : r.kind === "pier" ? "#8a6a44" : "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
+    for (const r of T.roads) { g.fillStyle = r.kind === "quay" ? "#9a958a" : r.kind === "pier" ? "#8a6a44" : P.road; g.fillRect(r.x, r.y, r.w, r.h); }
+    g.fillStyle = "#8d877c"; for (const b of T.spans ?? []) g.fillRect(b.x, b.y, b.w, b.h);
     for (const b of T.sea?.boats ?? []) { g.fillStyle = "#7a5230"; g.beginPath(); g.ellipse(b.x, b.y, b.len / 2, b.w / 2, b.a, 0, 6.3); g.fill(); }
-    for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
-    for (const tr of T.trees) { g.fillStyle = tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
-    if (T.wall) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
-      g.fillStyle = "#4f5462"; for (const gt of T.wall.gates ?? []) if (gt.roof) g.fillRect(gt.roof.x, gt.roof.y, gt.roof.w, gt.roof.h);
-      for (const tw of [...T.wall.towers, ...(T.wall.gates ?? []).flatMap(gt => gt.towers ?? []), ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
+    for (const s of T.squares) { g.fillStyle = s.kind === "green" ? P.green : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
+    for (const tr of T.trees) { g.fillStyle = tr.kind === "palm" ? "#5f9440" : tr.kind === "pine" ? "#2f4a2c" : tr.kind === "willow" ? "#56703a" : tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
+    if (T.wall || T.castle || T.monastery) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
+      g.fillStyle = "#4f5462"; for (const gt of T.wall?.gates ?? []) if (gt.roof) g.fillRect(gt.roof.x, gt.roof.y, gt.roof.w, gt.roof.h);
+      for (const tw of [...(T.wall?.towers ?? []), ...(T.wall?.gates ?? []).flatMap(gt => gt.towers ?? []), ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
     for (const b of T.buildings) {
       const on = t.picked.has(b.id);
-      g.fillStyle = on ? "#e8c35a" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
+      g.fillStyle = on ? "#e8c35a" : T.climate === "snow" ? "#d9dee2" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02);
       if (on || b.id === t.hover) { g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.8)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
     }
@@ -1609,7 +1618,7 @@ export function mountBuilder(root, ctx) {
     const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
     return [
       wzHead("Lay out the town"),
-      el("div", { class: "wz-subheader" }, "Choose its size, wall and water. Press New town until you like the map on the right."),
+      el("div", { class: "wz-subheader" }, "Choose its size, shape, wall, water, climate and land. Press New town until you like the map on the right."),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { if (t.size !== k) t.paint = null; t.size = k; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Shape"),
@@ -1617,7 +1626,11 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Water"),
-        el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"], ["coast", "Coast", "the sea along one side, a quay and jetties"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_WATERS).map(([v, [a, b]]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Climate"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_CLIMATES).map(([v, [a, b]]) => tile(a, b, t.climate === v, () => { t.climate = v; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "The land round it (any of them)"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_LAND).map(([v, [a, b]]) => tile(a, b, t.land.includes(v), () => { t.land = t.land.includes(v) ? t.land.filter(k => k !== v) : [...t.land, v]; townReset(); })))),
       townMustPanel(),
       el("label", { class: "ddmb-inline" }, el("input", { type: "checkbox", checked: t.labels !== false, onchange: e => { t.labels = e.target.checked; townSave(); draw(); } }), " Show the names of places on the map"),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
