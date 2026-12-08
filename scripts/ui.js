@@ -9,7 +9,7 @@
  */
 import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
-import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS } from "./layout.js";
+import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
 import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf, BUNDLE_SIZES, guessGroups } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
@@ -244,7 +244,8 @@ export function mountBuilder(root, ctx) {
     const box = right.getBoundingClientRect();
     // while editing a room, a corridor or a room's objects the view zooms in on it; otherwise it shows the whole map (times the zoom buttons)
     let fb = null;
-    if (S.edit || S.oedit) { const r = L.rooms[(S.edit ?? S.oedit).id]; if (r) fb = S.edit ? [r.x - 2, r.y - 2, r.x + r.w + 2, r.y + r.h + 2] : [r.x - 1, r.y - 1, r.x + r.w + 1, r.y + r.h + 1]; }
+    if (S.oedit?.wall) fb = S.oedit.wall.fb; // (the view holds still while a wall is dragged)
+    else if (S.edit || S.oedit) { const r = L.rooms[(S.edit ?? S.oedit).id]; if (r) { const b = ownBox(r); fb = [b.x - 2, b.y - 2, b.x + b.w + 2, b.y + b.h + 2]; if (S.oedit) S.oedit.fb = fb; } }
     else if (S.cedit) { const P = L.paths?.[S.cedit.i]; if (P?.length) { const xs = P.map(c => c.x), ys = P.map(c => c.y); fb = [Math.min(...xs) - 3, Math.min(...ys) - 3, Math.max(...xs) + 4, Math.max(...ys) + 4]; } }
     const zoomed = !!fb;
     const view = fb ? { x0: Math.max(0, fb[0]), y0: Math.max(0, fb[1]), x1: Math.min(L.cols, fb[2]), y1: Math.min(L.rows, fb[3]) } : { x0: 0, y0: 0, x1: L.cols, y1: L.rows };
@@ -353,6 +354,13 @@ export function mountBuilder(root, ctx) {
     }
     g.font = `bold ${Math.max(10, cell * 0.8)}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
     for (const r of L.rooms) { g.fillStyle = "rgba(0,0,0,.55)"; const lx = (r.lab?.x ?? r.x + r.w / 2) * cell, ly = (r.lab?.y ?? r.y + r.h / 2) * cell; g.fillText((S.plan.rooms[r.id]?.locked ? "\u{1F512}" : "") + String(r.id + 1), lx + 1, ly + 1); g.fillStyle = S.linkFrom === r.id ? "#ffe066" : "#fff"; g.fillText(String(r.id + 1), lx, ly); }
+    // the room view: the room's outline, and a handle on each wall to drag it
+    if (S.oedit && S.plan.rooms[S.oedit.id]) {
+      const pr = S.plan.rooms[S.oedit.id];
+      g.strokeStyle = "rgba(255,224,102,.8)"; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(pr.x * cell, pr.y * cell, pr.w * cell, pr.h * cell); g.setLineDash([]);
+      for (const hd of wallHandles()) { const on = S.oedit.wall?.side === hd.side; g.fillStyle = on ? "#ff8a3d" : "#ffe066"; g.strokeStyle = "#222"; g.lineWidth = 1.5;
+        const hw = hd.side === "N" || hd.side === "S" ? 18 : 8, hh = hd.side === "N" || hd.side === "S" ? 8 : 18; g.fillRect(hd.x * cell - hw / 2, hd.y * cell - hh / 2, hw, hh); g.strokeRect(hd.x * cell - hw / 2, hd.y * cell - hh / 2, hw, hh); }
+    }
     // room editing handles
     if (S.mode === "rooms" && !S.edit && typeof S.scope === "number") {
       const r = L.rooms[S.scope];
@@ -621,14 +629,14 @@ export function mountBuilder(root, ctx) {
     rebuild(true);
     return true;
   }
-  function startEdit(id) {
+  function startEdit(id, back) {
     const r = S.plan.rooms[id]; if (!r) return;
     pushHist();
     if (r.shape !== CUSTOM_SHAPE) { const poly = shapePoly(r); r.shape = CUSTOM_SHAPE; r.pts = poly.map(p => ({ x: r2(p.x - r.x), y: r2(p.y - r.y) })); }
-    S.scope = id; S.cedit = null; S.oedit = null; S.edit = { id, sel: null, drag: null }; S.mode = "rooms"; S.addArmed = false; closePop();
+    S.scope = id; S.cedit = null; S.oedit = null; S.edit = { id, sel: null, drag: null, back: !!back }; S.mode = back ? "inspect" : "rooms"; S.addArmed = false; closePop();
     rebuild(); drawHud();
   }
-  function stopEdit() { S.edit = null; drawHud(); drawLeft(); drawTools(); draw(); }
+  function stopEdit() { const back = S.edit?.back ? S.edit.id : null; S.edit = null; if (back !== null) return startOEdit(back); drawHud(); drawLeft(); drawTools(); draw(); }
   function removeSelectedPoint() {
     const e = S.edit, abs = editAbs();
     if (e.sel === null || abs.length <= 3) return;
@@ -800,9 +808,19 @@ export function mountBuilder(root, ctx) {
   }
   function drawOHud() {
     const o = S.oedit, it = oSelItem(), removed = it?.state === "removed";
+    const pr = S.plan.rooms[o.id], building = isBuilding(), shapeSel = !building && pr ? el("select", { title: "Shape of the room", onchange: e => { pushHist(); pr.shape = e.target.value; if (e.target.value !== CUSTOM_SHAPE) delete pr.pts; rebuild(true); drawHud(); } },
+      ...Object.entries(ROOM_SHAPES).map(([k, v]) => el("option", { value: k, selected: (pr.shape || "rect") === k }, v)),
+      pr.shape === CUSTOM_SHAPE ? el("option", { value: CUSTOM_SHAPE, selected: true }, "Drawn by hand") : null) : null;
     hud.replaceChildren(
-      el("b", {}, `Objects in room ${o.id + 1}`),
-      el("div", { class: "ddmb-sub" }, "Drag an object to move it. Click one to select it, then turn it, change it or remove it. Mouse wheel turns the selected object. Hold Shift for fine movement. Blue outlines are generated objects, white ones are objects you added."),
+      el("b", {}, `Room ${o.id + 1}`),
+      el("div", { class: "ddmb-sub" }, building
+        ? "Drag a yellow handle to move that wall: the room on the other side gives up or takes the space, and an outside wall moves the building's edge. Drag an object to move it; click one to turn, change or remove it (the mouse wheel turns it). Hold Shift for fine movement."
+        + (multiLevel() ? " Moving a wall changes this level only." : "")
+        : "Drag a yellow handle to move that wall, or pick a shape. Drag an object to move it; click one to turn, change or remove it (the mouse wheel turns it). Hold Shift for fine movement."),
+      el("div", { class: "ddmb-hudrow" },
+        el("label", { class: "ddmb-inline" }, "Type ", roomTypeSelect()), shapeSel,
+        !building ? el("button", { type: "button", title: "Drag points to draw the room's own shape", onclick: () => startEdit(o.id, true) }, el("i", { class: "fa-solid fa-draw-polygon" }), " Draw shape") : null,
+        ...roomShuffleButton()),
       el("div", { class: "ddmb-hudrow" },
         el("button", { type: "button", class: o.adding ? "on" : "", onclick: () => { o.adding = !o.adding; drawHud(); } }, el("i", { class: "fa-solid fa-plus" }), o.adding ? " Click a spot in the room…" : " Add object"),
         it && !removed ? el("button", { type: "button", onclick: oChoose }, el("i", { class: "fa-solid fa-cubes" }), " Choose object…") : null,
@@ -814,6 +832,8 @@ export function mountBuilder(root, ctx) {
   }
   function oDown(ev) {
     const o = S.oedit, { fx, fy } = cellAt(ev), st = ev.shiftKey ? 10 : 2;
+    const hd = !o.adding && wallHandles().find(h => Math.abs(h.x - fx) * S.cell < 12 && Math.abs(h.y - fy) * S.cell < 12);
+    if (hd) { o.sel = null; o.wall = { side: hd.side, fx, fy, d: 0, base: JSON.parse(JSON.stringify(S.plan)), snap: snapshot(), fb: o.fb, moved: false }; canvas.setPointerCapture(ev.pointerId); drawHud(); draw(); return; }
     if (o.adding) {
       o.adding = false; const px = Math.round(fx * st) / st, py = Math.round(fy * st) / st;
       if (oRoomOf(px, py) !== o.id) { notify("Click on the floor of this room.", true); return drawHud(); }
@@ -827,14 +847,75 @@ export function mountBuilder(root, ctx) {
   }
   function oMove(ev) {
     const o = S.oedit, { fx, fy } = cellAt(ev);
-    if (!o.drag) { canvas.style.cursor = o.adding ? "copy" : oHit(fx, fy) ? "move" : "default"; return; }
+    if (o.wall) return wallDrag(fx, fy);
+    if (!o.drag) { const hd = wallHandles().find(h => Math.abs(h.x - fx) * S.cell < 12 && Math.abs(h.y - fy) * S.cell < 12); canvas.style.cursor = o.adding ? "copy" : hd ? (hd.side === "N" || hd.side === "S" ? "ns-resize" : "ew-resize") : oHit(fx, fy) ? "move" : "default"; return; }
     const d = o.drag; if (!d.moved && Math.hypot(fx - d.sx, fy - d.sy) < 0.12) return;
     const it = oSelItem(); if (!it || it.state === "removed" || !it.asset) return;
     const st = ev.shiftKey ? 10 : 2, nx = Math.round((fx - d.ox) * st) / st, ny = Math.round((fy - d.oy) * st) / st;
     if (oRoomOf(nx, ny) !== o.id) return;
     const c = toCustom(it); S.custom[c.i].x = nx; S.custom[c.i].y = ny; d.moved = true; draw();
   }
-  function oUp() { const o = S.oedit; if (!o?.drag) return; if (o.drag.moved) { pushHist(o.drag.snap); drawTools(); drawHud(); } o.drag = null; }
+  function oUp() { const o = S.oedit; if (o?.wall) { const w = o.wall; o.wall = null; if (w.moved) { pushHist(w.snap); drawTools(); } else notify(w.why ?? "Drag the handle to move the wall.", !!w.why); drawHud(); draw(); return; } if (!o?.drag) return; if (o.drag.moved) { pushHist(o.drag.snap); drawTools(); drawHud(); } o.drag = null; }
+
+  // ---------------------------------------------------------------- the room view: moving a room's walls
+  const isBuilding = () => S.opts.layout === "house" || S.opts.layout === "building";
+  const multiLevel = () => (S.opts.floors ?? 1) + (S.opts.basements ?? 0) > 1;
+  /** a handle in the middle of each wall of the room in the room view */
+  function wallHandles() {
+    const r = S.oedit && S.plan.rooms[S.oedit.id]; if (!r || r.shape === CUSTOM_SHAPE) return [];
+    return [{ side: "N", x: r.x + r.w / 2, y: r.y }, { side: "S", x: r.x + r.w / 2, y: r.y + r.h }, { side: "W", x: r.x, y: r.y + r.h / 2 }, { side: "E", x: r.x + r.w, y: r.y + r.h / 2 }];
+  }
+  function wallDrag(fx, fy) {
+    const o = S.oedit, w = o.wall, vert = w.side === "W" || w.side === "E";
+    const d = Math.round(vert ? fx - w.fx : fy - w.fy); if (d === w.d) return;
+    const next = isBuilding() ? moveSharedWall(w.base, o.id, w.side, d) : moveOwnWall(w.base, o.id, w.side, d);
+    if (!next) return; // (a room would get too small, or run into another)
+    w.d = d; w.moved = d !== 0; S.plan.rooms = next.rooms; if (next.exits) S.plan.exits = next.exits;
+    rebuild(true);
+  }
+  /** a room that stands apart (a dungeon's) grows or shrinks on its own */
+  function moveOwnWall(base, id, side, d) {
+    const r = { ...base.rooms[id] };
+    if (side === "W") { r.x += d; r.w -= d; } else if (side === "E") r.w += d; else if (side === "N") { r.y += d; r.h -= d; } else r.h += d;
+    if (!fits(r, id)) return null;
+    const rooms = base.rooms.map((q, i) => (i === id ? r : { ...q }));
+    return { rooms };
+  }
+  /** In a building the rooms share their walls, so the whole wall moves: every room along it on one side grows and every room on the other
+   *  side shrinks (an outside wall moves the edge of the building). Refused when a room would get too small, two rooms would overlap or
+   *  a space shut in between rooms would open up. */
+  function moveSharedWall(base, id, side, d) {
+    const rooms = base.rooms.map(q => JSON.parse(JSON.stringify(q))), R = rooms[id], vert = side === "W" || side === "E";
+    const c = side === "W" ? R.x : side === "E" ? R.x + R.w : side === "N" ? R.y : R.y + R.h;
+    const endAt = q => (vert ? q.x + q.w : q.y + q.h), startAt = q => (vert ? q.x : q.y);
+    const over = (p, q) => (vert ? p.y < q.y + q.h && q.y < p.y + p.h : p.x < q.x + q.w && q.x < p.x + p.w);
+    const before = new Set(), after = new Set(); (side === "E" || side === "S" ? before : after).add(id);
+    for (let ch = true; ch;) { ch = false; rooms.forEach((q, i) => {
+      if (before.has(i) || after.has(i)) return;
+      if (endAt(q) === c && [...after].some(j => over(q, rooms[j]))) { before.add(i); ch = true; }
+      else if (startAt(q) === c && [...before].some(j => over(q, rooms[j]))) { after.add(i); ch = true; } }); }
+    if (d && multiLevel() && [...before, ...after].some(i => rooms[i].hint === "stairwell")) { S.oedit.wall.why = "The stairwell keeps its size so the stairs still meet the floors above and below."; return null; }
+    for (const i of before) { const q = rooms[i]; if (vert) q.w += d; else q.h += d; }
+    for (const i of after) { const q = rooms[i]; if (vert) { q.x += d; q.w -= d; } else { q.y += d; q.h -= d; } for (const k of ["add", "cut"]) for (const b of q[k] ?? []) { if (vert) b.x -= d; else b.y -= d; } }
+    const { cols, rows } = base;
+    for (const i of [...before, ...after]) { const q = rooms[i], m = q.hall ? 2 : 3; if (q.w < m || q.h < m || q.x < 1 || q.y < 1 || q.x + q.w > cols - 1 || q.y + q.h > rows - 1) return null; }
+    // every square belongs to one room at most, and no new pocket is shut in
+    const own = q => { const cells = []; for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) if (!(q.cut ?? []).some(b => x >= q.x + b.x && x < q.x + b.x + b.w && y >= q.y + b.y && y < q.y + b.y + b.h)) cells.push(x + y * cols);
+      for (const b of q.add ?? []) for (let y = q.y + b.y; y < q.y + b.y + b.h; y++) for (let x = q.x + b.x; x < q.x + b.x + b.w; x++) cells.push(x + y * cols); return cells; };
+    const grid = rs => { const g = new Int16Array(cols * rows); for (const q of rs) for (const k of own(q)) { if (k < 0 || k >= g.length || g[k]) return null; g[k] = 1; } return g; };
+    const pockets = g => { const seen = new Uint8Array(cols * rows), st = [0]; while (st.length) { const k = st.pop(); if (seen[k] || g[k]) continue; seen[k] = 1; const x = k % cols, y = (k / cols) | 0; if (x > 0) st.push(k - 1); if (x < cols - 1) st.push(k + 1); if (y > 0) st.push(k - cols); if (y < rows - 1) st.push(k + cols); }
+      let n = 0; for (let k = 0; k < g.length; k++) if (!g[k] && !seen[k]) n++; return n; };
+    const g1 = grid(rooms), g0 = grid(base.rooms); if (!g1) return null;
+    if (g0 && pockets(g1) > pockets(g0)) return null;
+    // a door to the outside in a wall that moved moves with it
+    const exits = (base.exits ?? []).map(e => ({ ...e }));
+    for (const e of exits) {
+      const inB = [...before].some(i => { const q = rooms[i]; return vert ? e.y >= q.y && e.y < q.y + q.h : e.x >= q.x && e.x < q.x + q.w; }), inA = [...after].some(i => { const q = rooms[i]; return vert ? e.y >= q.y && e.y < q.y + q.h : e.x >= q.x && e.x < q.x + q.w; });
+      if (vert && e.dir === "E" && e.x === c - 1 && inB) e.x += d; else if (vert && e.dir === "W" && e.x === c && inA) e.x += d;
+      else if (!vert && e.dir === "S" && e.y === c - 1 && inB) e.y += d; else if (!vert && e.dir === "N" && e.y === c && inA) e.y += d;
+    }
+    return { rooms, exits };
+  }
 
   // ---------------------------------------------------------------- pointer handling
   let drag = null;
@@ -942,6 +1023,13 @@ export function mountBuilder(root, ctx) {
       if (hit?.type === "slot") return slotPopup(ev, hit.s);
       ctx.pick("prop", p => { S.custom.push({ x: px, y: py, rot: 0, asset: p }); drawTools(); draw(); });
     }
+  });
+  canvas.addEventListener("dblclick", ev => {
+    if (S.edit || S.cedit || drag) return;
+    const { fx, fy } = cellAt(ev), x = Math.floor(fx), y = Math.floor(fy);
+    if (x < 0 || y < 0 || x >= S.L.cols || y >= S.L.rows || S.L.type[y * S.L.cols + x] !== 1) return;
+    const id = S.L.roomAt[y * S.L.cols + x]; if (id < 0 || !S.plan.rooms[id] || S.oedit?.id === id) return;
+    ev.preventDefault(); closePop(); hideTip(); startOEdit(id);
   });
   canvas.addEventListener("wheel", ev => { if (!S.oedit?.sel) return; ev.preventDefault(); oTurn(ev.deltaY < 0 ? -15 : 15); }, { passive: false });
   window.addEventListener("keydown", onKey);
