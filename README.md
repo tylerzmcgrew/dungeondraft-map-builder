@@ -39,7 +39,13 @@ Four steps, with the preview on the right:
 
 **Make a town or city…** on the first screen lays out a hamlet, village, town or city seen from above, after real medieval towns: a main street with a market, long plots with the house on the street and a garden behind, back lanes, side streets, a temple and inns, fields round it, and (for a town or city) a wall with towers and gates. A city has a castle in one corner of its wall. **Water** adds a river with a bridge, or a coast with a quay and jetties. **Paint quarters** brushes a market, a rich or a poor quarter, or a park over the preview, and the town is laid out again round it.
 
-Every house is a real Map Builder building turned so its door faces the street. Click buildings to build them with their rooms inside. **Build the town map** makes the whole town as one scene, with a pin on each building built. Or drag over the preview to mark a part (up to 120 by 120 squares) and **Build the part at full size**: one square is 5 feet, every building has its walls and doors, and the buildings picked are built in place, with their floors as levels of the scene and working stairs. All of the town is drawn by the module; no pack art is needed.
+Every house is a real Map Builder building turned so its door faces the street. The left side has the town's size, wall and water, then the build buttons; the map gets the rest of the window, with three tools above it (as in the room view), each with its steps written out:
+
+- **Pick buildings.** Click a building to build it with its rooms inside (it turns gold); click again to leave it a roof only. Choose the look of their insides.
+- **Paint quarters.** Pick a brush (Market, Rich quarter, Poor quarter, Park or Rub out) and drag over the map; when you let go the town is laid out again round your quarters. The painting stays faintly visible while you use the other tools.
+- **Mark a part to play.** Drag a box over the map (up to 120 by 120 squares), then **Build this part**.
+
+**Build the town map** makes the whole town as one scene, with a pin on each building picked, which is built as a scene of its own. **Build the part at full size** makes the marked part at full size: one square is 5 feet, every building has its walls and doors, and the buildings picked inside it are built in place, with their floors as levels of the scene and working stairs. Zoom in above the map for a big city. All of the town is drawn by the module; no pack art is needed.
 
 ### Advanced
 

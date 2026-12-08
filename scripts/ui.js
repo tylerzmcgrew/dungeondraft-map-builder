@@ -650,7 +650,8 @@ export function mountBuilder(root, ctx) {
   }
   function resetShape() { pushHist(); const r = editRoom(); r.shape = "rect"; delete r.pts; S.edit = null; rebuild(); drawHud(); }
   function drawHud() {
-    hud.hidden = !(S.edit || S.cedit || S.oedit);
+    hud.hidden = !(S.edit || S.cedit || S.oedit || S.town);
+    if (S.town) return drawTownHud();
     if (S.cedit) return drawCHud();
     if (S.oedit) return drawOHud();
     if (!S.edit) return;
@@ -1430,7 +1431,7 @@ export function mountBuilder(root, ctx) {
   function drawTown() {
     const t = S.town, T = t.T; if (!T) return;
     const box = right.getBoundingClientRect();
-    const cell = Math.max(1.5, Math.min((box.width - 24) / T.cols, (box.height - 150) / T.rows)) * (S.zoom ?? 1);
+    const cell = Math.max(1.5, Math.min((box.width - 24) / T.cols, (box.height - hud.offsetHeight - 60) / T.rows)) * (S.zoom ?? 1);
     S.cell = cell; S.view = { x0: 0, y0: 0, x1: T.cols, y1: T.rows };
     const dpr = window.devicePixelRatio || 1;
     canvas.width = Math.round(T.cols * cell * dpr); canvas.height = Math.round(T.rows * cell * dpr);
@@ -1457,8 +1458,8 @@ export function mountBuilder(root, ctx) {
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02);
       if (on || b.id === t.hover) { g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.8)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
     }
-    if (t.paint && t.mode === "paint") { // the quarters painted, over the preview
-      g.globalAlpha = 0.45;
+    if (t.paint) { // the quarters painted, over the preview (faint when another tool is in use)
+      g.globalAlpha = t.mode === "paint" ? 0.45 : 0.18;
       for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols;) { const v = t.paint[y * T.cols + x]; let e = x + 1; while (e < T.cols && t.paint[y * T.cols + e] === v) e++;
         if (v) { g.fillStyle = TOWN_BRUSHES.find(b => b[0] === v)[3]; g.fillRect(x, y, e - x, 1.02); } x = e; }
       g.globalAlpha = 1;
@@ -1527,12 +1528,55 @@ export function mountBuilder(root, ctx) {
     }
     drawLeft(); draw();
   }
-  const townPanel = () => {
+  /** The toolbar over the town's map, in the style of the room view: the three tools, what to do with the one in use, and its buttons. */
+  const TOWN_TOOLS = [["pick", "Pick buildings", "fa-hand-pointer"], ["paint", "Paint quarters", "fa-paintbrush"], ["part", "Mark a part to play", "fa-vector-square"]];
+  function drawTownHud() {
     const t = S.town, T = t.T, redraw = () => { drawLeft(); draw(); };
-    const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
     const picked = T.buildings.filter(b => t.picked.has(b.id)), inside = t.part ? T.buildings.filter(b => inPart(b, t.part)) : [];
+    const steps = (...l) => el("ol", { class: "ddmb-steplist" }, ...l.map(x => el("li", {}, x)));
+    const zoom = el("span", { class: "ddmb-hudzoom" },
+      el("button", { type: "button", title: "Zoom out", onclick: () => { S.zoom = Math.max(1, (S.zoom ?? 1) / 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-minus" })),
+      el("button", { type: "button", title: "Show the whole town", onclick: () => { S.zoom = 1; draw(); } }, "Fit"),
+      el("button", { type: "button", title: "Zoom in (scroll to move around)", onclick: () => { S.zoom = Math.min(6, (S.zoom ?? 1) * 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-plus" })));
+    const body = {
+      pick: () => [
+        steps("Click a building on the map to build it with its rooms inside (it turns gold). Click it again to leave it a roof only.",
+          "Choose the look of their insides below.",
+          "Build the town map (each picked building becomes a scene of its own, with a pin on the map), or mark a part to play and build that: there they are built in place, and you walk in at the door."),
+        el("div", { class: "ddmb-hudrow" },
+          el("span", { class: "ddmb-hudnote" }, picked.length ? `${picked.length} picked` : "None picked yet"),
+          picked.length ? el("button", { type: "button", onclick: () => { t.picked = new Set(); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" }), " Let them all go") : null,
+          el("label", { class: "ddmb-inline" }, "Look inside ", el("select", { onchange: e => { t.look = e.target.value; townSave(); } },
+            el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
+            S.userPresets.length ? el("optgroup", { label: "My themes" }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)))],
+      paint: () => [
+        steps("Pick a brush: what that part of the town should be.", "Drag over the map. The colour shows where you painted.", "Let go: the town is laid out again with your quarters. Paint a market over a street so it can be reached."),
+        el("div", { class: "ddmb-hudrow" }, ...TOWN_BRUSHES.map(([v, a, sub, col]) => el("button", { type: "button", class: t.brush === v ? "on" : "", title: sub ?? "Takes the painting away", onclick: () => { t.brush = v; drawHud(); } },
+          col ? el("i", { class: "ddmb-swatch", style: `background:${col}` }) : el("i", { class: "fa-solid fa-eraser" }), " " + a))),
+        el("div", { class: "ddmb-hudrow" },
+          el("label", { class: "ddmb-inline" }, "Brush size ", el("input", { type: "range", min: 2, max: 20, step: 1, value: t.brushR, oninput: e => { t.brushR = Number(e.target.value); draw(); } })),
+          t.paint ? el("button", { type: "button", onclick: () => { t.paint = null; t.picked = new Set(); townMake(); redraw(); } }, el("i", { class: "fa-solid fa-trash" }), " Clear the painting") : null),
+        el("div", { class: "ddmb-sub" }, "Painting lays the town out again, so the buildings picked are let go.")],
+      part: () => [
+        steps(`Drag a box over the map round the streets you want to play in (up to ${TOWN_MAX_PART}×${TOWN_MAX_PART} squares, one square is 5 feet). Drag again to change it.`,
+          "Switch to Pick buildings and click the ones in the box you want to walk into.",
+          "Press Build this part: a scene at full size with walls and doors, the picked buildings built in place with their floors as levels."),
+        el("div", { class: "ddmb-hudrow" },
+          el("span", { class: "ddmb-hudnote" }, t.part ? `${t.part.w}×${t.part.h} squares (${t.part.w * 5}×${t.part.h * 5} ft), ${inside.length} building${inside.length === 1 ? "" : "s"}, ${inside.filter(b => t.picked.has(b.id)).length} picked` : "No part marked yet"),
+          t.part ? el("button", { type: "button", onclick: () => { t.part = null; townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" }), " Clear") : null,
+          t.part ? el("button", { type: "button", class: "on", onclick: () => townBuild(true) }, el("i", { class: "fa-solid fa-person-walking" }), " Build this part") : null)]
+    }[t.mode]();
+    hud.replaceChildren(
+      el("div", { class: "ddmb-hudrow ddmb-hudtools" }, ...TOWN_TOOLS.map(([k, a, icon]) => el("button", { type: "button", class: t.mode === k ? "on" : "", onclick: () => { t.mode = k; t.cursor = null; redraw(); } }, el("i", { class: `fa-solid ${icon}` }), " " + a)), zoom),
+      ...body);
+  }
+  const townPanel = () => {
+    const t = S.town, T = t.T;
+    const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
+    const picked = T.buildings.filter(b => t.picked.has(b.id));
     return [
-      el("div", { class: "ddmb-hint" }, "A whole settlement seen from above: streets, a market, houses with their gardens behind, fields round it. Every house is a real building of the map builder, so any of them can be built with its rooms inside."),
+      el("div", { class: "ddmb-hint" }, "A whole settlement seen from above. Every house is a real building of the map builder, so any of them can be built with its rooms inside."),
+      el("div", { class: "wz-glabel" }, "1. Lay out the town"),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { if (t.size !== k) t.paint = null; t.size = k; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
@@ -1541,24 +1585,14 @@ export function mountBuilder(root, ctx) {
         el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"], ["coast", "Coast", "the sea along one side, a quay and jetties"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
       el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`),
-      el("div", { class: "wz-glabel" }, "Quarters painted by hand"),
-      el("div", { class: "ddmb-hint" }, "Paint a market, a rich or a poor quarter, or a park over the preview. A market becomes a cobbled square as big as the patch (paint it over a street so it can be reached); in a rich quarter there are manors and big houses with room between them, in a poor one small houses in tight rows; a park has lawn and trees and no houses. Buildings picked are let go when you paint."),
-      el("div", { class: "wz-tiles" }, tile("Pick buildings", null, t.mode === "pick", () => { t.mode = "pick"; redraw(); }, "fa-hand-pointer"), tile("Paint quarters", null, t.mode === "paint", () => { t.mode = "paint"; redraw(); }, "fa-paintbrush")),
-      t.mode === "paint" ? el("div", { class: "wz-tiles" }, ...TOWN_BRUSHES.map(([v, a, b]) => tile(a, b, t.brush === v, () => { t.brush = v; redraw(); }))) : null,
-      t.mode === "paint" ? el("label", { class: "ddmb-num" }, "Brush size (squares from the middle)", el("input", { type: "range", min: 2, max: 20, step: 1, value: t.brushR, oninput: e => { t.brushR = Number(e.target.value); } })) : null,
-      t.paint ? el("div", { class: "ddmb-row" }, el("span", { style: "flex:1" }, "Some of the town is painted by hand."), el("button", { type: "button", class: "wz-small", onclick: () => { t.paint = null; t.picked = new Set(); townMake(); redraw(); } }, "Clear the painting")) : null,
-      el("div", { class: "wz-glabel" }, "Buildings with their rooms inside"),
-      el("div", { class: "ddmb-hint" }, "Click a building in the preview. On the town map each one picked is built as a scene of its own, with every floor, and a pin opens it. In a part built at full size it is built in place: walk in at its door, its floors are levels of the scene."),
-      ...picked.map(b => el("div", { class: "ddmb-row ddmb-handrow" }, el("span", { style: "flex:1" }, `${b.label} ${b.id + 1}: ${b.rooms} rooms, ${b.floors} floor${b.floors > 1 ? "s" : ""}`), el("a", { title: "Leave it a roof only", onclick: () => { t.picked.delete(b.id); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" })))),
-      picked.length ? el("label", { class: "wz-field" }, "Look inside them", el("select", { onchange: e => { t.look = e.target.value; townSave(); } },
-        el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
-        S.userPresets.length ? el("optgroup", { label: "My themes" }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)) : null,
-      el("div", { class: "wz-glabel" }, "A part to play at full size"),
-      el("div", { class: "ddmb-hint" }, `Drag over the preview to mark it (up to ${TOWN_MAX_PART}×${TOWN_MAX_PART} squares). It is built at full size: one square is 5 feet, the buildings have walls and doors.`),
-      el("div", { class: "wz-tiles" }, tile("Pick buildings", null, t.mode === "pick", () => { t.mode = "pick"; redraw(); }, "fa-hand-pointer"), tile("Mark a part", null, t.mode === "part", () => { t.mode = "part"; redraw(); }, "fa-vector-square")),
-      t.part ? el("div", { class: "ddmb-row" }, el("span", { style: "flex:1" }, `${t.part.w}×${t.part.h} squares, ${inside.length} building${inside.length === 1 ? "" : "s"}`), el("button", { type: "button", class: "wz-small", onclick: () => { t.part = null; townSave(); redraw(); } }, "Clear")) : null,
+      el("div", { class: "wz-glabel" }, "2. Change it on the map"),
+      el("div", { class: "ddmb-hint" }, "Use the tools above the map: pick the buildings to build with their rooms inside, paint quarters (a market, a rich or poor quarter, a park) and mark a part to play at full size."),
+      el("div", { class: "wz-tiles" }, ...TOWN_TOOLS.map(([k, a, icon]) => tile(a, null, t.mode === k, () => { t.mode = k; t.cursor = null; drawLeft(); draw(); }, icon))),
+      el("div", { class: "wz-glabel" }, "3. Build"),
       el("label", { class: "wz-field" }, "Scene name", el("input", { type: "text", value: t.name, placeholder: `${TOWN_SIZES[t.size].name} ${t.seed}`, onchange: e => { t.name = e.target.value; townSave(); } })),
+      el("div", { class: "ddmb-hint" }, `The whole town as one map to look at from above${picked.length ? `, with the ${picked.length} building${picked.length === 1 ? "" : "s"} picked as scenes of their own, pinned on it` : ""}.`),
       el("button", { type: "button", class: "ddmb-build", onclick: () => townBuild(false) }, el("i", { class: "fa-solid fa-map" }), " Build the town map"),
+      el("div", { class: "ddmb-hint" }, t.part ? "The part marked, at full size to walk round in, the picked buildings in it built in place." : "To play in the streets at full size, first mark a part with Mark a part to play."),
       el("button", { type: "button", class: "ddmb-build", disabled: !t.part, title: t.part ? "" : "Mark a part first", onclick: () => townBuild(true) }, el("i", { class: "fa-solid fa-person-walking" }), " Build the part at full size")
     ];
   };
@@ -1767,9 +1801,9 @@ export function mountBuilder(root, ctx) {
     const next = async () => { if (S.step === 0) { const id = S.pick ?? S.recipe, r = allStarts().find(x => x.id === id); if (!r) return; if (r.id !== S.recipe) { await applyRecipe(r); return; } } S.step++; drawLeft(); };
     return [el("div", { class: "wz" },
       el("header", { class: "wz-title" }, "Building Wizard"),
-      el("div", { class: "wz-progress" }, ...WZ_STEPS.map(([icon, label], i) => el("div", { class: "wz-pstep" + (i === S.step ? " active" : i < S.step ? " done" : ""), title: STEPS[i], onclick: () => { if (i === 0 || S.recipe) { S.step = i; drawLeft(); } } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${icon}` })), el("label", {}, label)))),
+      S.town ? null : el("div", { class: "wz-progress" }, ...WZ_STEPS.map(([icon, label], i) => el("div", { class: "wz-pstep" + (i === S.step ? " active" : i < S.step ? " done" : ""), title: STEPS[i], onclick: () => { if (i === 0 || S.recipe) { S.step = i; drawLeft(); } } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${icon}` })), el("label", {}, label)))),
       el("div", { class: "wz-body" }, ...body.filter(Boolean)),
-      el("div", { class: "wz-foot" },
+      S.town ? null : el("div", { class: "wz-foot" },
         el("button", { type: "button", disabled: S.step === 0, onclick: () => { S.step--; drawLeft(); } }, "Back"),
         last ? el("button", { type: "button", class: "wz-finish", onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await ctx.build(S); } finally { b.disabled = false; } } }, el("i", { class: "fa-solid fa-hammer" }), " Build scene")
           : el("button", { type: "button", class: "wz-next", disabled: S.step === 0 && (!(S.pick ?? S.recipe) || !!S.town), onclick: next }, "Next")))];
@@ -1777,7 +1811,7 @@ export function mountBuilder(root, ctx) {
   function drawLeft() {
     if (!S.simple && S.town) { S.town = null; draw(); } // the town is made in Simple mode only
     const adv = !S.simple; if (!TABS.some(t => t[0] === S.tab)) S.tab = "layout";
-    root.classList.toggle("ddmb-wiz", !!S.simple);
+    root.classList.toggle("ddmb-wiz", !!S.simple); root.classList.toggle("ddmb-town", !!S.town); drawHud();
     const sections = { layout: secLayout, levels: secLevels, doors: secDoors, look: secLook, fill: secFill, packs: aiPanel, build: secBuild };
     fill(left,
       el("div", { class: "ddmb-modes ddmb-simple" },

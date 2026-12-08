@@ -155,3 +155,17 @@
 .ddmb-handrow a.off { opacity: .3; cursor: default; }
 .ddmb-handrow .ddmb-check { white-space: nowrap; }
 .ddmb-handfill { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .1em .6em; margin: .2em 0 .5em; font-size: .92em; }
+
+/* the town maker: the map takes clicks and gets most of the window, with its tools above it (as the room view) */
+.ddmb-wiz.ddmb-town .ddmb-left { flex: 0 0 min(400px, 40%); }
+.ddmb-wiz.ddmb-town .ddmb-preview { pointer-events: auto; }
+.ddmb-wiz.ddmb-town .ddmb-hud:not([hidden]) { display: flex !important; }
+.ddmb-town .ddmb-hud { max-width: 720px; width: 100%; }
+.ddmb-hudtools { align-items: center; padding-bottom: 6px; border-bottom: 1px solid rgba(255,224,102,.35); }
+.ddmb-hudtools > button { height: 30px !important; font-weight: 600; }
+.ddmb-hudzoom { margin-left: auto; display: inline-flex; gap: 2px; }
+.ddmb-steplist { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; }
+.ddmb-hudnote { align-self: center; margin-right: 6px; opacity: .85; }
+.ddmb-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #222; vertical-align: -1px; }
+.ddmb-hud .ddmb-inline input[type=range] { width: 130px; }
+.ddmb-hud select { height: 26px; }

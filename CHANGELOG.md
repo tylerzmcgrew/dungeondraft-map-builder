@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- The town maker is easier to use. The map now takes most of the window, with a toolbar above it like the room view's: Pick buildings, Paint quarters and Mark a part to play, each with its steps written out and its own buttons (brushes with their colours, brush size, Clear, Build this part, zoom). The left side is in three steps: lay out the town, change it on the map, build.
+- Fixed: in Simple mode the town's map did not take clicks, so buildings could not be picked, quarters painted or a part marked.
+
 ## 0.40.0
 - Towns and cities: "Make a town or city…" on the first screen of Simple mode. A hamlet, village, town or city seen from above, laid out as real medieval towns were: a main street that widens into a cobbled market (or a crossroads with a green, in a village), long narrow plots along every street with the house on the street front and its garden or yard behind, back lanes along the plot ends, a temple on the market, inns, shops and smithies, and fields and woods round it. A town or city has a wall with round towers and a gate on every road.
   - Every house is a real Map Builder building, turned so its front door faces the street. Click buildings in the preview to build them with their rooms inside: each becomes a scene of its own with every floor, and a pin on the town map opens it.
