@@ -137,8 +137,10 @@ export function cleanKit(raw) {
   const prog = list => (Array.isArray(list) ? list : []).slice(0, 20).map(e => Array.isArray(e) ? e : [e]).filter(([n, w]) => { const ok = known(n) && (w === undefined || /^(front|back|any|near:[a-zA-Z0-9]+)$/.test(w)); if (!ok) problems.push(`The building plan names a room that does not exist: "${n}".`); return ok; }).map(([n, w, big]) => big ? [n, w ?? "any", 1] : [n, w ?? "any"]);
   const bd = raw.building ?? {}, ground = prog(noStairwell(bd.ground)), upper = prog(noStairwell(bd.upper));
   const fill = list => noStairwell(list).filter(known).slice(0, 12);
-  if (!Object.keys(rooms).length) return { kit: null, problems: [...problems, "None of the new room types were usable."] };
-  const kit = { id, name: String(raw.name ?? id).slice(0, 40), roles, rooms, building: { ground: ground.length ? ground : Object.keys(rooms).map(n => [n, "any"]), upper, fillers: fill(bd.fillers).length ? fill(bd.fillers) : Object.keys(rooms), upfill: fill(bd.upfill) } };
+  // a kit made by hand may use only the room types there are already, as long as it says which rooms the building has
+  if (!Object.keys(rooms).length && !ground.length) return { kit: null, problems: [...problems, "None of the new room types were usable."] };
+  const own = Object.keys(rooms).length ? Object.keys(rooms) : [...new Set(ground.map(e => e[0]))];
+  const kit = { id, name: String(raw.name ?? id).slice(0, 40), roles, rooms, building: { ground: ground.length ? ground : own.map(n => [n, "any"]), upper, fillers: fill(bd.fillers).length ? fill(bd.fillers) : own, upfill: fill(bd.upfill) }, ...(raw.hand ? { hand: true } : {}) };
   return { kit, problems };
 }
 /** Make a kit available: its roles and rooms, and a building type of the same id. Safe to call again. */
@@ -149,7 +151,7 @@ export function registerKit(kit) {
   BUILDING_TYPES[kit.id] = kit.name;
   const b = kit.building; PROGRAMS[kit.id] = b.ground; UPPER[kit.id] = b.upper.length ? b.upper : b.ground; FILLERS[kit.id] = b.fillers; UPFILL[kit.id] = b.upfill.length ? b.upfill : b.fillers;
   TYPE_OF_SET[kit.id] = kit.id; KITS.add(kit.id);
-  PURPOSE_SETS[kit.id] = Object.fromEntries(Object.keys(kit.rooms).map(n => [n, 1]));
+  const own = Object.keys(kit.rooms ?? {}); PURPOSE_SETS[kit.id] = Object.fromEntries((own.length ? own : [...b.ground, ...b.upper].map(e => e[0]).concat(b.fillers)).map(n => [n, 1]));
 }
 
 /**
@@ -460,7 +462,10 @@ function makeHousePlan(seed, o, R) {
   // living room. A manor or a tower keeps its entrance hall. The door goes in that room's outside wall, on the street side where it can;
   // the old way in at the end of the passage stays as a side door unless it is close by.
   const FRONT = { inn: "tavern", keep: "guardpost", temple: "shrine", workshop: "smithy", smithy: "smithy", alchemist: "alchemist", cottage: "parlor" };
-  let FR = !fl && FRONT[ptype] ? list.find(r => !r.hall && r.hint === FRONT[ptype]) : null;
+  // a kit's own building: the first room of its plan, when that is a "front" room
+  const kitFront = KITS.has(ptype) && PROGRAMS[ptype]?.[0]?.[1] === "front" && !["hall", "stairwell"].includes(PROGRAMS[ptype][0][0]) ? PROGRAMS[ptype][0][0] : null;
+  const frontHint = FRONT[ptype] ?? kitFront;
+  let FR = !fl && frontHint ? list.find(r => !r.hall && r.hint === frontHint) : null;
   const inAny = (x, y) => list.some(q => holds(q, x, y));
   const runsOf = FR => { const runs = [];
     for (const [dir, dx, dy] of [["N", 0, -1], ["S", 0, 1], ["W", -1, 0], ["E", 1, 0]]) {

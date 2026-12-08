@@ -9,7 +9,7 @@
  */
 import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
-import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox, wallKey, moveWall } from "./layout.js";
+import { registerKit, cleanKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox, wallKey, moveWall } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
 import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf, BUNDLE_SIZES, guessGroups } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
@@ -68,6 +68,7 @@ export function mountBuilder(root, ctx) {
     mode: "inspect", zoom: 1, edit: null, cedit: null, oedit: null, linkFrom: null, addArmed: false, pop: null
   };
   try { Object.assign(S.opts, JSON.parse(store.get("opts") || "{}")); } catch (e) { /* ignore */ }
+  try { for (const st of JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]")) if (st.kit) registerKit(st.kit); } catch (e) { /* ignore */ } // your own buildings made by hand
   S.opts.corridor = 1; // corridor width is changed by hand in the Corridors tool
   const save = () => store.set("opts", JSON.stringify(S.opts));
   const notify = (msg, warn) => (ctx.notify ?? (() => {}))(msg, warn);
@@ -1403,6 +1404,71 @@ export function mountBuilder(root, ctx) {
       ...(S.userPresets.some(p => p.kit) ? [el("div", { class: "ddmb-sub" }, "Your own room types"), ...S.userPresets.filter(p => p.kit).map(p => el("div", { class: "ddmb-hint" }, el("b", {}, p.kit.name), ": ", Object.values(p.kit.rooms).map(r => r.name).join(", "), " (part of the theme \"", p.name, "\")")) ] : [])
     ];
   };
+  // ---- Make your own by hand: a starting point whose rooms you list yourself ----
+  const HAND_ROOMS = () => Object.entries(PURPOSES).filter(([k]) => k !== "stairwell" && k !== "hall").map(([k, v]) => [k, v.name]).sort((a, b) => a[1].localeCompare(b[1]));
+  const handNew = () => ({ name: "", text: "", kind: "house", size: "medium", floors: 1, look: S.preset || ("t:" + (THEMES[0]?.id ?? "")),
+    ground: [["parlor", "front", 1], ["kitchen", "near:parlor"], ["pantry", "near:kitchen"], ["bedroom", "back"]],
+    upper: [["bedroom", "back", 1], ["bedroom", "any"], ["storage", "any"]], fillers: ["bedroom", "storage"], editing: null });
+  const handFrom = st => { const b = st.kit.building, sz = Object.entries(SIZES).find(([, v]) => v[1] === st.opts.rooms)?.[0] ?? "medium";
+    return { name: st.name, text: st.text, kind: st.opts.layout === "building" ? "building" : "house", size: sz, floors: st.opts.floors ?? 1, look: st.preset ?? "",
+      ground: b.ground.map(e => [...e]), upper: b.upper.map(e => [...e]), fillers: [...b.fillers], editing: st.id, kitId: st.kit.id }; };
+  async function saveHand() {
+    const H = S.hand, name = H.name.trim().slice(0, 60);
+    if (!name) { S.handMsg = "Give it a name first."; return drawLeft(); }
+    if (!H.ground.length) { S.handMsg = "List at least one room on the ground floor."; return drawLeft(); }
+    const id = H.kitId ?? ("my" + (name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "own") + Math.floor(hash01(name + Date.now()) * 1e4));
+    const names = new Set(H.ground.map(e => e[0])), up = new Set(H.upper.map(e => e[0]));
+    const fixNear = (list, have) => list.map(([n, w, big]) => [n, w?.startsWith("near:") && !have.has(w.slice(5)) ? "any" : w, big]); // a "next to" room that was taken out
+    const { kit, problems } = cleanKit({ id, name, hand: true, building: { ground: fixNear(H.ground, names), upper: fixNear(H.upper, up), fillers: H.fillers.length ? H.fillers : [...names], upfill: H.upper.length ? [...new Set([...H.fillers.filter(n => up.has(n)), ...up])] : [] } });
+    if (!kit) { S.handMsg = problems.join("\n"); return drawLeft(); }
+    registerKit(kit);
+    const v = SIZES[H.size] ?? SIZES.medium, opts = { layout: H.kind, buildingType: kit.id, rooms: v[1], cols: v[2], rows: v[3], floors: H.floors, basements: 0, roof: false, windows: "some" };
+    const label = n => (PURPOSES[n]?.name ?? n).split(" / ")[0];
+    const has = [...new Set([...H.ground, ...H.upper].map(e => label(e[0])))].slice(0, 6);
+    const st = { id: H.editing ?? ("u:" + name), name, text: H.text.trim().slice(0, 160) || `Your own building: ${has.slice(0, 4).join(", ").toLowerCase()}.`, opts, preset: H.look, belowTheme: "dungeon", kit, has, hand: true };
+    saveStarts([...loadStarts().filter(x => x.id !== st.id && x.name !== name), st]);
+    if (S.recipe === st.id) S.recipe = null; // built again from the new list when picked
+    S.pick = st.id; S.hand = null; S.handMsg = "";
+    notify(`"${name}" was saved as a starting point. Pick it and press Next to see it.`); drawLeft();
+  }
+  const handPanel = () => {
+    const H = S.hand, rooms = HAND_ROOMS(), redraw = () => drawLeft();
+    const roomSel = (val, set) => el("select", { onchange: e => { set(e.target.value); redraw(); } }, ...rooms.map(([k, n]) => el("option", { value: k, selected: k === val }, n)));
+    const progRows = (list, floorName) => [
+      ...list.map((e, i) => { const others = [...new Set(list.filter((_, j) => j !== i).map(x => x[0]))].filter(n => n !== e[0]);
+        const wh = [["front", i === 0 && floorName === "ground" ? "By the front door" : "At the front"], ["back", "At the back"], ["any", "Anywhere"], ...others.map(n => ["near:" + n, `Next to the ${(PURPOSES[n]?.name ?? n).split(" / ")[0].toLowerCase()}`])];
+        return el("div", { class: "ddmb-row ddmb-handrow" },
+          roomSel(e[0], v => { e[0] = v; }),
+          el("select", { title: "Where in the building this room goes", onchange: ev => { e[1] = ev.target.value; } }, ...wh.map(([k, t]) => el("option", { value: k, selected: k === (e[1] ?? "any") }, t))),
+          el("label", { class: "ddmb-check", title: "A main room is made bigger than the others" }, el("input", { type: "checkbox", checked: !!e[2], onchange: ev => { e[2] = ev.target.checked ? 1 : 0; } }), " big"),
+          el("a", { title: "Move up", class: i ? "" : "off", onclick: () => { if (i) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; redraw(); } } }, el("i", { class: "fa-solid fa-arrow-up" })),
+          el("a", { title: "Take this room out", onclick: () => { list.splice(i, 1); redraw(); } }, el("i", { class: "fa-solid fa-xmark" }))); }),
+      el("button", { type: "button", class: "wz-small", disabled: list.length >= 20, onclick: () => { list.push(["bedroom", "any"]); redraw(); } }, el("i", { class: "fa-solid fa-plus" }), " Add a room")];
+    return [
+      el("div", { class: "ddmb-hint" }, "Say which rooms the building has and where they go. The map builder lays them out, adds hallways, doors and stairs, and furnishes every room."),
+      el("label", { class: "wz-field" }, "Name", el("input", { type: "text", value: H.name, placeholder: "for example: Bakery", oninput: e => { H.name = e.target.value; } })),
+      el("label", { class: "wz-field" }, "Description (optional)", el("input", { type: "text", value: H.text, oninput: e => { H.text = e.target.value; } })),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Kind of building"),
+        el("div", { class: "wz-tiles" }, tile("House", "rooms off a hallway", H.kind === "house", () => { H.kind = "house"; redraw(); }, "fa-house"), tile("Block", "rooms side by side", H.kind === "building", () => { H.kind = "building"; redraw(); }, "fa-building"))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
+        el("div", { class: "wz-tiles" }, ...SIZE_TILES.map(([k, v]) => tile(v[0], `about ${v[1]} rooms`, H.size === k, () => { H.size = k; redraw(); })))),
+      el("div", { class: "wz-attrs" }, stepper("Floors above ground", H.floors, 1, 12, n => { H.floors = n; redraw(); })),
+      el("div", { class: "wz-glabel" }, "Ground floor"),
+      el("div", { class: "ddmb-hint" }, "The first room is the one the front door opens into, when it is “by the front door”. Rooms are made in this order, so put the ones that matter most at the top."),
+      ...progRows(H.ground, "ground"),
+      H.floors > 1 ? el("div", { class: "wz-glabel" }, "Upper floors") : null,
+      H.floors > 1 ? el("div", { class: "ddmb-hint" }, "Every floor above the ground gets these rooms. Leave the list empty to use the ground floor's list.") : null,
+      ...(H.floors > 1 ? progRows(H.upper, "upper") : []),
+      el("div", { class: "wz-glabel" }, "Extra rooms"),
+      el("div", { class: "ddmb-hint" }, "A bigger building has more rooms than the lists above. The rest are picked from these."),
+      el("div", { class: "ddmb-handfill" }, ...rooms.map(([k, n]) => el("label", { class: "ddmb-check" }, el("input", { type: "checkbox", checked: H.fillers.includes(k), onchange: e => { H.fillers = e.target.checked ? [...H.fillers, k] : H.fillers.filter(x => x !== k); } }), " ", n.split(" / ")[0]))),
+      el("label", { class: "wz-field" }, "Look", el("select", { onchange: e => { H.look = e.target.value; } },
+        el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: H.look === "t:" + p.id }, p.name))),
+        S.userPresets.length ? el("optgroup", { label: "My themes" }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: H.look === "u:" + p.name }, p.name))) : null)),
+      el("button", { type: "button", class: "ddmb-build", onclick: saveHand }, el("i", { class: "fa-solid fa-floppy-disk" }), H.editing ? " Save changes" : " Save as a starting point"),
+      S.handMsg ? el("pre", { class: "ddmb-report" }, S.handMsg) : null
+    ];
+  };
   // ---- Simple: a short guided wizard ----
   const STEPS = ["Pick a starting point", "Size and levels", "Look", "Build"];
   const loadStarts = () => { try { return JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]"); } catch (e) { return []; } };
@@ -1459,13 +1525,14 @@ export function mountBuilder(root, ctx) {
   const setBelow = n => { const cur = S.opts.floor ?? 0; S.opts.basements = n; switchLevel(Math.max(cur, -n), cur); };
 
   const stepCards = () => {
+    if (S.hand) return [wzHead(S.hand.editing ? "Change your building" : "Make your own by hand"), el("button", { type: "button", class: "wz-small", onclick: () => { S.hand = null; S.handMsg = ""; drawLeft(); } }, el("i", { class: "fa-solid fa-arrow-left" }), " Back to starting points"), ...handPanel()];
     if (S.aiOpen) return [wzHead("Design with AI"), el("button", { type: "button", class: "wz-small", onclick: () => { S.aiOpen = false; drawLeft(); } }, el("i", { class: "fa-solid fa-arrow-left" }), " Back to starting points"), ...aiPanel()];
     const list = allStarts(), sel = list.find(x => x.id === (S.pick ?? S.recipe)) ?? null;
     return [
       wzHead("Pick a starting point"),
       wzSub("It decides which rooms the building has. You can change the size, floors and look next."),
       el("div", { class: "wz-pick" },
-        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), ...(() => { const row = r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name), r.mine ? delBtn("Delete this starting point", () => deleteStart(r)) : null);
+        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), el("div", { class: "wz-row", onclick: () => { S.hand = handNew(); S.handMsg = ""; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-pen-ruler" })), el("div", { class: "wz-rname" }, "Make your own by hand…")), ...(() => { const row = r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name), r.mine ? delBtn("Delete this starting point", () => deleteStart(r)) : null);
           const own = list.filter(r => r.mine);
           return [...list.filter(r => !r.mine).map(row), own.length ? el("div", { class: "wz-glabel wz-listhead" }, "My starting points") : null, ...own.map(row)]; })()),
         el("div", { class: "wz-detail" }, sel ? [
@@ -1475,6 +1542,7 @@ export function mountBuilder(root, ctx) {
             sel.has ? el("div", { class: "wz-chips" }, ...sel.has.map(h => el("span", { class: "wz-chip" }, h))) : null,
             el("div", { class: "wz-facts" }, ...(() => { const o = { ...RECIPE_RESET, ...sel.opts }, lay = o.layout === "dungeon" ? "dungeon" : "building";
               return [`${o.rooms} rooms`, lay === "building" ? `${o.floors} floor${o.floors > 1 ? "s" : ""}` : null, o.basements ? `${o.basements} level${o.basements > 1 ? "s" : ""} underneath` : null, o.roof ? "roof" : null].filter(Boolean).map(t => el("span", {}, t)); })()),
+            sel.mine && sel.hand && sel.kit ? el("button", { type: "button", class: "wz-small", onclick: () => { S.hand = handFrom(sel); S.handMsg = ""; drawLeft(); } }, el("i", { class: "fa-solid fa-pen" }), " Change its rooms") : null,
             sel.mine ? el("button", { type: "button", class: "wz-small", onclick: () => deleteStart(sel) }, el("i", { class: "fa-solid fa-trash" }), " Delete this starting point") : null)
         ] : el("div", { class: "wz-empty" }, "Choose a starting point from the list.")))
     ];

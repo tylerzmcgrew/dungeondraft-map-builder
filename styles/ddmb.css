@@ -148,3 +148,10 @@
 .wz-row:hover .wz-del { opacity: 0.8; }
 .wz-row .wz-del:hover { opacity: 1; color: #ff8a80; }
 .wz-listhead { margin: 8px 0 2px; }
+/* the room lists of a building made by hand */
+.ddmb-handrow { display: flex; align-items: center; gap: .3em; margin: .2em 0; }
+.ddmb-handrow select { flex: 1 1 0; min-width: 0; }
+.ddmb-handrow a { cursor: pointer; padding: 0 .2em; }
+.ddmb-handrow a.off { opacity: .3; cursor: default; }
+.ddmb-handrow .ddmb-check { white-space: nowrap; }
+.ddmb-handfill { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .1em .6em; margin: .2em 0 .5em; font-size: .92em; }
