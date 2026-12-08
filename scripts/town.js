@@ -269,12 +269,12 @@ const hit = (b, R) => !R || (b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R
  * The walls of a part of the town, in squares (relative to the part): every building's outside walls with its doors out (closed
  * doors, so players can go in when the building is built with its rooms), and the town wall. Returns [{ x1, y1, x2, y2, door? }].
  */
-export function townWalls(T, R) {
+export function townWalls(T, R, skip = new Set()) {
   const edges = new Map(); // "h:y" or "v:x" -> [[a, door]...] unit edges
   const add = (k, a, door) => { if (!edges.has(k)) edges.set(k, new Map()); const m = edges.get(k); if (!m.has(a) || door) m.set(a, door); };
   const inR = (x, y) => x >= R.x && y >= R.y && x < R.x + R.w && y < R.y + R.h;
   for (const b of T.buildings) {
-    if (!hit(b, R)) continue;
+    if (!hit(b, R) || skip.has(b.id)) continue; // (a building built in place has its own walls)
     const own = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && b.cells[(y - b.y) * b.w + x - b.x];
     const doors = new Set();
     const L = townBuildingLayouts({ ...b, floors: 1 })[0];
@@ -318,7 +318,7 @@ export function townWalls(T, R) {
  * roads, the market, trees, the town wall and its towers, and every roof. All drawn here, from no pack art. Needs a browser canvas.
  * bakeRoof: the module's roof painter (passed in, so this file can be loaded without a canvas for tests).
  */
-export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true } = {}) {
+export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set() } = {}) {
   R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   const c = cellPx, W = Math.round(R.w * c), H = Math.round(R.h * c);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -398,7 +398,7 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true } = 
   }
   // roofs: every building's own roof, as on the building itself
   if (roofs && bakeRoof) for (const b of T.buildings) {
-    if (!hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
+    if (skip.has(b.id) || !hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
     const Ls = townBuildingLayouts(b), rc = bakeRoof(Ls[0], { cellPx: c, style: b.roofStyle, seed: Math.floor(hash01(b.seed) * 1e6) + 1, chimneys: true, more: Ls.slice(1) });
     g.drawImage(rc, b.ox * c, b.oy * c);
   }

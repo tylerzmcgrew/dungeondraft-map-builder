@@ -282,17 +282,22 @@ async function buildScene(S, quiet = false, target = null) {
  * 5 feet, every building with its outside walls and closed doors, and the town wall). The buildings that were built with their rooms
  * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
  */
-async function buildTown({ T, name, R, links = [], cellPx = 100, full = false }) {
+async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [] }) {
   const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
   const c = full ? Math.min(cellPx, Math.floor(16000 / Math.max(R.w, R.h))) : Math.max(10, Math.min(32, Math.floor(6000 / Math.max(R.w, R.h))));
   const k = full ? 1 : Math.ceil(50 / c); // squares to a grid square (Foundry's grid is at least 50 pixels)
   ui.notifications.info("Painting the town…");
-  const cv = bakeTown(T, { cellPx: c, R, bakeRoof });
+  // buildings built in place (a part at full size): their floors are levels of this scene, so their roofs and walls are not painted here
+  const own = new Set(full ? inPlace : []), top = Math.max(0, ...T.buildings.filter(b => own.has(b.id)).map(b => b.floors ?? 1));
+  const ids = own.size ? Array.from({ length: top + 1 }, () => foundry.utils.randomID()) : [];
+  const levels = ids.map((id, f) => ({ _id: id, name: f === top ? "Roofs" : levelLabel(f), sort: f, elevation: { bottom: f * STORY, top: f * STORY + STORY }, visibility: { levels: ids } }));
+  const onGround = d => (ids.length ? { ...d, levels: [ids[0]], ...("x" in d ? { elevation: 0 } : {}) } : d);
+  const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own });
   const dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "town").toLowerCase(), stamp = Date.now().toString(36);
   await a.ensureDir?.(dir);
   const W = R.w * c, H = R.h * c;
-  const scene = await getDocumentClass("Scene").create({ name, width: W, height: H, padding: 0, backgroundColor: "#4d6634", grid: { size: c * k, distance: 5 * k, units: "ft" }, tokenVision: full, flags: { [MOD]: { town: { seed: T.seed, size: T.size, part: full ? R : null } } } });
+  const scene = await getDocumentClass("Scene").create({ name, width: W, height: H, padding: 0, backgroundColor: "#4d6634", grid: { size: c * k, distance: 5 * k, units: "ft" }, tokenVision: full, flags: { [MOD]: { town: { seed: T.seed, size: T.size, part: full ? R : null } } }, ...(ids.length ? { levels, initialLevel: ids[0] } : {}) });
   if (scene.width !== W || scene.height !== H) await scene.update({ width: W, height: H, padding: 0 });
   // the picture, cut into tiles of at most 4096 pixels
   const MAXT = 4096, tiles = [];
@@ -303,10 +308,10 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false })
     await a.uploadTo(path, await canvasToBlob(part, "image/webp", 0.9), "image/webp");
     tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -1000, flags: { [MOD]: { part: "town" } } });
   }
-  await scene.createEmbeddedDocuments("Tile", tiles);
+  await scene.createEmbeddedDocuments("Tile", tiles.map(onGround));
   if (full) {
-    const walls = townWalls(T, R).map(s => ({ c: [s.x1 * c, s.y1 * c, s.x2 * c, s.y2 * c], ...(s.door ? { door: 1, ds: 0 } : {}), flags: { [MOD]: { part: "town" } } }));
-    if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
+    const walls = townWalls(T, R, own).map(s => ({ c: [s.x1 * c, s.y1 * c, s.x2 * c, s.y2 * c], ...(s.door ? { door: 1, ds: 0 } : {}), flags: { [MOD]: { part: "town" } } }));
+    if (walls.length) await scene.createEmbeddedDocuments("Wall", walls.map(d => (ids.length ? { ...d, levels: [ids[0]] } : d)));
   }
   if (links.length) {
     try {
@@ -319,9 +324,14 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false })
       if (pins.length) await scene.createEmbeddedDocuments("Note", pins);
     } catch (e) { console.warn("Map Builder: could not pin the buildings", e); ui.notifications.warn("The town was made, but the pins to its buildings could not be."); }
   }
-  ui.notifications.info(`"${name}" is ready${full ? "" : `: ${T.buildings.length} buildings`}.`);
-  await scene.view();
-  return scene;
+  const finish = async () => {
+    // a building's lamps darken the scene it is built in; a street in a town stays in daylight (the GM can still darken it)
+    if (own.size) try { await scene.update({ "environment.darknessLevel": 0 }); } catch (e) { /* ignore */ }
+    ui.notifications.info(`"${name}" is ready${full ? "" : `: ${T.buildings.length} buildings`}.`); await scene.view(); };
+  if (!own.size) { await finish(); return { scene, finish: async () => {} }; }
+  // each building in place: its floors on the levels of the scene, at its own spot (S: the builder set up for that building)
+  const place = (S, b) => buildLevels(S, { scene, proxy: offsetScene(scene, (b.ox - R.x) * c, (b.oy - R.y) * c), cellPx: c, levelFor: f => ({ id: ids[Math.min(f, top)], bottom: Math.min(f, top) * STORY }), allIds: ids });
+  return { scene, place, finish };
 }
 
 /** One Journal for the building (a page per room) and a pin on every room. The GM sees them; players do not. groups: [{ level, levelId?, bottom?, cellPx, notes }] */
@@ -348,8 +358,22 @@ const STORY = 10; // height of one level in scene units
 const levelLabel = f => (f < 0 ? (f === -1 ? "Basement" : `Basement ${-f}`) : f === 0 ? "Ground floor" : `Floor ${f + 1}`);
 
 /** A building with several levels as ONE scene using Foundry's own Scene Levels: every floor, basement and the roof is a level; stairs are Change Level regions. */
-async function buildLevels(S) {
-  const floors = S.opts.floors ?? 1, below = S.opts.basements ?? 0, roof = !!S.opts.roof, cur = S.opts.floor ?? 0;
+/** A scene that moves everything made on it by dx, dy pixels: a building built into a bigger scene (a town) at its own spot. */
+function offsetScene(scene, dx, dy) {
+  const mv = (type, d) => {
+    if (type === "Wall") return { ...d, c: [d.c[0] + dx, d.c[1] + dy, d.c[2] + dx, d.c[3] + dy] };
+    if (type === "Region") { const f = d.flags?.[MOD], pt = q => (Array.isArray(q) && q.length === 2 ? [q[0] + dx, q[1] + dy] : q); // (the stairs' landing points, where a token arrives)
+      if (f && (f.up || f.down)) d = { ...d, flags: { ...d.flags, [MOD]: { ...f, ...(f.up ? { up: pt(f.up) } : {}), ...(f.down ? { down: pt(f.down) } : {}) } } }; }
+    if (type === "Region") return { ...d, shapes: (d.shapes ?? []).map(q => q.points ? { ...q, points: q.points.map((v, i) => v + (i % 2 ? dy : dx)) } : { ...q, x: (q.x ?? 0) + dx, y: (q.y ?? 0) + dy }) };
+    if (typeof d.x === "number") return { ...d, x: d.x + dx, y: d.y + dy };
+    return d;
+  };
+  return new Proxy(scene, { get(t, p) { if (p === "createEmbeddedDocuments") return (type, data, o) => t.createEmbeddedDocuments(type, data.map(d => mv(type, d)), o); const v = Reflect.get(t, p, t); return typeof v === "function" ? v.bind(t) : v; } });
+}
+
+/** into (a building built in place in a town): { scene, proxy (offsetScene), cellPx, levelFor(f) -> { id, bottom }, allIds } */
+async function buildLevels(S, into = null) {
+  const floors = S.opts.floors ?? 1, below = into ? 0 : S.opts.basements ?? 0, roof = into ? true : !!S.opts.roof, cur = S.opts.floor ?? 0;
   const states = { ...(S.levelState ?? {}), [cur]: { assigns: S.assigns, look: S.look, preset: S.preset, doorOpts: S.doorOpts } };
   const lv = [], linkId = foundry.utils.randomID(); S = { ...S, linkId };
   for (let f = -below; f < floors; f++) {
@@ -359,17 +383,21 @@ async function buildLevels(S) {
     else { const opts = { ...S.opts, floor: f }, plan = makePlan(S.seed, opts), L = buildLayout(plan, opts, S.seed); S2 = { ...S, ...st, linkId, opts, plan, L, doorStates: rollDoors(L, st.doorOpts, S.seed, {}), slotOv: {}, custom: [], over: { rooms: {}, corridors: {} }, name: `${S.name} - ${levelLabel(f)}` }; }
     lv.push({ f, S2, id: foundry.utils.randomID(), bottom: f * STORY });
   }
-  const ground = lv.find(l => l.f === 0) ?? lv[0], L0 = ground.S2.L, roofId = roof ? foundry.utils.randomID() : null;
+  if (into) for (const l of lv) { const q = into.levelFor(l.f); l.id = q.id; l.bottom = q.bottom; }
+  const ground = lv.find(l => l.f === 0) ?? lv[0], L0 = ground.S2.L, roofId = into ? into.levelFor(floors).id : roof ? foundry.utils.randomID() : null;
   // the scene must hold the biggest level (a dungeon basement can be larger than the building above it)
   const SC = Math.max(...lv.map(l => l.S2.L.cols)), SR = Math.max(...lv.map(l => l.S2.L.rows));
-  let cellPx = S.cellPx; if (Math.max(SC, SR) * cellPx > 16000) cellPx = Math.floor(16000 / Math.max(SC, SR));
-  const above = lv.filter(l => l.f >= 0).map(l => l.id), seeAbove = roofId ? [...above, roofId] : above;
+  let cellPx = into ? into.cellPx : S.cellPx; if (!into && Math.max(SC, SR) * cellPx > 16000) cellPx = Math.floor(16000 / Math.max(SC, SR));
+  const above = lv.filter(l => l.f >= 0).map(l => l.id), seeAbove = into ? into.allIds : roofId ? [...above, roofId] : above;
   const levels = lv.map((l, i) => ({ _id: l.id, name: levelLabel(l.f), sort: i, elevation: { bottom: l.bottom, top: l.bottom + STORY }, visibility: { levels: l.f >= 0 ? seeAbove : [l.id] } }));
   if (roofId) levels.push({ _id: roofId, name: "Roof", sort: levels.length, elevation: { bottom: floors * STORY, top: floors * STORY + STORY }, visibility: { levels: seeAbove } });
+  let scene;
+  if (into) scene = into.proxy; else {
   ui.notifications.info("Creating the scene with its levels…");
-  const scene = await getDocumentClass("Scene").create({ name: S.name, width: SC * cellPx, height: SR * cellPx, padding: 0, backgroundColor: "#0b0b0e", grid: { size: cellPx, distance: 5, units: "ft" }, tokenVision: true, levels, initialLevel: ground.id });
+  scene = await getDocumentClass("Scene").create({ name: S.name, width: SC * cellPx, height: SR * cellPx, padding: 0, backgroundColor: "#0b0b0e", grid: { size: cellPx, distance: 5, units: "ft" }, tokenVision: true, levels, initialLevel: ground.id });
   if (scene.width !== SC * cellPx || scene.height !== SR * cellPx) await scene.update({ width: SC * cellPx, height: SR * cellPx, padding: 0 });
   if (!scene.levels?.size && !scene.levels?.length) ui.notifications.warn("This Foundry did not keep the levels. Turn on 'One scene per level' to build separate scenes instead.");
+  }
   for (const l of lv) for (const sl of l.S2.L.slots ?? []) sl.skip = false;
   // chimneys: the stack of every fireplace, forge, stove and oven runs up through the floors above it to the roof, so each of those floors shows the
   // stone breast round the flue, with nothing placed in it (a round tower's cone roof has no chimney)
@@ -383,7 +411,7 @@ async function buildLevels(S) {
   }
   const made = [];
   for (const l of lv) {
-    ui.notifications.info(`Building ${levelLabel(l.f)}…`);
+    if (!into) ui.notifications.info(`Building ${levelLabel(l.f)}…`);
     const res = await buildScene({ ...l.S2, cellPx }, true, { scene, levelId: l.id, bottom: l.bottom });
     if (!res) return;
     made.push({ ...res, level: l });
@@ -404,6 +432,7 @@ async function buildLevels(S) {
   try { await linkStairsLevels(scene, made, cellPx, S); }
   catch (e) { console.warn("Map Builder: could not link the stairs", e); ui.notifications.warn("The levels were built, but Foundry refused the stair regions. Add Change Level regions over the stairs by hand."); }
   try { await addFloorSurfaces(scene, made, cellPx, S, seeAbove); } catch (e) { console.warn("Map Builder: could not add the floor surfaces", e); }
+  if (into) return made;
   if (massEditOn(S)) {
     const all = { main: made.flatMap(m => m.docs.main), Tile: made.flatMap(m => m.docs.Tile), Wall: made.flatMap(m => m.docs.Wall), Region: made.flatMap(m => m.docs.Region) };
     await savePreset(S, scene, levels, all, S.name);
@@ -606,7 +635,7 @@ class BuilderApp extends PlainApp {
     this._mounted = true;
     const mount = this.mountEl;
     mount.style.height = "100%";
-    this._ui = mountBuilder(mount, { doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), buildTown: o => buildTown(o).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), storage });
+    this._ui = mountBuilder(mount, { doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), buildTown: o => buildTown(o).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); return null; }), storage });
   }
   async _onClose(o) { this._ui?.destroy(); return super._onClose?.(o); }
   static open() {

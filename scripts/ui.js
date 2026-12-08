@@ -1470,26 +1470,31 @@ export function mountBuilder(root, ctx) {
     if (b) showTip(ev, [`${b.label}: ${b.rooms} rooms, ${b.floors} floor${b.floors > 1 ? "s" : ""}`, t.picked.has(b.id) ? "Built with its rooms inside. Click to leave it a roof only." : "Click to build it with its rooms inside."]); else hideTip();
   }
   function townUp() { const t = S.town; if (!t.drag) return; t.drag = null; if (t.part && (t.part.w < 8 || t.part.h < 8)) t.part = null; townSave(); drawLeft(); draw(); }
-  /** Build the town map (or the part drawn, at full size). The buildings picked are built first, each as a scene of its own with all its floors. */
+  /** Build the town map, or the part marked at full size. On the map the buildings picked are built first, each as a scene of its own with
+   *  all its floors, and pinned. In a part they are built in place: their floors become levels of the part's scene, and you walk in at the door. */
   async function townBuild(full) {
     const t = S.town, T = t.T, name = (t.name || `${TOWN_SIZES[t.size].name} ${t.seed}`).trim(), R = full ? t.part : null;
     const list = T.buildings.filter(b => t.picked.has(b.id) && (!full || inPart(b, R)));
-    const links = [];
-    if (list.length) {
+    const each = async fn => { // set the builder up for each building in turn, then put it back as it was
       const keep = { ...S, opts: JSON.parse(JSON.stringify(S.opts)) }, town = S.town;
       S.town = null;
       try {
         for (const [i, b] of list.entries()) {
           notify(`Building ${b.label.toLowerCase()} ${i + 1} of ${list.length} with its rooms…`);
-          const bname = `${name} - ${b.label} ${b.id + 1}`;
-          S.opts = { ...S.opts, ...townBuildingOpts(b) }; S.seed = b.seed; S.levelState = {}; S.name = bname;
+          S.opts = { ...S.opts, ...townBuildingOpts(b) }; S.seed = b.seed; S.levelState = {}; S.name = `${name} - ${b.label} ${b.id + 1}`;
           regenerate(true); S.preset = town.look; await applyPreset();
-          await ctx.build(S);
-          links.push({ id: b.id, name: bname, label: `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 });
+          await fn(b);
         }
       } finally { Object.assign(S, keep); S.town = town; }
+    };
+    if (full) {
+      const h = await ctx.buildTown?.({ T, name: `${name} - ${R.w}x${R.h} at ${R.x},${R.y}`, R, links: [], cellPx: S.cellPx, full, inPlace: list.map(b => b.id) });
+      if (h?.place) { await each(async b => { try { await h.place(S, b); } catch (e) { console.error(e); notify(`${b.label} ${b.id + 1} could not be built in place: ${e.message}`, true); } }); await h.finish(); }
+    } else {
+      const links = [];
+      if (list.length) await each(async b => { await ctx.build(S); links.push({ id: b.id, name: S.name, label: `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 }); });
+      await ctx.buildTown?.({ T, name, R, links, cellPx: S.cellPx, full });
     }
-    await ctx.buildTown?.({ T, name: full ? `${name} - ${R.w}x${R.h} at ${R.x},${R.y}` : name, R, links, cellPx: S.cellPx, full });
     drawLeft(); draw();
   }
   const townPanel = () => {
@@ -1505,7 +1510,7 @@ export function mountBuilder(root, ctx) {
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
       el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`),
       el("div", { class: "wz-glabel" }, "Buildings with their rooms inside"),
-      el("div", { class: "ddmb-hint" }, "Click a building in the preview. Each one picked is built as a scene of its own, with every floor, and a pin on the town map opens it."),
+      el("div", { class: "ddmb-hint" }, "Click a building in the preview. On the town map each one picked is built as a scene of its own, with every floor, and a pin opens it. In a part built at full size it is built in place: walk in at its door, its floors are levels of the scene."),
       ...picked.map(b => el("div", { class: "ddmb-row ddmb-handrow" }, el("span", { style: "flex:1" }, `${b.label} ${b.id + 1}: ${b.rooms} rooms, ${b.floors} floor${b.floors > 1 ? "s" : ""}`), el("a", { title: "Leave it a roof only", onclick: () => { t.picked.delete(b.id); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" })))),
       picked.length ? el("label", { class: "wz-field" }, "Look inside them", el("select", { onchange: e => { t.look = e.target.value; townSave(); } },
         el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
