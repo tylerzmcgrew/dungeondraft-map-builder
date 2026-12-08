@@ -391,7 +391,7 @@ function makeHousePlan(seed, o, R) {
   // water: a washroom goes where the pipes and drains already are. Upstairs that is over the kitchen or the washroom of the floor below
   // (so the waste runs straight down), on the ground floor it is beside the kitchen (one wet wall, one hearth to heat the water).
   const WET = new Set(["kitchen", "bathroom"]), wetBelow = new Set();
-  if (fl > 0) { const below = makePlan(seed, { ...o, floor: fl - 1 }); for (const r of below.rooms) if (WET.has(r.hint)) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) wetBelow.add(`${x},${y}`); }
+  if (fl > 0) { const below = makePlan(seed, { ...o, floor: fl - 1, wallMoves: undefined }); /* (as made, before walls moved by hand: this floor is compared before them too) */ for (const r of below.rooms) if (WET.has(r.hint)) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) wetBelow.add(`${x},${y}`); }
   const wetCells = r => { let n = 0; for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) if (wetBelow.has(`${x},${y}`)) n++; return n; };
   let program = (fl < 0 ? BELOW : fl ? UPPER[ptype] : PROGRAMS[ptype]) ?? PROGRAMS.inn;
   if (fl >= 0 && program.some(e => e[0] === "bathroom")) { // the washroom picks its room early, before the bedrooms take the one over the kitchen
@@ -432,8 +432,9 @@ function makeHousePlan(seed, o, R) {
     const ownWay = e => list.some(B => B.hall && shared(restOf(e), B) >= 3) ? 0 : list.some(B => B !== r && !B.hall && B.hint !== "bathroom" && shared(restOf(e), B) >= 3) ? -30 : -100;
     const [vb, va] = ends.map(e => val(e) + ownWay(e)), bath = va > vb ? ends[1] : ends[0], rest = restOf(bath);
     const fillers = ((fl ? UPFILL[ptype] : FILLERS[ptype]) ?? FILLERS.inn).filter(q => q !== "stairwell" && q !== "bathroom" && roomFits(rest.w, rest.h, q)).concat(["storage"]);
-    Object.assign(r, bath);
-    const n = { id: list.length, ...rest, shape: "rect", sd: 0 }; list.push(n); give(n, fillers[0]);
+    const whole = `${r.x},${r.y},${r.w},${r.h}`; // (both halves remember the room they came from: a wall moved by hand moves along both, as on the floors where it is one room)
+    Object.assign(r, bath, { split: whole });
+    const n = { id: list.length, ...rest, shape: "rect", sd: 0, split: whole }; list.push(n); give(n, fillers[0]);
     for (let i = links.length - 1; i >= 0; i--) if (links[i].a === r.id || links[i].b === r.id) links.splice(i, 1);
     for (const A of [r, n]) { const best = list.filter(B => B.hall && shared(A, B) >= 3).sort((u, v) => shared(A, v) - shared(A, u))[0]; if (best) link(A.id, best.id); }
     if (!list.some(B => B.hall && shared(r, B) >= 3)) link(r.id, n.id); // no hall beside it: the washroom opens off the room it was cut from
@@ -635,7 +636,72 @@ export function makePlan(seed, opts = {}) {
     }
     return plan;
   }
-  return makePlanRaw(seed, o);
+  const plan = makePlanRaw(seed, o);
+  // walls moved by hand in the room view: the same moves on every floor that shares the building's walls, so the floors stay lined up
+  if ((o.layout === "house" || o.layout === "building") && !plan.round && opts.wallMoves?.list?.length && opts.wallMoves.key === wallKey(seed, opts)) {
+    let q = plan;
+    for (const mv of opts.wallMoves.list) { const n = moveWall(q, mv); if (n) q = n; else q = { ...q, wallMiss: (q.wallMiss | 0) + 1 }; }
+    return q;
+  }
+  return plan;
+}
+
+/** What the walls moved by hand belong to: the seed and the settings that shape the building. Moves made for one building are not used on
+ *  another (a new seed, more rooms, another footprint...). */
+export function wallKey(seed, o) {
+  return JSON.stringify([String(seed), o.layout, o.buildingType, o.footprint, o.rooms, o.minRoom, o.maxRoom, o.cols, o.rows, o.floors, o.basements, o.levels ?? null, o.basementType ?? null]);
+}
+
+/** Move a wall of a building by hand. In a building the rooms share their walls, so the whole wall moves: every room along it on one side
+ *  grows and every room on the other side shrinks (an outside wall moves the edge of the building, and a door to the outside in it moves
+ *  along). `mv` says which wall: the line it is on (`vert`: an x line; `c`), the stretch of it the room it was dragged from runs along
+ *  (`lo`..`hi`), which side that room is on (`end`: the line is its right or bottom side) and how far (`d` squares). Returns the new plan,
+ *  or null when a room would get too small, two rooms would overlap or a space shut in between rooms would open up. */
+export function moveWall(plan, mv) {
+  const { vert, c, lo, hi, end, d } = mv;
+  const rooms = plan.rooms.map(q => JSON.parse(JSON.stringify(q)));
+  const endAt = q => (vert ? q.x + q.w : q.y + q.h), startAt = q => (vert ? q.x : q.y), a0 = q => (vert ? q.y : q.x), a1 = q => (vert ? q.y + q.h : q.x + q.w);
+  const over = (p, q) => a0(p) < a1(q) && a0(q) < a1(p);
+  const onSpan = q => a0(q) < hi && lo < a1(q);
+  // (a lean-to, on the ground floor only, never decides which rooms move: it would make this floor's wall differ from the others')
+  let id = rooms.findIndex(q => !q.outshut && (end ? endAt(q) : startAt(q)) === c && onSpan(q)), mine = end;
+  if (id < 0) { id = rooms.findIndex(q => !q.outshut && (end ? startAt(q) : endAt(q)) === c && onSpan(q)); mine = !end; } // (on this floor only the room across the wall is there)
+  if (id < 0) return null;
+  const before = new Set(), after = new Set(); (mine ? before : after).add(id);
+  for (let ch = true; ch;) { ch = false; rooms.forEach((q, i) => {
+    if (before.has(i) || after.has(i) || q.outshut) return;
+    const twin = set => q.split && [...set].some(j => rooms[j].split === q.split); // the other half of a room split on this floor only
+    if (endAt(q) === c && twin(before)) { before.add(i); ch = true; return; }
+    if (startAt(q) === c && twin(after)) { after.add(i); ch = true; return; }
+    if (endAt(q) === c && [...after].some(j => over(q, rooms[j]))) { before.add(i); ch = true; }
+    else if (startAt(q) === c && [...before].some(j => over(q, rooms[j]))) { after.add(i); ch = true; } }); }
+  // the corner an L-shaped room reaches round (and the room that gave it) stays as it is: a wall along it does not move
+  for (const i of [...before, ...after]) { const q = rooms[i]; for (const k of ["add", "cut"]) for (const bk of q[k] ?? []) { if (bk.pocket) continue; const b0 = vert ? q.x + bk.x : q.y + bk.y, b1 = b0 + (vert ? bk.w : bk.h); if (b0 === c || b1 === c) return null; } }
+  for (const i of before) { const q = rooms[i]; if (vert) q.w += d; else q.h += d; }
+  for (const i of after) { const q = rooms[i]; if (vert) { q.x += d; q.w -= d; } else { q.y += d; q.h -= d; } for (const k of ["add", "cut"]) for (const b of q[k] ?? []) { if (vert) b.x -= d; else b.y -= d; } }
+  // a lean-to against an outside wall that moved goes with it
+  for (const q of rooms) if (q.outshut) {
+    const against = (set, at) => at === c && [...set].some(i => over(q, plan.rooms[i]));
+    if (against(before, startAt(q)) || against(after, endAt(q))) { if (vert) q.x += d; else q.y += d; }
+  }
+  let cols = plan.cols, rows = plan.rows;
+  for (const i of [...before, ...after]) { const q = rooms[i], m = q.hall ? 2 : 3; if (q.w < m || q.h < m || q.x < 1 || q.y < 1) return null; cols = Math.max(cols, q.x + q.w + 2); rows = Math.max(rows, q.y + q.h + 2); } // (a building may grow to the right or down)
+  if (cols > 120 || rows > 120) return null;
+  // every square belongs to one room at most, and no new pocket is shut in
+  const own = q => { const cells = []; for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) if (!(q.cut ?? []).some(b => x >= q.x + b.x && x < q.x + b.x + b.w && y >= q.y + b.y && y < q.y + b.y + b.h)) cells.push(x + y * cols);
+    for (const b of q.add ?? []) for (let y = q.y + b.y; y < q.y + b.y + b.h; y++) for (let x = q.x + b.x; x < q.x + b.x + b.w; x++) cells.push(x + y * cols); return cells; };
+  const grid = rs => { const g = new Uint8Array(cols * rows); for (const q of rs) for (const k of own(q)) { if (k < 0 || k >= g.length || g[k]) return null; g[k] = 1; } return g; };
+  const pockets = g => { const seen = new Uint8Array(cols * rows), st = [0]; while (st.length) { const k = st.pop(); if (seen[k] || g[k]) continue; seen[k] = 1; const x = k % cols, y = (k / cols) | 0; if (x > 0) st.push(k - 1); if (x < cols - 1) st.push(k + 1); if (y > 0) st.push(k - cols); if (y < rows - 1) st.push(k + cols); }
+    let n = 0; for (let k = 0; k < g.length; k++) if (!g[k] && !seen[k]) n++; return n; };
+  const g1 = grid(rooms), g0 = grid(plan.rooms); if (!g1) return null;
+  if (g0 && pockets(g1) > pockets(g0)) return null;
+  const inAny = (set, e) => [...set].some(i => { const q = rooms[i]; return vert ? e.y >= q.y && e.y < q.y + q.h : e.x >= q.x && e.x < q.x + q.w; });
+  const exits = (plan.exits ?? []).map(e => ({ ...e }));
+  for (const e of exits) {
+    if (vert && e.dir === "E" && e.x === c - 1 && inAny(before, e)) e.x += d; else if (vert && e.dir === "W" && e.x === c && inAny(after, e)) e.x += d;
+    else if (!vert && e.dir === "S" && e.y === c - 1 && inAny(before, e)) e.y += d; else if (!vert && e.dir === "N" && e.y === c && inAny(after, e)) e.y += d;
+  }
+  return { ...plan, cols, rows, rooms, exits };
 }
 
 function makePlanRaw(seed, opts = {}) {

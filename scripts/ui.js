@@ -9,7 +9,7 @@
  */
 import { ROOF_STYLES } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
-import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox } from "./layout.js";
+import { registerKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox, wallKey, moveWall } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
 import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profileOf, BUNDLE_SIZES, guessGroups } from "./aipack.js";
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
@@ -95,7 +95,7 @@ export function mountBuilder(root, ctx) {
   };
 
   // ---------------------------------------------------------------- layout state
-  const snapshot = () => JSON.stringify({ plan: S.plan, over: S.over, doorOv: S.doorOv, slotOv: S.slotOv, custom: S.custom });
+  const snapshot = () => JSON.stringify({ plan: S.plan, over: S.over, doorOv: S.doorOv, slotOv: S.slotOv, custom: S.custom, wallMoves: S.opts.wallMoves ?? null });
   const pushHist = snap => { S.hist.push(snap ?? snapshot()); if (S.hist.length > 60) S.hist.shift(); };
   function refreshDoors() { S.doorStates = rollDoors(S.L, S.doorOpts, S.seed, S.doorOv); }
   function rebuild(light) {
@@ -108,7 +108,7 @@ export function mountBuilder(root, ctx) {
     drawTools(); draw();
   }
   function regenerate(keepSeed) {
-    if (!keepSeed) S.seed = randomSeed();
+    if (!keepSeed) { S.seed = randomSeed(); if (S.opts.wallMoves) { delete S.opts.wallMoves; save(); } } // (walls moved by hand belong to the old building)
     S.plan = makePlan(S.seed, S.opts);
     S.hist = []; S.doorOv = {}; S.slotOv = {}; S.custom = []; S.over = { rooms: {}, corridors: {} };
     S.scope = "*"; S.linkFrom = null; closePop();
@@ -155,6 +155,7 @@ export function mountBuilder(root, ctx) {
     const snap = S.hist.pop(); if (!snap) return;
     const o = JSON.parse(snap);
     S.plan = o.plan; S.over = o.over; S.doorOv = o.doorOv ?? {}; if (o.slotOv) S.slotOv = o.slotOv; if (o.custom) S.custom = o.custom;
+    if ("wallMoves" in o && JSON.stringify(o.wallMoves) !== JSON.stringify(S.opts.wallMoves ?? null)) { if (o.wallMoves) S.opts.wallMoves = o.wallMoves; else delete S.opts.wallMoves; save(); }
     if (S.cedit && !S.plan.links[S.cedit.i]) S.cedit = null; if (S.oedit && !S.plan.rooms[S.oedit.id]) S.oedit = null; drawHud();
     closePop(); rebuild();
   }
@@ -815,7 +816,7 @@ export function mountBuilder(root, ctx) {
       el("b", {}, `Room ${o.id + 1}`),
       el("div", { class: "ddmb-sub" }, building
         ? "Drag a yellow handle to move that wall: the room on the other side gives up or takes the space, and an outside wall moves the building's edge. Drag an object to move it; click one to turn, change or remove it (the mouse wheel turns it). Hold Shift for fine movement."
-        + (multiLevel() ? " Moving a wall changes this level only." : "")
+        + (multiLevel() ? " A wall moves on every floor of the building, so the floors stay lined up." : "")
         : "Drag a yellow handle to move that wall, or pick a shape. Drag an object to move it; click one to turn, change or remove it (the mouse wheel turns it). Hold Shift for fine movement."),
       el("div", { class: "ddmb-hudrow" },
         el("label", { class: "ddmb-inline" }, "Type ", roomTypeSelect()), shapeSel,
@@ -855,14 +856,14 @@ export function mountBuilder(root, ctx) {
     if (oRoomOf(nx, ny) !== o.id) return;
     const c = toCustom(it); S.custom[c.i].x = nx; S.custom[c.i].y = ny; d.moved = true; draw();
   }
-  function oUp() { const o = S.oedit; if (o?.wall) { const w = o.wall; o.wall = null; if (w.moved) { pushHist(w.snap); drawTools(); } else notify(w.why ?? "Drag the handle to move the wall.", !!w.why); drawHud(); draw(); return; } if (!o?.drag) return; if (o.drag.moved) { pushHist(o.drag.snap); drawTools(); drawHud(); } o.drag = null; }
+  function oUp() { const o = S.oedit; if (o?.wall) { const w = o.wall; o.wall = null; if (w.moved) { pushHist(w.snap); if (isBuilding() && w.mv) { S.opts.wallMoves = { key: wallKey(S.seed, S.opts), list: [...wallMovesNow(), w.mv] }; save(); } drawTools(); } else notify(w.why ?? "Drag the handle to move the wall.", !!w.why); drawHud(); draw(); return; } if (!o?.drag) return; if (o.drag.moved) { pushHist(o.drag.snap); drawTools(); drawHud(); } o.drag = null; }
 
   // ---------------------------------------------------------------- the room view: moving a room's walls
   const isBuilding = () => S.opts.layout === "house" || S.opts.layout === "building";
   const multiLevel = () => (S.opts.floors ?? 1) + (S.opts.basements ?? 0) > 1;
   /** a handle in the middle of each wall of the room in the room view */
   function wallHandles() {
-    const r = S.oedit && S.plan.rooms[S.oedit.id]; if (!r || r.shape === CUSTOM_SHAPE) return [];
+    const r = S.oedit && S.plan.rooms[S.oedit.id]; if (!r || r.shape === CUSTOM_SHAPE || S.plan.round) return [];
     return [{ side: "N", x: r.x + r.w / 2, y: r.y }, { side: "S", x: r.x + r.w / 2, y: r.y + r.h }, { side: "W", x: r.x, y: r.y + r.h / 2 }, { side: "E", x: r.x + r.w, y: r.y + r.h / 2 }];
   }
   function wallDrag(fx, fy) {
@@ -881,40 +882,24 @@ export function mountBuilder(root, ctx) {
     const rooms = base.rooms.map((q, i) => (i === id ? r : { ...q }));
     return { rooms };
   }
-  /** In a building the rooms share their walls, so the whole wall moves: every room along it on one side grows and every room on the other
-   *  side shrinks (an outside wall moves the edge of the building). Refused when a room would get too small, two rooms would overlap or
-   *  a space shut in between rooms would open up. */
+  /** The walls moved by hand so far, if they belong to this building. */
+  const wallMovesNow = () => (S.opts.wallMoves?.key === wallKey(S.seed, S.opts) ? S.opts.wallMoves.list : []);
+  /** In a building the rooms share their walls, so the whole wall moves (see moveWall), on every floor that shares the building's walls,
+   *  so the floors stay lined up. Refused when it does not work on one of them. */
   function moveSharedWall(base, id, side, d) {
-    const rooms = base.rooms.map(q => JSON.parse(JSON.stringify(q))), R = rooms[id], vert = side === "W" || side === "E";
-    const c = side === "W" ? R.x : side === "E" ? R.x + R.w : side === "N" ? R.y : R.y + R.h;
-    const endAt = q => (vert ? q.x + q.w : q.y + q.h), startAt = q => (vert ? q.x : q.y);
-    const over = (p, q) => (vert ? p.y < q.y + q.h && q.y < p.y + p.h : p.x < q.x + q.w && q.x < p.x + p.w);
-    const before = new Set(), after = new Set(); (side === "E" || side === "S" ? before : after).add(id);
-    for (let ch = true; ch;) { ch = false; rooms.forEach((q, i) => {
-      if (before.has(i) || after.has(i)) return;
-      if (endAt(q) === c && [...after].some(j => over(q, rooms[j]))) { before.add(i); ch = true; }
-      else if (startAt(q) === c && [...before].some(j => over(q, rooms[j]))) { after.add(i); ch = true; } }); }
-    if (d && multiLevel() && [...before, ...after].some(i => rooms[i].hint === "stairwell")) { S.oedit.wall.why = "The stairwell keeps its size so the stairs still meet the floors above and below."; return null; }
-    for (const i of before) { const q = rooms[i]; if (vert) q.w += d; else q.h += d; }
-    for (const i of after) { const q = rooms[i]; if (vert) { q.x += d; q.w -= d; } else { q.y += d; q.h -= d; } for (const k of ["add", "cut"]) for (const b of q[k] ?? []) { if (vert) b.x -= d; else b.y -= d; } }
-    const { cols, rows } = base;
-    for (const i of [...before, ...after]) { const q = rooms[i], m = q.hall ? 2 : 3; if (q.w < m || q.h < m || q.x < 1 || q.y < 1 || q.x + q.w > cols - 1 || q.y + q.h > rows - 1) return null; }
-    // every square belongs to one room at most, and no new pocket is shut in
-    const own = q => { const cells = []; for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) if (!(q.cut ?? []).some(b => x >= q.x + b.x && x < q.x + b.x + b.w && y >= q.y + b.y && y < q.y + b.y + b.h)) cells.push(x + y * cols);
-      for (const b of q.add ?? []) for (let y = q.y + b.y; y < q.y + b.y + b.h; y++) for (let x = q.x + b.x; x < q.x + b.x + b.w; x++) cells.push(x + y * cols); return cells; };
-    const grid = rs => { const g = new Int16Array(cols * rows); for (const q of rs) for (const k of own(q)) { if (k < 0 || k >= g.length || g[k]) return null; g[k] = 1; } return g; };
-    const pockets = g => { const seen = new Uint8Array(cols * rows), st = [0]; while (st.length) { const k = st.pop(); if (seen[k] || g[k]) continue; seen[k] = 1; const x = k % cols, y = (k / cols) | 0; if (x > 0) st.push(k - 1); if (x < cols - 1) st.push(k + 1); if (y > 0) st.push(k - cols); if (y < rows - 1) st.push(k + cols); }
-      let n = 0; for (let k = 0; k < g.length; k++) if (!g[k] && !seen[k]) n++; return n; };
-    const g1 = grid(rooms), g0 = grid(base.rooms); if (!g1) return null;
-    if (g0 && pockets(g1) > pockets(g0)) return null;
-    // a door to the outside in a wall that moved moves with it
-    const exits = (base.exits ?? []).map(e => ({ ...e }));
-    for (const e of exits) {
-      const inB = [...before].some(i => { const q = rooms[i]; return vert ? e.y >= q.y && e.y < q.y + q.h : e.x >= q.x && e.x < q.x + q.w; }), inA = [...after].some(i => { const q = rooms[i]; return vert ? e.y >= q.y && e.y < q.y + q.h : e.x >= q.x && e.x < q.x + q.w; });
-      if (vert && e.dir === "E" && e.x === c - 1 && inB) e.x += d; else if (vert && e.dir === "W" && e.x === c && inA) e.x += d;
-      else if (!vert && e.dir === "S" && e.y === c - 1 && inB) e.y += d; else if (!vert && e.dir === "N" && e.y === c && inA) e.y += d;
+    const R = base.rooms[id], vert = side === "W" || side === "E", end = side === "E" || side === "S";
+    const mv = { vert, end, d, c: side === "W" ? R.x : side === "E" ? R.x + R.w : side === "N" ? R.y : R.y + R.h, lo: vert ? R.y : R.x, hi: vert ? R.y + R.h : R.x + R.w };
+    const next = moveWall(base, mv); if (!next) return null;
+    if (d) { // the other floors
+      const cur = S.opts.floor ?? 0, list = [...wallMovesNow(), mv], wm = { key: wallKey(S.seed, S.opts), list };
+      for (let f = -(S.opts.basements ?? 0); f < Math.max(1, S.opts.floors ?? 1); f++) {
+        if (f === cur) continue;
+        let p; try { p = makePlan(S.seed, { ...S.opts, floor: f, wallMoves: wm }); } catch (e) { p = null; }
+        if (!p || p.wallMiss) { S.oedit.wall.why = `That wall cannot move that far on ${f < 0 ? "the basement" : f === 0 ? "the ground floor" : "floor " + (f + 1)} (a room there would get too small or run into another), and the floors must stay lined up.`; return null; }
+      }
     }
-    return { rooms, exits };
+    S.oedit.wall.mv = mv;
+    return next;
   }
 
   // ---------------------------------------------------------------- pointer handling
