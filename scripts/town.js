@@ -20,7 +20,7 @@ export const TOWN_SIZES = {
 };
 export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep" };
 
-const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7;
+const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9;
 
 function rng(seed) {
   let st = Math.floor(hash01(String(seed)) * 4294967296) >>> 0;
@@ -110,7 +110,22 @@ export function makeTown(seed, o = {}) {
   const half = size === "city" ? 8 : 6;
   const wallLR = big ? [Math.max(6, cx - Math.round(cols * (size === "city" ? 0.42 : 0.4))), Math.min(cols - 6, cx + Math.round(cols * (size === "city" ? 0.42 : 0.4)))] : null;
   const outX = t => (wallLR ? t < wallLR[0] - 2 || t > wallLR[1] + 2 : Math.abs(t - cx) > (size === "hamlet" ? 32 : 48));
-  const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(big ? [[mx0 - 4, mx1 + 4]] : [])];
+  // a river: across the main road, away from the market and the crossroads, as towns grew at a bridge or a ford. It bends gently;
+  // one bridge carries the main road over it. rows[y] = [x0, x1): the water in that row.
+  let river = null;
+  if (o.water === "river") {
+    const away = big ? (mx0 < crossX ? 1 : -1) : R() < 0.5 ? -1 : 1, from = crossX ?? cx;
+    const rx = from + away * (size === "city" ? R.int(30, 44) : size === "town" ? R.int(24, 34) : size === "village" ? R.int(18, 26) : R.int(10, 18));
+    const rw = { hamlet: 5, village: 5, town: 6, city: 8 }[size], A = big ? 2.5 : 4, P = R.int(50, 80), ph = R() * 6.28, rowsW = [], mid = [];
+    const at0 = y => rx + A * Math.sin((y - cy) * 6.283 / P + ph) - A * Math.sin(ph);
+    for (let y = 0; y <= rows; y++) mid.push(at0(y)); // the line it follows, for the painting
+    for (let y = 0; y < rows; y++) { const xm = at0(y + 0.5); rowsW.push([Math.round(xm - rw / 2), Math.round(xm - rw / 2) + rw]); }
+    let lo = 1e9, hi = -1e9; for (const [a, b] of rowsW) { lo = Math.min(lo, a); hi = Math.max(hi, b); }
+    river = { rows: rowsW, mid, x: lo, w: hi - lo, rw, bridges: [] };
+  }
+  /** Where a row-band [y0, y1) meets the river, with a square of bank each side: [x0, x1), or null. */
+  const wet = (y0, y1) => { if (!river) return null; let a = 1e9, b = -1e9; for (let y = Math.max(0, y0); y < Math.min(rows, y1); y++) { a = Math.min(a, river.rows[y][0]); b = Math.max(b, river.rows[y][1]); } return a > b ? null : [a - 1, b + 1]; };
+  const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(big ? [[mx0 - 4, mx1 + 4]] : []), ...(river ? [[river.x - 6, river.x + river.w + 6]] : [])];
   const main = wavy("x", cy - (mw >> 1), 0, cols, mw, "main", t => (outX(t) ? 5 : size === "hamlet" || size === "village" ? 2 : 1), mainZero);
   let cross = null;
   if (crossX != null) {
@@ -129,12 +144,20 @@ export function makeTown(seed, o = {}) {
     wallBox = { x: wallLR[0], y: Math.max(6, top), w: wallLR[1] - wallLR[0], h: Math.min(rows - 6, bot) - Math.max(6, top) };
     // lanes stop at the wall (they wander a square or two)
     for (const y of ys) lanes.push(wavy("x", y, wallBox.x + 2, wallBox.x + wallBox.w - 2, 3, "lane", () => 2, cross ? [[crossX - 6, crossX + cw + 6]] : []));
+    // a lane ends at the river on either side (the one bridge is the main road's)
+    if (river) for (const l of lanes) for (const r of [...l.segs]) {
+      const wx = wet(r.y - 1, r.y + r.h + 1); if (!wx || r.x >= wx[1] || r.x + r.w <= wx[0]) continue;
+      const e = r.x + r.w; r.w = Math.max(0, wx[0] - r.x);
+      if (e > wx[1]) { const nr = { ...r, x: wx[1], w: e - wx[1] }; roads.push(nr); l.segs.push(nr); }
+    }
+    if (river) for (const r of roads) if (r.kind === "joint") { const wx = wet(r.y - 1, r.y + r.h + 1); if (wx && r.x < wx[1] + 1 && r.x + r.w > wx[0] - 1) r.w = 0; }
     for (const l of lanes) for (const r of l.segs) fillR(r, ROAD);
     for (const r of roads) fillR(r, ROAD);
     // side streets cross between the outermost lanes every 30 to 44 squares, from lane to lane
     const yTop = Math.min(...ys), yBot = Math.max(...ys) + 3;
     for (let x = wallBox.x + R.int(24, 34); x < wallBox.x + wallBox.w - 20; x += R.int(30, 44)) {
       if (Math.abs(x - crossX) < 16 || (x > mx0 - 4 && x < mx1 + 4)) continue; // not beside the cross street, nor into the market
+      if (river && x + 3 > river.x - 6 && x < river.x + river.w + 6) continue; // nor along the river
       let a = yTop - 3; while (a < yTop + 4 && at(x + 1, a) !== ROAD) a++;
       let b = yBot + 3; while (b > yBot - 4 && at(x + 1, b - 1) !== ROAD) b--;
       if (b - a < 20) continue;
@@ -151,7 +174,7 @@ export function makeTown(seed, o = {}) {
         return lf ? Math.min(...xs.map(r => r.x)) - 2 : Math.max(...xs.map(r => r.x + r.w)) + 2; };
       const width = (lf, e) => (e == null ? 0 : lf ? e - wallBox.x : wallBox.x + wallBox.w - e);
       const opts = [];
-      for (const lf of [true, false]) for (const k of [0, 1]) { const e = edge(lf, k), wd = width(lf, e); if (wd >= 28 && wd <= 52) opts.push({ lf, e, k }); }
+      for (const lf of [true, false]) for (const k of [0, 1]) { const e = edge(lf, k), wd = width(lf, e); if (wd >= 28 && wd <= 52 && !(river && (lf ? river.x - 3 < e : river.x + river.w + 3 > e))) opts.push({ lf, e, k }); }
       opts.sort((p, q) => p.k - q.k || R() - 0.5);
       const pick = opts[0], left = pick?.lf ?? R() < 0.5, sx = pick ? pick.e : left ? wallBox.x + 34 : wallBox.x + wallBox.w - 34;
       const x0 = left ? wallBox.x : sx, x1 = left ? sx : wallBox.x + wallBox.w;
@@ -189,17 +212,27 @@ export function makeTown(seed, o = {}) {
   for (let i = roads.length; i--;) if (roads[i].w <= 0 || roads[i].h <= 0) roads.splice(i, 1);
   for (const r of roads) if (!castle || !(r.x < castle.x + castle.w && r.x + r.w > castle.x && r.y < castle.y + castle.h && r.y + r.h > castle.y)) fillR(r, ROAD);
   for (const s of squares) fillR(s, SQUARE);
+  // the river over everything but the bridge, and a square of bank along each side (no house is built on the bank)
+  if (river) {
+    for (let y = 0; y < rows; y++) { const [a, b] = river.rows[y];
+      for (let x = a; x < b; x++) if (at(x, y) !== OUT && at(x, y) !== ROAD) G[y * cols + x] = WATER;
+      for (const x of [a - 1, b]) if (at(x, y) === FREE) G[y * cols + x] = BANK; }
+    // the bridge: where the main road is over water
+    for (const r of main.segs) { const wx = wet(r.y, r.y + r.h); if (wx && r.x < wx[1] && r.x + r.w > wx[0]) river.bridges.push({ x: Math.max(r.x, wx[0]), y: r.y, w: Math.min(r.x + r.w, wx[1]) - Math.max(r.x, wx[0]), h: r.h }); }
+  }
   // the town wall: two squares thick, a tower at each corner and every 28 or so squares, a gate where a road goes through
   let wall = null;
   if (walled) {
     if (!wallBox) { const hw = Math.round(cols * 0.36), hh = Math.round(rows * 0.34); wallBox = { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 }; }
     const B = wallBox, T = 2, towers = [], gates = [];
     for (const [x, y, w, h] of [[B.x, B.y, B.w, T], [B.x, B.y + B.h - T, B.w, T], [B.x, B.y, T, B.h], [B.x + B.w - T, B.y, T, B.h]])
-      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) { if (at(xx, yy) === ROAD) { if (!gates.some(g => Math.abs(g.x - xx) + Math.abs(g.y - yy) < 8)) gates.push({ x: xx, y: yy, horiz: h === T }); continue; } if (at(xx, yy) !== OUT) G[yy * cols + xx] = WALL; }
+      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) { if (at(xx, yy) === ROAD) { if (!gates.some(g => Math.abs(g.x - xx) + Math.abs(g.y - yy) < 8)) gates.push({ x: xx, y: yy, horiz: h === T }); continue; } if (at(xx, yy) !== OUT && at(xx, yy) !== WATER) G[yy * cols + xx] = WALL; }
     const step = 28;
     for (const [x, y] of [[B.x, B.y], [B.x + B.w, B.y], [B.x, B.y + B.h], [B.x + B.w, B.y + B.h]]) towers.push({ x, y, r: 2.6 });
     for (let x = B.x + step; x < B.x + B.w - step / 2; x += step) for (const y of [B.y + 1, B.y + B.h - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
     for (let y = B.y + step; y < B.y + B.h - step / 2; y += step) for (const x of [B.x + 1, B.x + B.w - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
+    // where the river goes through the wall, a tower on each bank
+    if (river) for (const y of [B.y + 1, B.y + B.h - 1]) { const [a, b] = river.rows[y]; if (at(a - 2, y) === WALL) towers.push({ x: a - 1, y, r: 2.2 }); if (at(b + 1, y) === WALL) towers.push({ x: b + 1, y, r: 2.2 }); }
     wall = { ...B, t: T, towers, gates };
   }
   // where houses may go: inside the wall, or near the middle of a hamlet or village
@@ -375,7 +408,7 @@ export function makeTown(seed, o = {}) {
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) G[yy * cols + xx] = YARD;
   }
   for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) trees.push({ x, y, r: 1 + R() * 1.6 }); }
-  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, fields, trees, walled, made };
+  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, fields, trees, walled, made };
 }
 
 /** The building under a square of the town, or null. */
@@ -479,6 +512,19 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     } else { rect(y, "#8a7656"); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2); }
     g.strokeStyle = "#5a4630"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c);
   }
+  // the river: muddy banks, the water darker in the middle, ripples
+  const RV = T.river;
+  if (RV) {
+    const hw = RV.rw / 2, path = (pad) => { g.beginPath(); RV.mid.forEach((m, y) => (y ? g.lineTo((m - hw - pad) * c, y * c) : g.moveTo((m - hw - pad) * c, 0)));
+      for (let y = RV.mid.length - 1; y >= 0; y--) g.lineTo((RV.mid[y] + hw + pad) * c, y * c); g.closePath(); };
+    path(0.9); g.fillStyle = "#7a6a48"; g.fill(); // the bank
+    path(0.45); g.fillStyle = "#5d7f86"; g.fill(); // the shallows
+    path(0); g.fillStyle = "#3d6478"; g.fill();
+    path(-RV.rw * 0.28); g.fillStyle = "#335a6e"; g.fill(); // the deep channel
+    g.strokeStyle = "rgba(200,225,235,.35)"; g.lineWidth = Math.max(1, c * 0.07);
+    for (let k = 0; k < T.rows * 0.8; k++) { const y = rnd() * T.rows, [a, b] = RV.rows[y | 0], x = a + 1 + rnd() * Math.max(0.5, b - a - 2), l = 0.6 + rnd() * 1.2;
+      if (y < R.y - 2 || y > R.y + R.h + 2) continue; g.beginPath(); g.moveTo((x - l / 2) * c, y * c); g.quadraticCurveTo(x * c, (y - 0.25) * c, (x + l / 2) * c, y * c); g.stroke(); }
+  }
   // a castle's bailey: trodden earth and gravel
   const K = T.castle;
   if (K && vis(K)) { rect(K, "#8f7d5e"); speckle(K, ["rgba(120,105,80,.55)", "rgba(165,150,120,.45)", "rgba(100,90,70,.4)"], Math.round(K.w * K.h * 1.3), 0.22); }
@@ -489,6 +535,15 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     speckle(r, ["rgba(120,100,70,.5)", "rgba(170,150,115,.45)"], Math.round(r.w * r.h * 1.4), 0.22);
     if (r.kind === "main") { g.strokeStyle = "rgba(90,72,48,.45)"; g.lineWidth = Math.max(1, c * 0.12); const hz = r.w > r.h;
       for (const f of [0.35, 0.65]) { g.beginPath(); if (hz) { g.moveTo(r.x * c, (r.y + r.h * f) * c); g.lineTo((r.x + r.w) * c, (r.y + r.h * f) * c); } else { g.moveTo((r.x + r.w * f) * c, r.y * c); g.lineTo((r.x + r.w * f) * c, (r.y + r.h) * c); } g.stroke(); } }
+  }
+  // the bridge: stone, a parapet each side, cutwaters where the piers meet the stream
+  for (const b of RV?.bridges ?? []) {
+    if (!vis(b)) continue;
+    g.fillStyle = "#8d877c"; g.fillRect(b.x * c, b.y * c, b.w * c, b.h * c);
+    g.strokeStyle = "rgba(60,55,50,.35)"; g.lineWidth = Math.max(1, c * 0.05);
+    for (let x = b.x + 0.5; x < b.x + b.w; x += 0.5) { g.beginPath(); g.moveTo(x * c, b.y * c); g.lineTo(x * c, (b.y + b.h) * c); g.stroke(); }
+    g.fillStyle = "#6c675e"; for (const y of [b.y - 0.35, b.y + b.h]) g.fillRect((b.x - 0.3) * c, y * c, (b.w + 0.6) * c, 0.35 * c);
+    g.fillStyle = "#6c675e"; for (let x = b.x + 1.5; x < b.x + b.w - 1; x += 2.5) for (const [y, d] of [[b.y - 0.35, -1], [b.y + b.h + 0.35, 1]]) { g.beginPath(); g.moveTo((x - 0.45) * c, y * c); g.lineTo(x * c, (y + d * 0.6) * c); g.lineTo((x + 0.45) * c, y * c); g.fill(); }
   }
   for (const s of T.squares) {
     if (!vis(s)) continue;

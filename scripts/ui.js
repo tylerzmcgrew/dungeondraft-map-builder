@@ -1410,11 +1410,11 @@ export function mountBuilder(root, ctx) {
   };
   // ---- Towns and cities: a whole settlement from above; pick buildings to build with their rooms, and a part to play at full size ----
   const townLoad = () => { try { return JSON.parse(store.get("town") || "null"); } catch (e) { return null; } };
-  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name })); };
-  function townMake() { const t = S.town; t.T = makeTown(t.seed, { size: t.size, walls: t.walls }); townSave(); }
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name })); };
+  function townMake() { const t = S.town; t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water }); townSave(); }
   function townOpen() {
     const o = townLoad() ?? {};
-    S.town = { size: o.size ?? "village", walls: o.walls ?? "auto", seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null };
+    S.town = { size: o.size ?? "village", walls: o.walls ?? "auto", water: o.water ?? "none", seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null };
     townMake(); drawLeft(); draw();
   }
   function townClose() { S.town = null; drawLeft(); draw(); }
@@ -1434,6 +1434,8 @@ export function mountBuilder(root, ctx) {
     g.fillStyle = "#5f7a40"; g.fillRect(0, 0, T.cols, T.rows);
     for (const f of T.fields) { g.fillStyle = ["#b9a556", "#88a04e", "#a88757", "#9db262"][f.crop]; g.fillRect(f.x, f.y, f.w, f.h); }
     for (const y of T.yards) { g.fillStyle = y.kind === "garden" ? "#557236" : "#7c6a4e"; g.fillRect(y.x, y.y, y.w, y.h); g.strokeStyle = "rgba(60,45,30,.6)"; g.lineWidth = px; g.strokeRect(y.x, y.y, y.w, y.h); }
+    if (T.river) { g.fillStyle = "#3f6a80"; g.beginPath(); T.river.rows.forEach(([a], y) => (y ? g.lineTo(a, y) : g.moveTo(a, 0))); g.lineTo(T.river.rows[T.rows - 1][0], T.rows);
+      g.lineTo(T.river.rows[T.rows - 1][1], T.rows); for (let y = T.rows - 1; y >= 0; y--) g.lineTo(T.river.rows[y][1], y); g.closePath(); g.fill(); }
     if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
     for (const r of T.roads) { g.fillStyle = "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
     for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
@@ -1508,6 +1510,8 @@ export function mountBuilder(root, ctx) {
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { t.size = k; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Water"),
+        el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
       el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`),
       el("div", { class: "wz-glabel" }, "Buildings with their rooms inside"),
