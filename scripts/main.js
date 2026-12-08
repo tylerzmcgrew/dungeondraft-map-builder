@@ -292,7 +292,6 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
   const own = new Set(full ? inPlace : []), top = Math.max(0, ...T.buildings.filter(b => own.has(b.id)).map(b => b.floors ?? 1));
   const ids = own.size ? Array.from({ length: top + 1 }, () => foundry.utils.randomID()) : [];
   const levels = ids.map((id, f) => ({ _id: id, name: f === top ? "Roofs" : levelLabel(f), sort: f, elevation: { bottom: f * STORY, top: f * STORY + STORY }, visibility: { levels: ids } }));
-  const onGround = d => (ids.length ? { ...d, levels: [ids[0]], ...("x" in d ? { elevation: 0 } : {}) } : d);
   const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own });
   const dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "town").toLowerCase(), stamp = Date.now().toString(36);
   await a.ensureDir?.(dir);
@@ -306,9 +305,10 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
     part.getContext("2d").drawImage(cv, x, y, w, h, 0, 0, w, h);
     const path = `${dir}/${slug}-${stamp}-${x / MAXT}-${y / MAXT}.webp`;
     await a.uploadTo(path, await canvasToBlob(part, "image/webp", 0.9), "image/webp");
-    tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -1000, flags: { [MOD]: { part: "town" } } });
+    tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -2000, flags: { [MOD]: { part: "town" } } }); // (under the floors of the buildings built in place)
   }
-  await scene.createEmbeddedDocuments("Tile", tiles.map(onGround));
+  // the town picture is on every level (at ground height), so the street and the other roofs show below an upper floor too
+  await scene.createEmbeddedDocuments("Tile", tiles.map(d => (ids.length ? { ...d, levels: ids, elevation: 0 } : d)));
   if (full) {
     const walls = townWalls(T, R, own).map(s => ({ c: [s.x1 * c, s.y1 * c, s.x2 * c, s.y2 * c], ...(s.door ? { door: 1, ds: 0 } : {}), flags: { [MOD]: { part: "town" } } }));
     if (walls.length) await scene.createEmbeddedDocuments("Wall", walls.map(d => (ids.length ? { ...d, levels: [ids[0]] } : d)));
