@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.41.0
 - Towns are no longer square. Choose a shape, or let the size choose one: a crossroads (an oval town where two roads meet), a long street, houses round a big green, a planned grid, a ring town (rings of streets round the market, with streets out to the wall like the spokes of a wheel), or a hilltop with the castle on the hill and the market below it. The town wall follows the shape of the town.
 - Every gate in a town wall has a gatehouse: a tower on each side and a roof over the passage. Walls turn with towers at the bends.
 - The places that matter are named on the map with generic names: "Inn 2", "Town hall", "North gate", "Market", "Bridge", "Quay"... In Foundry they are text tags you can see at a glance; double-click one to rename it, or hide it. A tick box turns them off in the preview.
