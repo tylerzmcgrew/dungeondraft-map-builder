@@ -20,7 +20,9 @@ export const TOWN_SIZES = {
 };
 export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep" };
 
-const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9;
+const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9, PARK = 10;
+/** Quarters painted by hand (o.paint, one per square): a market, a rich quarter, a poor quarter, a park. */
+export const DISTRICTS = { 1: "market", 2: "rich", 3: "poor", 4: "park" };
 
 function rng(seed) {
   let st = Math.floor(hash01(String(seed)) * 4294967296) >>> 0;
@@ -134,6 +136,18 @@ export function makeTown(seed, o = {}) {
   }
   if (big) squares.push({ x: mx0, y: cy - half, w: mx1 - mx0, h: half * 2, kind: "market" });
   else if (size === "village") squares.push({ x: crossX - 9, y: cy - 7, w: 16 + cw, h: 14, kind: "green" });
+  // quarters painted by hand
+  const paint = o.paint && o.paint.length === cols * rows ? o.paint : null, dist = (x, y) => (paint && x >= 0 && y >= 0 && x < cols && y < rows ? paint[y * cols + x] : 0);
+  if (paint) { // each patch painted as a market becomes a cobbled square, as big as the patch
+    const seen = new Uint8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) {
+      if (paint[i] !== 1 || seen[i]) continue;
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; const st = [i]; seen[i] = 1;
+      while (st.length) { const j = st.pop(), x = j % cols, y = (j / cols) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        for (const k of [j - 1, j + 1, j - cols, j + cols]) if (k >= 0 && k < cols * rows && Math.abs((k % cols) - x) <= 1 && paint[k] === 1 && !seen[k]) { seen[k] = 1; st.push(k); } }
+      if (x1 - x0 >= 5 && y1 - y0 >= 5) squares.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, kind: "market", painted: true });
+    }
+  }
   // back lanes along the ends of the plots, and side streets between them (a town or city)
   const lanes = [], depth = size === "city" ? 21 : 22;
   let wallBox = null, castle = null;
@@ -211,7 +225,15 @@ export function makeTown(seed, o = {}) {
   }
   for (let i = roads.length; i--;) if (roads[i].w <= 0 || roads[i].h <= 0) roads.splice(i, 1);
   for (const r of roads) if (!castle || !(r.x < castle.x + castle.w && r.x + r.w > castle.x && r.y < castle.y + castle.h && r.y + r.h > castle.y)) fillR(r, ROAD);
-  for (const s of squares) fillR(s, SQUARE);
+  // a market painted by hand stays inside the wall, off the castle, on one side of the river
+  for (let i = squares.length; i--;) { const q = squares[i]; if (!q.painted) continue;
+    if (wallBox && walled) { const x0 = Math.max(q.x, wallBox.x + 3), y0 = Math.max(q.y, wallBox.y + 3), x1 = Math.min(q.x + q.w, wallBox.x + wallBox.w - 3), y1 = Math.min(q.y + q.h, wallBox.y + wallBox.h - 3); Object.assign(q, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }); }
+    const wx = wet(q.y, q.y + q.h); if (wx && q.x < wx[1] && q.x + q.w > wx[0]) { const lw = wx[0] - q.x, rw2 = q.x + q.w - wx[1]; if (lw >= rw2) q.w = lw; else { q.w = rw2; q.x = wx[1]; } }
+    if (castle && q.x < castle.x + castle.w && q.x + q.w > castle.x && q.y < castle.y + castle.h && q.y + q.h > castle.y) q.w = 0;
+    if (q.w < 6 || q.h < 6) squares.splice(i, 1); }
+  for (const s of squares) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) if (at(x, y) !== OUT && at(x, y) !== WALL && at(x, y) !== BAILEY) G[y * cols + x] = SQUARE;
+  // a park: no houses, lawn and trees
+  if (paint) for (let i = 0; i < cols * rows; i++) if (paint[i] === 4 && G[i] === FREE) G[i] = PARK;
   // the river over everything but the bridge, and a square of bank along each side (no house is built on the bank)
   if (river) {
     for (let y = 0; y < rows; y++) { const [a, b] = river.rows[y];
@@ -291,6 +313,9 @@ export function makeTown(seed, o = {}) {
   const far = (x, y) => Math.min(1, Math.hypot((x - cx) / (cols * 0.45), (y - cy) / (rows * 0.45)));
   const counts = { inn: 0 }, maxInn = { hamlet: 0, village: 1, town: 2, city: 4 }[size];
   const specAt = (x, y, onMarket) => {
+    const q = dist(x, y);
+    if (q === 2) { const r = R(); return r < 0.35 ? { type: "manor", rooms: R.int(5, 7), floors: 2 } : r < 0.45 ? { type: R.pick(["alchemist", "workshop"]), rooms: R.int(4, 5), floors: 2 } : { type: "cottage", rooms: R.int(4, 5), floors: 2 }; }
+    if (q === 3) return R() < 0.1 ? { type: "smithy", rooms: 3, floors: 1 } : { type: "cottage", rooms: R.int(2, 3), floors: R() < 0.6 ? 1 : 2 };
     const d = far(x, y), r = R(), two = big ? (d < 0.5 ? 2 : R() < 0.5 ? 2 : 1) : (R() < 0.25 ? 2 : 1);
     if (onMarket && r < 0.55) return { type: R.pick(["alchemist", "workshop", "smithy"]), rooms: R.int(3, 5), floors: two };
     if (d > 0.55 && r < 0.12) return { type: "smithy", rooms: 3, floors: 1 };
@@ -315,11 +340,11 @@ export function makeTown(seed, o = {}) {
       let back = 0; const sx = ax === "x" ? 0 : side, sy = ax === "x" ? side : 0; // away from the road
       while (back < depthMax && at(fx + sx * back, fy + sy * back) === FREE) back++;
       back = Math.max(0, back - 1);
-      const d = far(fx, fy), gap = gapIn ?? (big && d < 0.55 ? (R() < 0.6 ? 0 : 1) : R.int(1, d > 0.6 ? 5 : 3));
+      const d = far(fx, fy), q = dist(fx, fy), gap = gapIn ?? (q === 2 ? R.int(2, 4) : q === 3 ? 0 : big && d < 0.55 ? (R() < 0.6 ? 0 : 1) : R.int(1, d > 0.6 ? 5 : 3));
       let used = 0;
       if (back >= 6) {
         if (pick) used = place(pick(), fx, fy, ax, want, back, gap);
-        else { const sp = specAt(fx, fy, onMarket); used = place(sp, fx, fy, ax, want, back, gap) || (sp.type !== "cottage" || sp.rooms > 2 ? place({ type: "cottage", rooms: 2, floors: sp.floors }, fx, fy, ax, want, back, gap) : 0); }
+        else { const sp = specAt(fx, fy, onMarket); used = place(sp, fx, fy, ax, want, back, gap) || (q === 2 && sp.rooms > 4 ? place({ type: "cottage", rooms: 4, floors: 2 }, fx, fy, ax, want, back, gap) : 0) || (sp.type !== "cottage" || sp.rooms > 2 ? place({ type: "cottage", rooms: q === 2 ? 3 : 2, floors: sp.floors }, fx, fy, ax, want, back, gap) : 0); }
       }
       if (used && once) return true;
       t += used ? used + gap : 1;
@@ -392,6 +417,7 @@ export function makeTown(seed, o = {}) {
   const fields = [], trees = [];
   const step = 3;
   for (let y = 1; y < rows - 1; y += step) for (let x = 1; x < cols - 1; x += step) {
+    if (at(x, y) === PARK) { if (R() < 0.3) trees.push({ x: x + R() * 2, y: y + R() * 2, r: 1.2 + R() * 1.2 }); continue; }
     if (at(x, y) !== FREE) continue;
     const nearRoad = [[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at(x + dx, y + dy) === ROAD);
     if (inside(x, y)) { if (!nearRoad && R() < 0.55) trees.push({ x: x + R() * 2, y: y + R() * 2, r: 0.9 + R() * 0.9, fruit: true }); }
@@ -512,6 +538,9 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     } else { rect(y, "#8a7656"); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2); }
     g.strokeStyle = "#5a4630"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c);
   }
+  // parks: mown lawn
+  { const G = T.grid, C = T.cols; g.fillStyle = "#7fa055";
+    for (let y = Math.max(0, R.y); y < Math.min(T.rows, R.y + R.h); y++) for (let x = Math.max(0, R.x); x < Math.min(C, R.x + R.w); x++) if (G[y * C + x] === PARK) g.fillRect(x * c, y * c, c + 0.5, c + 0.5); }
   // the river: muddy banks, the water darker in the middle, ripples
   const RV = T.river;
   if (RV) {
