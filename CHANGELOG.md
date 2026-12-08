@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- Towns are no longer square. Choose a shape, or let the size choose one: a crossroads (an oval town where two roads meet), a long street, houses round a big green, a planned grid, a ring town (rings of streets round the market, with streets out to the wall like the spokes of a wheel), or a hilltop with the castle on the hill and the market below it. The town wall follows the shape of the town.
+- Every gate in a town wall has a gatehouse: a tower on each side and a roof over the passage. Walls turn with towers at the bends.
+- The places that matter are named on the map with generic names: "Inn 2", "Town hall", "North gate", "Market", "Bridge", "Quay"... In Foundry they are text tags you can see at a glance; double-click one to rename it, or hide it. A tick box turns them off in the preview.
+- Always has: in the town window, choose which important buildings every town gets and how many of each. Any kind of building can be chosen, your own kinds (made by hand or by an AI) as well. Each goes where it belongs: a temple or town hall on the market, a guardhouse or stables by a gate, an inn on the main street, a storehouse by the quay. The window says if one did not fit.
+- New kinds of building: town hall, mayor's house / office, storehouse / granary, guardhouse and stables / livery, in towns and in the building wizard.
+- Fixed: a few town buildings had their door on a back yard instead of the street.
+
 ## 0.40.1
 - The Town and City Builder is now a window of its own, apart from the building wizard: a Town Builder button in the Scenes tab, a city button in the Tiles tools, and Make a town or city… opens it too. It goes in three steps of its own: Lay out (size, wall, water, New town), Change (pick buildings, paint quarters, mark a part, each explained) and Build (the town map, or the part at full size, each saying what it makes).
 - The town maker is easier to use. The map now takes most of the window, with a toolbar above it like the room view's: Pick buildings, Paint quarters and Mark a part to play, each with its steps written out and its own buttons (brushes with their colours, brush size, Clear, Build this part, zoom). The left side is in three steps: lay out the town, change it on the map, build.

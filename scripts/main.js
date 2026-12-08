@@ -324,6 +324,16 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
       if (pins.length) await scene.createEmbeddedDocuments("Note", pins);
     } catch (e) { console.warn("Map Builder: could not pin the buildings", e); ui.notifications.warn("The town was made, but the pins to its buildings could not be."); }
   }
+  // the places that matter, named on the map as text tags (generic names: "Inn 2", "North gate"). They are Drawings, so they always show;
+  // the GM renames one by double-clicking it, or hides it. (A building with its own scene already has a pin with its name.)
+  const pinned = new Set(links.map(l => l.id)), fsz = full ? 30 : Math.max(16, Math.round(c * 1.8)); // (on the whole town: about two squares high, to read when the map fits the screen)
+  const labels = (T.places ?? []).filter(p => !(p.kind === "building" && pinned.has(p.id))).map(p => {
+    const w = Math.round(p.text.length * fsz * 0.56 + fsz), h = Math.round(fsz * 1.6), x = Math.round((p.x - R.x) * c - w / 2), y = Math.round((p.y - R.y) * c - h / 2);
+    return { x, y, shape: { type: "r", width: w, height: h }, fillType: 1, fillColor: p.kind === "gate" ? "#282c38" : "#141414", fillAlpha: 0.78, strokeWidth: 2, strokeColor: "#ffffff", strokeAlpha: 0.35,
+      text: p.text, fontSize: fsz, textColor: "#ffffff", textAlpha: 1, fontFamily: "Signika", interface: false, flags: { [MOD]: { part: "town", place: p.kind } } };
+  }).filter(d => d.x + d.shape.width > 0 && d.y + d.shape.height > 0 && d.x < W && d.y < H);
+  if (labels.length) try { await scene.createEmbeddedDocuments("Drawing", labels.map(d => (ids.length ? { ...d, levels: ids, elevation: 0 } : d))); }
+    catch (e) { console.warn("Map Builder: could not name the places of the town", e); }
   const finish = async () => {
     // a building's lamps darken the scene it is built in; a street in a town stays in daylight (the GM can still darken it)
     if (own.size) try { await scene.update({ "environment.darknessLevel": 0 }); } catch (e) { /* ignore */ }

@@ -176,3 +176,10 @@
 .ddmb-townrow small { font-size: 12px; text-shadow: none; opacity: .9; }
 .ddmb-townapp .wz-pstep label { font-size: 17px; }
 .ddmb-townhint { color: var(--wz-sec-darker); opacity: .9; font-size: 12px; margin-bottom: 6px; }
+.ddmb-mustlist { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 2px 10px; margin: 4px 0; }
+.ddmb-mustrow { display: flex; min-width: 0; align-items: center; gap: 4px; opacity: .7; }
+.ddmb-mustrow.on { opacity: 1; font-weight: 600; }
+.ddmb-mustname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ddmb-mustrow button { flex: 0 0 22px; width: 22px; height: 22px; line-height: 18px; padding: 0; }
+.ddmb-mustn { width: 16px; text-align: center; }
+.ddmb-warn { color: #e07050; }

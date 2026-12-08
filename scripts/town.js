@@ -18,7 +18,52 @@ export const TOWN_SIZES = {
   town: { name: "Town", cols: 176, rows: 132, text: "a market street, lanes and a wall" },
   city: { name: "City", cols: 230, rows: 176, text: "a big market, many streets, a wall" }
 };
-export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep" };
+export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep",
+  townhall: "Town hall", office: "Mayor's house", storehouse: "Storehouse", guardhouse: "Guardhouse", stables: "Stables" };
+/**
+ * The important buildings a town can be asked to have, every time: how big each is and where it goes. near: "square" (on the market
+ * or green, as the temple, the town hall and the mayor's house were), "main" (the main street), "gate" (just inside a gate, as the
+ * guardhouses, stables and the inns for travellers were), "edge" (toward the edge, by a gate, the quay or the river: storehouses,
+ * smithies), "any". rooms: tried in turn until one fits.
+ */
+export const TOWN_MUST = {
+  temple: { name: "Temple / church", near: "square", rooms: [8, 6, 4], floors: 1 },
+  inn: { name: "Inn / tavern", near: "main", rooms: [7, 6, 5], floors: 2 },
+  townhall: { name: "Town hall", near: "square", rooms: [7, 6, 5], floors: 2 },
+  office: { name: "Mayor's house", near: "square", rooms: [6, 5], floors: 2 },
+  storehouse: { name: "Storehouse", near: "edge", rooms: [5, 4], floors: 2 },
+  guardhouse: { name: "Guardhouse", near: "gate", rooms: [5, 4], floors: 2 },
+  stables: { name: "Stables", near: "gate", rooms: [5, 4], floors: 1 },
+  smithy: { name: "Smithy", near: "edge", rooms: [3], floors: 1 },
+  alchemist: { name: "Apothecary", near: "main", rooms: [4, 3], floors: 2 },
+  workshop: { name: "Workshop", near: "any", rooms: [4, 3], floors: 2 },
+  manor: { name: "Manor", near: "any", rooms: [7, 6, 5], floors: 2 },
+  keep: { name: "Keep / fort", near: "edge", rooms: [7, 6, 5], floors: 3 },
+  tower: { name: "Wizard tower", near: "any", rooms: [5, 4], floors: 3 },
+  cottage: { name: "House", near: "any", rooms: [4, 3], floors: 2 }
+};
+/** Your own kinds of building (made by hand, or from an AI design) can be asked for too: { id: name }. */
+export const townMustOf = (type, name) => TOWN_MUST[type] ?? { name: name ?? type, near: "any", rooms: [6, 5, 4], floors: 2 };
+/** The shapes a town can take, after the forms real ones grew into or were laid out in. */
+export const TOWN_SHAPES = {
+  auto: ["As fits", "chosen for the size"],
+  crossroads: ["Crossroads", "grew where two roads meet; an oval wall"],
+  street: ["Long street", "houses along one long street"],
+  green: ["Round a green", "houses round a big village green"],
+  grid: ["Planned grid", "ruled streets, a square in the middle"],
+  ring: ["Ring town", "rings of streets round a market; a round wall"],
+  hill: ["Hilltop", "a castle on the hill, streets round it"]
+};
+function pickShape(size, R, o) {
+  if (o.shape && o.shape !== "auto" && TOWN_SHAPES[o.shape]) return o.shape;
+  return R.pick({ hamlet: ["street", "street", "crossroads", "green"], village: ["green", "crossroads", "street", "green"], town: ["crossroads", "grid", "ring", "street", "hill"], city: ["crossroads", "ring", "grid", "hill"] }[size]);
+}
+/** What a town has when nobody says: a temple (a hamlet usually), inns by size, a town hall in a town or city, a guardhouse at the gates of a walled one. */
+export function townDefaults(size, walled) {
+  const big = size === "town" || size === "city";
+  return { temple: size === "city" ? 2 : 1, inn: { hamlet: 0, village: 1, town: 2, city: 4 }[size] ?? 1, townhall: big ? 1 : 0, office: size === "city" ? 1 : 0,
+    storehouse: big ? 1 : 0, guardhouse: walled ? (size === "city" ? 4 : 2) : 0, stables: big ? 1 : 0 };
+}
 
 const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9, PARK = 10;
 /** Quarters painted by hand (o.paint, one per square): a market, a rich quarter, a poor quarter, a park. */
@@ -52,7 +97,12 @@ function candidate(seed, type, rooms, floors) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells[y * w + x] = L.type[(y + y0) * L.cols + x + x0] ? 1 : 0;
   // the front door: the first door out (the one into the room where business is done), and every side that has a door
   const sides = new Set((plan.exits ?? []).map(e => e.dir));
-  return { seed, type, rooms, floors, w, h, x0, y0, pc: L.cols, pr: L.rows, cells, front: plan.exits?.[0]?.dir, sides };
+  // the square just outside each door out, from the box's corner (-1 or w, h: beyond its edge), to see that one opens on a street
+  const own = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x], outs = [];
+  for (const d of L.doors ?? []) { if (!d.exit || d.dir === "d") continue;
+    const hz = d.y1 === d.y2, a = Math.floor(Math.min(hz ? d.x1 : d.y1, hz ? d.x2 : d.y2)) , e = Math.ceil(Math.max(hz ? d.x1 : d.y1, hz ? d.x2 : d.y2));
+    for (let t = a; t < e; t++) for (const [x, y] of hz ? [[t - x0, d.y1 - y0], [t - x0, d.y1 - 1 - y0]] : [[d.x1 - x0, t - y0], [d.x1 - 1 - x0, t - y0]]) if (!own(x, y)) outs.push({ x, y }); }
+  return { seed, type, rooms, floors, w, h, x0, y0, pc: L.cols, pr: L.rows, cells, front: plan.exits?.[0]?.dir, sides, outs };
 }
 
 /** The candidate turned (flipped) so a door faces `want`; null if it cannot be. */
@@ -65,7 +115,8 @@ function facing(c, want) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells[y * w + x] = c.cells[(m.includes("y") ? h - 1 - y : y) * w + (m.includes("x") ? w - 1 - x : x)];
   // where the plan's own grid starts, relative to the walls, once flipped
   const x0 = m.includes("x") ? c.pc - (c.x0 + w) : c.x0, y0 = m.includes("y") ? c.pr - (c.y0 + h) : c.y0;
-  return { ...c, mirror: m || undefined, cells, x0, y0 };
+  const outs = c.outs.map(p => ({ x: m.includes("x") ? w - 1 - p.x : p.x, y: m.includes("y") ? h - 1 - p.y : p.y }));
+  return { ...c, mirror: m || undefined, cells, x0, y0, outs };
 }
 
 /**
@@ -79,44 +130,82 @@ export function makeTown(seed, o = {}) {
   const big = size === "town" || size === "city", walled = o.walls === "auto" || o.walls == null ? big : !!o.walls;
   const cx = Math.round(cols / 2 + (R() - 0.5) * cols * 0.08), cy = Math.round(rows / 2 + (R() - 0.5) * rows * 0.08);
   const roads = [], squares = [];
+  const shape = pickShape(size, R, o);
+  // ---- the outline: the line of the town wall, or the edge of the houses of a town without one. Not a box: an oval that bulges
+  // and dips (a town grew out along its roads), rounder for a ring or hilltop town, long and narrow along a one-street village,
+  // a rounded square for a planned town. poly: [[x, y]...]; D[i]: how far a square's middle is inside it (less than 0: outside).
+  const poly = [];
+  {
+    let rx = { hamlet: 30, village: 46, town: cols * 0.45, city: cols * 0.45 }[size], ry = { hamlet: 22, village: 36, town: rows * 0.45, city: rows * 0.45 }[size];
+    let p = 2, amp = 0.1;
+    if (shape === "street") { rx = Math.min(cols * 0.44, rx * 1.2); ry *= 0.55; amp = 0.07; }
+    else if (shape === "green") { ry *= 0.85; amp = 0.08; }
+    else if (shape === "grid") { p = 4; amp = 0.03; }
+    else if (shape === "ring" || shape === "hill") { const r = Math.min(rx, ry * 1.15); rx = r; ry = Math.min(r, rows * 0.45); amp = 0.05; }
+    const H = [2, 3, 4, 5, 6].map(k => ({ k, a: (R() * amp) / (0.5 + k * 0.35), ph: R() * 6.283 }));
+    for (let i = 0; i < 96; i++) {
+      const t = (i / 96) * 6.283, c = Math.cos(t), s = Math.sin(t), f = 1 + H.reduce((a, h) => a + h.a * Math.cos(h.k * t + h.ph), 0);
+      const ex = Math.sign(c) * Math.abs(c) ** (2 / p), ey = Math.sign(s) * Math.abs(s) ** (2 / p);
+      poly.push([Math.max(5, Math.min(cols - 5, cx + rx * ex * f)), Math.max(5, Math.min(rows - 5, cy + ry * ey * f))]);
+    }
+  }
+  const D = new Float32Array(cols * rows);
+  {
+    const n = poly.length;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const px = x + 0.5, py = y + 0.5; let best = 1e9, inn = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [ax, ay] = poly[j], [bx, by] = poly[i];
+        if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inn = !inn;
+        const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+      }
+      D[y * cols + x] = inn ? best : -best;
+    }
+  }
+  const dIn = (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? -99 : D[(y | 0) * cols + (x | 0)]);
+  const WT = 2, edgeIn = walled ? WT + 1 : 0; // how far inside the outline a street or a house must be
+  let yMin = rows, yMax = 0, xMin = cols, xMax = 0; for (const [x, y] of poly) { yMin = Math.min(yMin, y); yMax = Math.max(yMax, y); xMin = Math.min(xMin, x); xMax = Math.max(xMax, x); }
   /**
    * A street that is not ruled straight: short stretches of 10 to 20 squares, each nudged up to half its width from the last (so the
    * way stays open at every jog), and a joint over each jog so the corner is not a sharp step. `zero`: stretches kept on the line
    * (where it meets the market or a crossroads). dev(t): how far it may stray at t. Returns { segs, kind, x, y, w, h } (the line it follows).
    */
   const wavy = (ax, base, a0, a1, w, kind, dev, zero = []) => {
-    const segs = [], ms = Math.max(1, w >> 1), inZero = t => zero.some(([p, q]) => t >= p && t < q);
+    const segs = [], obj = { segs, kind }, ms = Math.max(1, w >> 1), inZero = t => zero.some(([p, q]) => t >= p && t < q);
     let off = 0, t = a0;
     while (t < a1) {
       let len = R.int(10, 20);
       const next = zero.map(([p]) => p).filter(p => p > t); if (next.length) len = Math.min(len, Math.min(...next) - t);
       if (inZero(t)) { const z = zero.find(([p, q]) => t >= p && t < q); len = z[1] - t; }
       len = Math.max(1, Math.min(len, a1 - t));
-      const D = dev(t);
-      let nxt = inZero(t) ? 0 : Math.max(-D, Math.min(D, off + R.int(-ms, ms)));
+      const Dv = dev(t);
+      let nxt = inZero(t) ? 0 : Math.max(-Dv, Math.min(Dv, off + R.int(-ms, ms)));
       if (Math.abs(nxt - off) > ms) { nxt = off + Math.sign(nxt - off) * ms; if (inZero(t)) len = Math.min(len, 3); } // ease back onto the line
       if (segs.length && nxt !== off) { const lo = Math.min(off, nxt), hi = Math.max(off, nxt); // the joint over the jog
-        const jr = ax === "x" ? { x: t - 1, y: base + lo, w: 2, h: w + hi - lo } : { x: base + lo, y: t - 1, w: w + hi - lo, h: 2 }; roads.push({ ...jr, kind: "joint", base }); }
+        const jr = ax === "x" ? { x: t - 1, y: base + lo, w: 2, h: w + hi - lo } : { x: base + lo, y: t - 1, w: w + hi - lo, h: 2 }; roads.push({ ...jr, kind: "joint", base, of: obj }); }
       off = nxt;
-      const r = ax === "x" ? { x: t, y: base + off, w: len, h: w, kind, base } : { x: base + off, y: t, w, h: len, kind, base };
+      const r = ax === "x" ? { x: t, y: base + off, w: len, h: w, kind, base, of: obj } : { x: base + off, y: t, w, h: len, kind, base, of: obj };
       roads.push(r); segs.push(r); t += len;
     }
-    return ax === "x" ? { segs, kind, x: a0, y: base, w: a1 - a0, h: w } : { segs, kind, x: base, y: a0, w, h: a1 - a0 };
+    return Object.assign(obj, ax === "x" ? { x: a0, y: base, w: a1 - a0, h: w } : { x: base, y: a0, w, h: a1 - a0 });
   };
-  // the main road runs right through, east to west; a village or bigger has a road crossing it; the market is the main street
-  // widened for a stretch beside the crossing (a town or city), or a green at the crossroads (a village)
+  /** A straight piece of road (a ring's side, a corner step). */
+  const piece = (r, kind, of) => { const q = { ...r, kind, of }; roads.push(q); of?.segs.push(q); return q; };
+  // ---- the streets, by the shape of the town ----
+  const ringy = shape === "ring" || shape === "hill";
   const mw = big ? 4 : 3, cw = mw - 1;
-  const crossX = size === "hamlet" ? null : big ? cx + Math.round((R() - 0.5) * 16) : cx;
-  let mx0 = cx, mx1 = cx;
-  if (big) { const len = size === "city" ? 56 : 40, side = R() < 0.5 ? -1 : 1; mx0 = side < 0 ? crossX - 1 - len : crossX - 1 + cw; mx1 = mx0 + len; }
-  const half = size === "city" ? 8 : 6;
-  const wallLR = big ? [Math.max(6, cx - Math.round(cols * (size === "city" ? 0.42 : 0.4))), Math.min(cols - 6, cx + Math.round(cols * (size === "city" ? 0.42 : 0.4)))] : null;
-  const outX = t => (wallLR ? t < wallLR[0] - 2 || t > wallLR[1] + 2 : Math.abs(t - cx) > (size === "hamlet" ? 32 : 48));
+  const crossX = size === "hamlet" && shape !== "crossroads" ? null : shape === "street" && !big ? null : big && shape === "crossroads" ? cx + Math.round((R() - 0.5) * 16) : cx;
+  const half = size === "city" ? 8 : 6, depth = ringy ? 16 : size === "city" ? 21 : 22;
+  let mx0 = cx, mx1 = cx; // the market along the main street (a town or city that grew at a crossing, or along one street)
+  const streetMarket = big && (shape === "crossroads" || shape === "street");
+  if (streetMarket) { const len = size === "city" ? 56 : 40, side = R() < 0.5 ? -1 : 1, at0 = crossX ?? cx; mx0 = side < 0 ? at0 - 1 - len : at0 - 1 + cw; mx1 = mx0 + len; }
+  const outside = (x, y) => dIn(x, y) < 0;
   // a river: across the main road, away from the market and the crossroads, as towns grew at a bridge or a ford. It bends gently;
   // one bridge carries the main road over it. rows[y] = [x0, x1): the water in that row.
   let river = null;
   if (o.water === "river") {
-    const away = big ? (mx0 < crossX ? 1 : -1) : R() < 0.5 ? -1 : 1, from = crossX ?? cx;
+    const away = streetMarket ? (mx0 < (crossX ?? cx) ? 1 : -1) : R() < 0.5 ? -1 : 1, from = crossX ?? cx;
     const rx = from + away * (size === "city" ? R.int(30, 44) : size === "town" ? R.int(24, 34) : size === "village" ? R.int(18, 26) : R.int(10, 18));
     const rw = { hamlet: 5, village: 5, town: 6, city: 8 }[size], A = big ? 2.5 : 4, P = R.int(50, 80), ph = R() * 6.28, rowsW = [], mid = [];
     const at0 = y => rx + A * Math.sin((y - cy) * 6.283 / P + ph) - A * Math.sin(ph);
@@ -132,23 +221,77 @@ export function makeTown(seed, o = {}) {
   // sea.side: 1 = the sea is to the south, -1 = to the north. Water is past edge(x) (a row number, a fraction).
   let sea = null;
   if (o.water === "coast") {
-    const sd = R() < 0.5 ? 1 : -1, dep = size === "city" ? 21 : 22;
-    const base = big ? (sd > 0 ? cy + half + dep : cy - half - dep - 3) : cy + sd * (size === "village" ? 26 : 18) + (sd < 0 ? -3 : 0); // where the quay's road runs
-    const qy = sd > 0 ? base : base - 1, qx0 = big ? wallLR[0] + 2 : Math.max(2, (crossX ?? cx) - (size === "village" ? 40 : 26)), qx1 = big ? wallLR[1] - 2 : Math.min(cols - 2, (crossX ?? cx) + (size === "village" ? 40 : 26));
+    const sd = R() < 0.5 ? 1 : -1, off = Math.max(size === "hamlet" ? 16 : 20, Math.round((sd > 0 ? yMax - cy : cy - yMin) * 0.6));
+    const base = cy + sd * off + (sd < 0 ? -3 : 0);
+    const qy = sd > 0 ? base : base - 1, row = sd > 0 ? qy + 1 : qy + 2, need = walled ? WT + 2 : 0;
+    let qx0 = crossX ?? cx, qx1 = qx0; while (qx0 > 2 && dIn(qx0 - 1, row) > need) qx0--; while (qx1 < cols - 2 && dIn(qx1 + 1, row) > need) qx1++;
+    if (qx1 - qx0 < 16) { qx0 = Math.max(2, (crossX ?? cx) - 12); qx1 = Math.min(cols - 2, (crossX ?? cx) + 12); }
     const line = sd > 0 ? qy + 4 : qy, P = R.int(40, 70), ph = R() * 6.28;
     const edge = x => { const d = x < qx0 ? qx0 - x : x > qx1 ? x - qx1 : 0, k = Math.min(1, d / 10); return line + sd * k * (2.5 + 3.5 * Math.sin(x * 6.283 / P + ph)); };
     const pts = []; for (let x = 0; x <= cols; x++) pts.push(edge(x));
     sea = { side: sd, quay: { x: qx0, y: qy, w: qx1 - qx0, h: 4, kind: "quay" }, line, edge: pts, cell: x => edge(x + 0.5), piers: [], boats: [] };
   }
-  const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(big ? [[mx0 - 4, mx1 + 4]] : []), ...(river ? [[river.x - 6, river.x + river.w + 6]] : [])];
-  const main = wavy("x", cy - (mw >> 1), 0, cols, mw, "main", t => (outX(t) ? 5 : size === "hamlet" || size === "village" ? 2 : 1), mainZero);
+  const lanes = [], rings = [];
+  let green = null;
+  // the main road runs right through, east to west (round the green, in a village round a green)
+  const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(streetMarket ? [[mx0 - 4, mx1 + 4]] : []), ...(river ? [[river.x - 6, river.x + river.w + 6]] : [])];
+  const mainDev = t => (outside(t, cy) ? 5 : shape === "grid" ? 0 : size === "hamlet" || size === "village" || shape === "street" ? 2 : 1);
+  if (shape === "green") { // the green: long, with a lane all round it; the houses face it across the lane
+    const gw = { hamlet: 22, village: 34, town: 44, city: 54 }[size], gh = { hamlet: 10, village: 14, town: 16, city: 18 }[size];
+    green = { x: cx - (gw >> 1), y: cy - (gh >> 1), w: gw, h: gh, kind: "green" };
+    squares.push(green);
+  }
+  const main = wavy("x", cy - (mw >> 1), 0, cols, mw, "main", mainDev, [...mainZero, ...(green ? [[green.x - 6, green.x + green.w + 6]] : [])]);
   let cross = null;
   if (crossX != null) {
-    const outY = t => (big ? Math.abs(t - cy) > rows * 0.36 : Math.abs(t - cy) > 38);
-    cross = wavy("y", crossX - 1, sea && sea.side < 0 ? sea.quay.y + 4 : 0, sea && sea.side > 0 ? sea.quay.y : rows, cw, "main", t => (outY(t) ? 4 : 1), [[cy - half - 6, cy + half + 6]]);
+    const outY = t => outside(crossX, t);
+    cross = wavy("y", crossX - 1, sea && sea.side < 0 ? sea.quay.y + 4 : 0, sea && sea.side > 0 ? sea.quay.y : rows, cw, "main", t => (outY(t) ? 4 : shape === "grid" ? 0 : 1), [[cy - half - 6, cy + half + 6], ...(green ? [[green.y - 6, green.y + green.h + 6]] : [])]);
   }
-  if (big) squares.push({ x: mx0, y: cy - half, w: mx1 - mx0, h: half * 2, kind: "market" });
-  else if (size === "village") squares.push({ x: crossX - 9, y: cy - 7, w: 16 + cw, h: 14, kind: "green" });
+  if (green) { const L = { segs: [], kind: "lane" }; // the lane round the green
+    for (const r of [{ x: green.x - 3, y: green.y - 3, w: green.w + 6, h: 3 }, { x: green.x - 3, y: green.y + green.h, w: green.w + 6, h: 3 }, { x: green.x - 3, y: green.y, w: 3, h: green.h }, { x: green.x + green.w, y: green.y, w: 3, h: green.h }]) piece(r, "lane", L);
+    lanes.push(L);
+  }
+  // the market: the main street widened beside the crossing (a town or city that grew there, or along one street), a square block in
+  // the middle of a planned town, a square at the heart of a ring town; a village at a crossroads has a green
+  if (streetMarket) squares.push({ x: mx0, y: cy - half, w: mx1 - mx0, h: half * 2, kind: "market" });
+  else if (shape === "grid" || shape === "ring") { const w = { hamlet: 12, village: 16, town: 22, city: 28 }[size], h = { hamlet: 10, village: 12, town: 16, city: 20 }[size];
+    squares.push({ x: cx - (w >> 1), y: cy - (h >> 1), w, h, kind: "market" }); }
+  else if (shape === "crossroads" && size === "village") squares.push({ x: crossX - 9, y: cy - 7, w: 16 + cw, h: 14, kind: "green" });
+  // back lanes along the ends of the plots, parallel to the main street, as far out as the outline goes (a town or city, or a long street)
+  if (!ringy && shape !== "green" && (big || shape === "grid")) {
+    const step = depth * 2 + 3, ys = [];
+    for (const sd of [-1, 1]) for (let y = sd < 0 ? cy - half - depth - 3 : cy + half + depth; sd < 0 ? y > yMin + 8 : y < yMax - 8; y += sd * step) ys.push(y);
+    for (const y of ys) lanes.push(wavy("x", y, Math.floor(xMin), Math.ceil(xMax), 3, "lane", () => (shape === "grid" ? 0 : 2), cross ? [[crossX - 6, crossX + cw + 6]] : []));
+    // side streets across them, from the outline to the outline: every 30 to 44 squares (a planned town: every 34, ruled straight)
+    if (shape !== "street" || size === "city") for (let x = Math.floor(xMin) + R.int(20, 30); x < xMax - 16; x += shape === "grid" ? 32 : R.int(26, 36)) {
+      if (crossX != null && Math.abs(x - crossX) < 16) continue; // not beside the cross street
+      if (streetMarket && x > mx0 - 4 && x < mx1 + 4) continue; // nor into the market
+      if (river && x + 3 > river.x - 6 && x < river.x + river.w + 6) continue; // nor along the river
+      wavy("y", x, Math.floor(yMin), Math.ceil(yMax), 3, "street", () => (shape === "grid" ? 0 : 1), [[cy - half - 3, cy + half + 3]]);
+    }
+  }
+  // a ring town: rings of streets round the market (or round the castle on its hill), each a long box with its corners cut
+  // in steps, the main road and the cross road running out through them to the gates
+  if (ringy) {
+    const s0 = shape === "ring" ? squares[0] : null, cw0 = s0 ? s0.w / 2 : size === "city" ? 22 : 18, ch0 = s0 ? s0.h / 2 : size === "city" ? 18 : 15;
+    for (let k = 0; ; k++) {
+      const hw = Math.round(cw0 + depth + 1 + k * (depth * 2 + 3)), hh = Math.round(ch0 + depth + 1 + k * (depth * 2 + 3));
+      if (hw > (xMax - xMin) / 2 + 2 && hh > (yMax - yMin) / 2 + 2) break; // (the wall cuts off what is past it)
+      const c = Math.round(Math.min(hw, hh) * 0.4), L = { segs: [], kind: "lane", ring: k };
+      piece({ x: cx - hw + c, y: cy - hh, w: 2 * (hw - c) + 3, h: 3 }, "lane", L); piece({ x: cx - hw + c, y: cy + hh, w: 2 * (hw - c) + 3, h: 3 }, "lane", L);
+      piece({ x: cx - hw, y: cy - hh + c, w: 3, h: 2 * (hh - c) + 3 }, "lane", L); piece({ x: cx + hw, y: cy - hh + c, w: 3, h: 2 * (hh - c) + 3 }, "lane", L);
+      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let i = 0; i <= c; i += 2) // the cut corners, in steps
+        roads.push({ x: cx + sx * (hw - c + i) + (sx > 0 ? 0 : 0), y: cy + sy * (hh - i), w: 3, h: 3, kind: "joint" });
+      lanes.push(L); rings.push({ hw, hh, c });
+    }
+    // streets running out from the first ring to the wall between the main roads, two on each side, as the spokes of a wheel
+    const r0 = rings[0];
+    if (r0) for (const k of [-1, 1]) {
+      const x = cx + k * Math.round(r0.hw * 0.5), y = cy + k * Math.round(r0.hh * 0.5);
+      wavy("y", x, Math.floor(yMin), cy - r0.hh, 3, "street", () => 1); wavy("y", x, cy + r0.hh + 3, Math.ceil(yMax), 3, "street", () => 1);
+      wavy("x", y, Math.floor(xMin), cx - r0.hw, 3, "street", () => 1); wavy("x", y, cx + r0.hw + 3, Math.ceil(xMax), 3, "street", () => 1);
+    }
+  }
   // quarters painted by hand
   const paint = o.paint && o.paint.length === cols * rows ? o.paint : null, dist = (x, y) => (paint && x >= 0 && y >= 0 && x < cols && y < rows ? paint[y * cols + x] : 0);
   if (paint) { // each patch painted as a market becomes a cobbled square, as big as the patch
@@ -161,108 +304,87 @@ export function makeTown(seed, o = {}) {
       if (x1 - x0 >= 5 && y1 - y0 >= 5) squares.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, kind: "market", painted: true });
     }
   }
-  // back lanes along the ends of the plots, and side streets between them (a town or city)
-  const lanes = [], depth = size === "city" ? 21 : 22;
-  let wallBox = null, castle = null;
-  if (big) {
-    const rings = size === "city" ? 2 : 1, ys = [];
-    for (const sd of [-1, 1]) { let y = sd < 0 ? cy - half - depth - 3 : cy + half + depth; for (let k = 0; k < rings; k++) { if (!sea || sea.side !== sd) ys.push(y); y += sd * (depth * 2 + 3); } }
-    let top = Math.max(6, Math.min(...ys) - depth - 2), bot = Math.min(rows - 6, Math.max(...ys) + 3 + depth + 2);
-    if (sea) { if (sea.side > 0) bot = sea.line + 3; else top = sea.line - 3; } // the wall runs down into the water and stops there
-    wallBox = { x: wallLR[0], y: top, w: wallLR[1] - wallLR[0], h: bot - top };
-    // lanes stop at the wall (they wander a square or two)
-    for (const y of ys) lanes.push(wavy("x", y, wallBox.x + 2, wallBox.x + wallBox.w - 2, 3, "lane", () => 2, cross ? [[crossX - 6, crossX + cw + 6]] : []));
-    // a lane ends at the river on either side (the one bridge is the main road's)
-    if (river) for (const l of lanes) for (const r of [...l.segs]) {
-      const wx = wet(r.y - 1, r.y + r.h + 1); if (!wx || r.x >= wx[1] || r.x + r.w <= wx[0]) continue;
-      const e = r.x + r.w; r.w = Math.max(0, wx[0] - r.x);
-      if (e > wx[1]) { const nr = { ...r, x: wx[1], w: e - wx[1] }; roads.push(nr); l.segs.push(nr); }
-    }
-    if (river) for (const r of roads) if (r.kind === "joint") { const wx = wet(r.y - 1, r.y + r.h + 1); if (wx && r.x < wx[1] + 1 && r.x + r.w > wx[0] - 1) r.w = 0; }
-    if (sea) { roads.push(sea.quay); lanes.push({ segs: [sea.quay], kind: "quay" }); ys.push(sea.side > 0 ? sea.quay.y : sea.quay.y + 1); }
-    for (const l of lanes) for (const r of l.segs) fillR(r, ROAD);
-    for (const r of roads) fillR(r, ROAD);
-    // side streets cross between the outermost lanes every 30 to 44 squares, from lane to lane
-    const yTop = Math.min(...ys), yBot = Math.max(...ys) + 3;
-    for (let x = wallBox.x + R.int(24, 34); x < wallBox.x + wallBox.w - 20; x += R.int(30, 44)) {
-      if (Math.abs(x - crossX) < 16 || (x > mx0 - 4 && x < mx1 + 4)) continue; // not beside the cross street, nor into the market
-      if (river && x + 3 > river.x - 6 && x < river.x + river.w + 6) continue; // nor along the river
-      let a = yTop - 3; while (a < yTop + 4 && at(x + 1, a) !== ROAD) a++;
-      let b = yBot + 3; while (b > yBot - 4 && at(x + 1, b - 1) !== ROAD) b--;
-      if (b - a < 20) continue;
-      wavy("y", x, a, b, 3, "street", () => 1, [[a, a + 4], [b - 4, b], [cy - half - 3, cy + half + 3]]);
-    }
-    // a city's castle: in a corner of the town wall, as the castles of walled towns were (Conwy, Caernarfon, the Norman borough castles),
-    // cut off from the streets by its own curtain wall, a gatehouse facing into town, the keep at the far end of its bailey
-    if (size === "city" && walled && (o.castle ?? true)) {
-      const topSide = sea ? sea.side > 0 : R() < 0.5;
-      const laneY = topSide ? ys.filter(y => y < cy).sort((p, q) => q - p)[0] : ys.filter(y => y > cy).sort((p, q) => p - q)[0]; // the lane nearest the middle
-      // as far in as the first side street, if that leaves room enough, else the second (the first then stops at the castle)
-      const sts = roads.filter(r => r.kind === "street"), lines = [...new Set(sts.map(r => r.base))].sort((p, q) => p - q);
-      const edge = (lf, k) => { const L = lf ? lines : [...lines].reverse(); if (k >= L.length) return null; const xs = sts.filter(r => r.base === L[k]);
-        return lf ? Math.min(...xs.map(r => r.x)) - 2 : Math.max(...xs.map(r => r.x + r.w)) + 2; };
-      const width = (lf, e) => (e == null ? 0 : lf ? e - wallBox.x : wallBox.x + wallBox.w - e);
-      const opts = [];
-      for (const lf of [true, false]) for (const k of [0, 1]) { const e = edge(lf, k), wd = width(lf, e); if (wd >= 28 && wd <= 52 && !(river && (lf ? river.x - 3 < e : river.x + river.w + 3 > e))) opts.push({ lf, e, k }); }
-      opts.sort((p, q) => p.k - q.k || R() - 0.5);
-      const pick = opts[0], left = pick?.lf ?? R() < 0.5, sx = pick ? pick.e : left ? wallBox.x + 34 : wallBox.x + wallBox.w - 34;
-      const x0 = left ? wallBox.x : sx, x1 = left ? sx : wallBox.x + wallBox.w;
-      const y0 = topSide ? wallBox.y : laneY + 3 + 3, y1 = topSide ? laneY - 2 - 1 : wallBox.y + wallBox.h;
-      if (x1 - x0 >= 24 && y1 - y0 >= 24) {
-        const K = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-        // the streets that ran there go
-        for (const r of roads) {
-          if (!(r.x < K.x + K.w && r.x + r.w > K.x && r.y < K.y + K.h && r.y + r.h > K.y)) continue;
-          if (r.x >= K.x && r.x + r.w <= K.x + K.w) { // inside it across: cut it at the castle's edge, above or below
-            if (topSide) { const e = r.y + r.h; r.y = Math.max(r.y, K.y + K.h); r.h = e - r.y; } else r.h = Math.min(r.y + r.h, K.y) - r.y;
-            continue;
-          }
-          if (left) { const e = r.x + r.w; r.x = K.x + K.w; r.w = e - r.x; } else r.w = K.x - r.x;
-        }
-        for (let y = K.y; y < K.y + K.h; y++) for (let x = K.x; x < K.x + K.w; x++) G[y * cols + x] = BAILEY;
-        // the curtain on the two sides facing the town (the town wall makes the other two), two squares thick
-        const t2 = 2, cv = left ? K.x + K.w - t2 : K.x, ch = topSide ? K.y + K.h - t2 : K.y;
-        for (let y = K.y; y < K.y + K.h; y++) for (let x = cv; x < cv + t2; x++) G[y * cols + x] = WALL;
-        for (let y = ch; y < ch + t2; y++) for (let x = K.x; x < K.x + K.w; x++) G[y * cols + x] = WALL;
-        // the gatehouse in the middle of the side toward the middle of town, and a way out to the lane
-        const gw = 3, gx = K.x + Math.round(K.w / 2) - 1;
-        for (let y = ch; y < ch + t2; y++) for (let x = gx; x < gx + gw; x++) G[y * cols + x] = BAILEY;
-        const ry0 = topSide ? K.y + K.h : null; let way = null;
-        if (topSide) { let e = ry0; while (e < ry0 + 8 && at(gx + 1, e) !== ROAD) e++; way = { x: gx, y: ry0, w: gw, h: e - ry0 }; }
-        else { let e = K.y - 1; while (e > K.y - 8 && at(gx + 1, e) !== ROAD) e--; way = { x: gx, y: e + 1, w: gw, h: K.y - e - 1 }; }
-        if (way.h > 0) roads.push({ ...way, kind: "street" });
-        // the inside, less the walls (the town wall's and the curtain's)
-        const ix0 = left ? K.x + 2 : K.x + t2, ix1 = left ? K.x + K.w - t2 : K.x + K.w - 2, iy0 = topSide ? K.y + 2 : K.y + t2, iy1 = topSide ? K.y + K.h - t2 : K.y + K.h - 2;
-        const towers = [[cv + 1, topSide ? K.y + K.h - 1 : K.y + 1, 2.8], [cv + 1, topSide ? K.y + 1 : K.y + K.h - 1, 2.2], [left ? K.x + 1 : K.x + K.w - 1, ch + 1, 2.2], [gx - 0.6, ch + 1, 1.7], [gx + gw + 0.6, ch + 1, 1.7]].map(([x, y, r]) => ({ x, y, r }));
-        castle = { ...K, front: topSide ? "S" : "N", inner: { x: ix0, y: iy0, w: ix1 - ix0, h: iy1 - iy0 }, gate: { x: gx, y: ch, w: gw, h: t2 }, towers, keep: null, well: { x: gx + 1.5, y: topSide ? iy1 - 6 : iy0 + 6 } };
+  // ---- the streets cut to the outline: a lane or side street stops a square inside the wall (or at the edge of the houses) ----
+  {
+    const keep = (x, y) => dIn(x, y) >= edgeIn + 1;
+    for (let i = roads.length; i--;) {
+      const r = roads[i]; if (r.kind === "main" || r.kind === "quay" || r.kind === "pier") continue;
+      const hz = r.w >= r.h, len = hz ? r.w : r.h, runs = []; let a = null;
+      for (let t = 0; t <= len; t++) {
+        let ok = t < len;
+        if (ok) for (let u = 0; u < (hz ? r.h : r.w); u++) if (!keep(hz ? r.x + t : r.x + u, hz ? r.y + u : r.y + t)) { ok = false; break; }
+        if (ok && a == null) a = t; if (!ok && a != null) { runs.push([a, t]); a = null; }
       }
+      const minLen = r.kind === "joint" ? 1 : 4, parts = runs.filter(([p, q]) => q - p >= minLen).map(([p, q]) => (hz ? { ...r, x: r.x + p, w: q - p } : { ...r, y: r.y + p, h: q - p }));
+      roads.splice(i, 1, ...parts);
     }
+    for (const l of [...lanes]) l.segs = roads.filter(r => r.of === l && r.kind !== "joint");
+    for (let i = lanes.length; i--;) if (!lanes[i].segs.length) lanes.splice(i, 1);
   }
-  if (sea && !big) {
-    roads.push(sea.quay); lanes.push({ segs: [sea.quay], kind: "quay" });
-    if (!cross) wavy("y", cx - 1, sea.side > 0 ? cy + 2 : sea.quay.y + 4, sea.side > 0 ? sea.quay.y : cy - 1, 3, "street", () => 1, []); // a hamlet: a way down to the water
+  // a lane or street ends at the river on either side (the one bridge is the main road's); one along the river goes
+  if (river) {
+    for (let i = roads.length; i--;) {
+      const r = roads[i]; if (r.kind === "main" || r.kind === "quay" || r.kind === "pier") continue;
+      const wx = wet(r.y - 1, r.y + r.h + 1); if (!wx || r.x >= wx[1] || r.x + r.w <= wx[0]) continue;
+      if (r.w < r.h || r.kind === "joint") { roads.splice(i, 1); continue; } // running along the river, or a joint in it
+      const parts = [{ ...r, w: wx[0] - r.x }, { ...r, x: wx[1], w: r.x + r.w - wx[1] }].filter(q => q.w >= 3); roads.splice(i, 1, ...parts);
+    }
+    for (const l of lanes) l.segs = roads.filter(r => r.of === l && r.kind !== "joint");
   }
-  // jetties out from the quay, a boat or two tied up at each, more lying off
+  // the coast: nothing but the main road and the cross street down to the quay goes past the quay toward the water
   if (sea) {
-    const q = sea.quay;
-    for (let x = q.x + R.int(6, 12); x < q.x + q.w - 6; x += R.int(18, 28)) {
-      if (cross && Math.abs(x - crossX) < 4) continue;
-      const L = R.int(7, 12), p = { x, y: sea.side > 0 ? q.y + q.h : q.y - L, w: 2, h: L, kind: "pier" };
-      roads.push(p); sea.piers.push(p);
-      for (const dx of [-2.4, 3.4]) if (R() < 0.7) sea.boats.push({ x: x + dx, y: p.y + L * (0.35 + R() * 0.3), len: R.int(4, 6), w: 1.6, a: Math.PI / 2 });
-    }
-    for (let k = 0; k < cols / 30; k++) { const x = 4 + R() * (cols - 8), e = sea.cell(x | 0), y = e + sea.side * R.int(14, 30); if (y > 3 && y < rows - 3) sea.boats.push({ x, y, len: R.int(5, 8), w: 2, a: R() * 6.28 }); }
+    const q = sea.quay, land = r => (sea.side > 0 ? r.y + r.h <= q.y : r.y >= q.y + q.h);
+    for (let i = roads.length; i--;) { const r = roads[i]; if (r.kind === "main" || r.kind === "quay" || r.kind === "pier" || land(r)) continue;
+      if (r.w >= r.h) { roads.splice(i, 1); continue; }
+      const e = r.y + r.h; if (sea.side > 0) r.h = q.y - r.y; else { r.y = q.y + q.h; r.h = e - r.y; } if (r.h < 3) roads.splice(i, 1); }
+    for (const l of lanes) l.segs = roads.filter(r => r.of === l && r.kind !== "joint");
+    roads.push(sea.quay); lanes.push({ segs: [sea.quay], kind: "quay" });
+    if (!cross) wavy("y", cx - 1, sea.side > 0 ? cy + 2 : sea.quay.y + 4, sea.side > 0 ? sea.quay.y : cy - 1, 3, "street", () => 1, []); // a way down to the water
   }
+  // ---- a castle: a city's stands at the edge of the town, half out through its wall, as the castles of walled towns did (Conwy,
+  // Caernarfon, the Norman borough castles); a hilltop town's crowns the hill in the middle. Its own curtain wall all round, a
+  // gatehouse facing into town, the keep at the far end of its bailey. ----
+  let castle = null;
+  if ((size === "city" && walled && (o.castle ?? true)) || (shape === "hill" && size !== "hamlet" && (o.castle ?? true))) {
+    const hillK = shape === "hill", kw = size === "city" ? (hillK ? 46 : 40) : size === "town" ? (hillK ? 42 : 34) : 36, kh = size === "city" ? (hillK ? 38 : 32) : hillK ? 36 : 28;
+    let K, front;
+    if (shape === "hill") { K = { x: cx - (kw >> 1), y: cy - (kh >> 1), w: kw, h: kh }; front = "S"; }
+    else { // at the top or bottom of the outline (away from the sea), off to one side of the middle
+      const top = sea ? sea.side > 0 : R() < 0.5, xc = Math.round(cx + (R() < 0.5 ? -1 : 1) * (xMax - xMin) * R.int(15, 28) / 100);
+      let ye = top ? 0 : rows - 1; while (ye >= 0 && ye <= rows - 1 && dIn(xc, ye) < 0) ye += top ? 1 : -1; // where the outline is
+      const y0 = top ? Math.max(1, ye - Math.round(kh * 0.3)) : Math.min(rows - 1 - kh, ye - kh + Math.round(kh * 0.3));
+      K = { x: Math.max(1, Math.min(cols - 1 - kw, xc - (kw >> 1))), y: y0, w: kw, h: kh }; front = top ? "S" : "N";
+      if (river && K.x < river.x + river.w + 4 && K.x + K.w > river.x - 4) K.x = K.x + K.w / 2 < river.x ? river.x - 4 - K.w : river.x + river.w + 4;
+    }
+    // the streets that ran there go (a road through it is cut at its walls)
+    for (let i = roads.length; i--;) { const r = roads[i];
+      if (!(r.x < K.x + K.w + 1 && r.x + r.w > K.x - 1 && r.y < K.y + K.h + 1 && r.y + r.h > K.y - 1)) continue;
+      const hz = r.w >= r.h, parts = hz ? [{ ...r, w: K.x - 1 - r.x }, { ...r, x: K.x + K.w + 1, w: r.x + r.w - K.x - K.w - 1 }] : [{ ...r, h: K.y - 1 - r.y }, { ...r, y: K.y + K.h + 1, h: r.y + r.h - K.y - K.h - 1 }];
+      roads.splice(i, 1, ...parts.filter(q => q.w > 0 && q.h > 0)); }
+    for (const l of [...lanes, main, ...(cross ? [cross] : [])]) l.segs = roads.filter(r => r.of === l && r.kind !== "joint");
+    for (const s of squares) if (s.x < K.x + K.w + 2 && s.x + s.w > K.x - 2 && s.y < K.y + K.h + 2 && s.y + s.h > K.y - 2) s.w = 0;
+    for (let i = squares.length; i--;) if (squares[i].w <= 0) squares.splice(i, 1);
+    for (let y = K.y; y < K.y + K.h; y++) for (let x = K.x; x < K.x + K.w; x++) G[y * cols + x] = (x < K.x + 2 || x >= K.x + K.w - 2 || y < K.y + 2 || y >= K.y + K.h - 2) ? WALL : BAILEY;
+    const gw = 3, gx = K.x + Math.round(K.w / 2) - 1, gy = front === "S" ? K.y + K.h - 2 : K.y;
+    for (let y = gy; y < gy + 2; y++) for (let x = gx; x < gx + gw; x++) G[y * cols + x] = BAILEY;
+    const I = { x: K.x + 2, y: K.y + 2, w: K.w - 4, h: K.h - 4 };
+    const towers = [[K.x + 1, K.y + 1, 2.8], [K.x + K.w - 1, K.y + 1, 2.8], [K.x + 1, K.y + K.h - 1, 2.8], [K.x + K.w - 1, K.y + K.h - 1, 2.8], [gx - 0.6, gy + 1, 1.7], [gx + gw + 0.6, gy + 1, 1.7]].map(([x, y, r]) => ({ x, y, r }));
+    castle = { ...K, front, inner: I, gate: { x: gx, y: gy, w: gw, h: 2 }, towers, keep: null, well: { x: gx + 1.5, y: front === "S" ? I.y + I.h - 6 : I.y + 6 }, hill: shape === "hill" };
+  }
+  if (shape === "hill" && castle) { const w = big ? 22 : 16, h = big ? 12 : 10; squares.unshift({ x: cx - (w >> 1), y: castle.y + castle.h + 5, w, h, kind: "market" }); }
   for (let i = roads.length; i--;) if (roads[i].w <= 0 || roads[i].h <= 0) roads.splice(i, 1);
-  for (const r of roads) if (!castle || !(r.x < castle.x + castle.w && r.x + r.w > castle.x && r.y < castle.y + castle.h && r.y + r.h > castle.y)) fillR(r, ROAD);
+  for (const r of roads) fillR(r, ROAD);
+  if (castle) { // a way out of the castle gate to the nearest street
+    const g = castle.gate, dn = castle.front === "S" ? 1 : -1; let y = dn > 0 ? g.y + 2 : g.y - 1, n = 0;
+    while (n < 30 && y > 0 && y < rows - 1 && at(g.x + 1, y) !== ROAD) { y += dn; n++; }
+    if (n < 30) { const w = dn > 0 ? { x: g.x, y: g.y + 2, w: g.w, h: y - g.y - 2 } : { x: g.x, y: y + 1, w: g.w, h: g.y - y - 1 }; if (w.h > 0) { const q = { ...w, kind: "street" }; roads.push(q); fillR(q, ROAD); } }
+  }
   // a market painted by hand stays inside the wall, off the castle, on one side of the river
   for (let i = squares.length; i--;) { const q = squares[i]; if (!q.painted) continue;
-    if (wallBox && walled) { const x0 = Math.max(q.x, wallBox.x + 3), y0 = Math.max(q.y, wallBox.y + 3), x1 = Math.min(q.x + q.w, wallBox.x + wallBox.w - 3), y1 = Math.min(q.y + q.h, wallBox.y + wallBox.h - 3); Object.assign(q, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }); }
     const wx = wet(q.y, q.y + q.h); if (wx && q.x < wx[1] && q.x + q.w > wx[0]) { const lw = wx[0] - q.x, rw2 = q.x + q.w - wx[1]; if (lw >= rw2) q.w = lw; else { q.w = rw2; q.x = wx[1]; } }
-    if (castle && q.x < castle.x + castle.w && q.x + q.w > castle.x && q.y < castle.y + castle.h && q.y + q.h > castle.y) q.w = 0;
     if (sea) { if (sea.side > 0) q.h = Math.min(q.y + q.h, sea.quay.y) - q.y; else { const e = q.y + q.h; q.y = Math.max(q.y, sea.quay.y + 4); q.h = e - q.y; } }
     if (q.w < 6 || q.h < 6) squares.splice(i, 1); }
-  for (const s of squares) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) if (at(x, y) !== OUT && at(x, y) !== WALL && at(x, y) !== BAILEY) G[y * cols + x] = SQUARE;
+  for (const s of squares) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) if (at(x, y) !== OUT && at(x, y) !== WALL && at(x, y) !== BAILEY && (!s.painted || dIn(x, y) >= edgeIn + 1)) G[y * cols + x] = SQUARE;
   // a park: no houses, lawn and trees
   if (paint) for (let i = 0; i < cols * rows; i++) if (paint[i] === 4 && G[i] === FREE) G[i] = PARK;
   // the river over everything but the bridge, and a square of bank along each side (no house is built on the bank)
@@ -273,40 +395,77 @@ export function makeTown(seed, o = {}) {
     // the bridge: where the main road is over water
     for (const r of main.segs) { const wx = wet(r.y, r.y + r.h); if (wx && r.x < wx[1] && r.x + r.w > wx[0]) river.bridges.push({ x: Math.max(r.x, wx[0]), y: r.y, w: Math.min(r.x + r.w, wx[1]) - Math.max(r.x, wx[0]), h: r.h }); }
   }
-  // the sea over everything past the shore but the jetties; a beach along the shore outside the quay
-  if (sea) for (let x = 0; x < cols; x++) {
-    const e = Math.round(sea.cell(x)), q = sea.quay, onQuay = x >= q.x && x < q.x + q.w;
-    for (let y = 0; y < rows; y++) {
-      const past = sea.side > 0 ? y >= e : y < e, beach = !onQuay && (sea.side > 0 ? y >= e - 2 && y < e : y >= e && y < e + 2);
-      if (past && at(x, y) !== ROAD) G[y * cols + x] = WATER;
-      else if (past) { if (!sea.piers.some(p => x >= p.x && x < p.x + p.w)) G[y * cols + x] = WATER; } // a road running on into the sea stops at the shore
-      else if (beach && at(x, y) === FREE) G[y * cols + x] = BANK;
+  // jetties out from the quay, a boat or two tied up at each, more lying off
+  if (sea) {
+    const q = sea.quay;
+    for (let x = q.x + R.int(6, 12); x < q.x + q.w - 6; x += R.int(18, 28)) {
+      if (cross && Math.abs(x - crossX) < 4) continue;
+      const L = R.int(7, 12), p = { x, y: sea.side > 0 ? q.y + q.h : q.y - L, w: 2, h: L, kind: "pier" };
+      roads.push(p); sea.piers.push(p); fillR(p, ROAD);
+      for (const dx of [-2.4, 3.4]) if (R() < 0.7) sea.boats.push({ x: x + dx, y: p.y + L * (0.35 + R() * 0.3), len: R.int(4, 6), w: 1.6, a: Math.PI / 2 });
+    }
+    for (let k = 0; k < cols / 30; k++) { const x = 4 + R() * (cols - 8), e = sea.cell(x | 0), y = e + sea.side * R.int(14, 30); if (y > 3 && y < rows - 3) sea.boats.push({ x, y, len: R.int(5, 8), w: 2, a: R() * 6.28 }); }
+    // the sea over everything past the shore but the jetties; a beach along the shore outside the quay
+    for (let x = 0; x < cols; x++) {
+      const e = Math.round(sea.cell(x)), onQuay = x >= q.x && x < q.x + q.w;
+      for (let y = 0; y < rows; y++) {
+        const past = sea.side > 0 ? y >= e : y < e, beach = !onQuay && (sea.side > 0 ? y >= e - 2 && y < e : y >= e && y < e + 2);
+        if (past && at(x, y) !== ROAD) G[y * cols + x] = WATER;
+        else if (past) { if (!sea.piers.some(p => x >= p.x && x < p.x + p.w)) G[y * cols + x] = WATER; } // a road running on into the sea stops at the shore
+        else if (beach && at(x, y) === FREE) G[y * cols + x] = BANK;
+      }
     }
   }
-  // the town wall: two squares thick, a tower at each corner and every 28 or so squares, a gate where a road goes through
+  // ---- the town wall along the outline: two squares thick, a round tower every 26 squares or so and where it turns, a gate with a
+  // gatehouse (two towers either side of a roofed passage) where a road goes through, a tower each side where it meets the water ----
   let wall = null;
   if (walled) {
-    if (!wallBox) { const hw = Math.round(cols * 0.36), hh = Math.round(rows * 0.34); wallBox = { x: cx - hw, y: cy - hh, w: hw * 2, h: hh * 2 }; }
-    const B = wallBox, T = 2, towers = [], gates = [];
-    for (const [x, y, w, h] of [[B.x, B.y, B.w, T], [B.x, B.y + B.h - T, B.w, T], [B.x, B.y, T, B.h], [B.x + B.w - T, B.y, T, B.h]])
-      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) { if (at(xx, yy) === ROAD) { if (!gates.some(g => Math.abs(g.x - xx) + Math.abs(g.y - yy) < 8)) gates.push({ x: xx, y: yy, horiz: h === T }); continue; } if (at(xx, yy) !== OUT && at(xx, yy) !== WATER) G[yy * cols + xx] = WALL; }
-    const step = 28;
-    for (const [x, y] of [[B.x, B.y], [B.x + B.w, B.y], [B.x, B.y + B.h], [B.x + B.w, B.y + B.h]]) towers.push({ x, y, r: 2.6 });
-    for (let x = B.x + step; x < B.x + B.w - step / 2; x += step) for (const y of [B.y + 1, B.y + B.h - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
-    for (let y = B.y + step; y < B.y + B.h - step / 2; y += step) for (const x of [B.x + 1, B.x + B.w - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
-    // a coast: no towers standing in the sea; one where each side of the wall comes down to the shore
-    if (sea) { for (let i = towers.length; i--;) if (at(Math.floor(towers[i].x), Math.floor(towers[i].y)) === WATER) towers.splice(i, 1);
-      for (const x of [B.x + 1, B.x + B.w - 1]) { let y = sea.side > 0 ? B.y + B.h - 2 : B.y + 1; while (y > B.y && y < B.y + B.h - 1 && at(x, y) !== WALL) y -= sea.side; towers.push({ x, y: y + 0.5, r: 2.4 }); } }
-    // where the river goes through the wall, a tower on each bank
-    if (river) for (const y of [B.y + 1, B.y + B.h - 1]) { const [a, b] = river.rows[y]; if (at(a - 2, y) === WALL) towers.push({ x: a - 1, y, r: 2.2 }); if (at(b + 1, y) === WALL) towers.push({ x: b + 1, y, r: 2.2 }); }
-    wall = { ...B, t: T, towers, gates };
+    const inK = (x, y) => castle && x >= castle.x && x < castle.x + castle.w && y >= castle.y && y < castle.y + castle.h;
+    const band = i => D[i] > 0 && D[i] <= WT;
+    const passage = new Uint8Array(cols * rows);
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const i = y * cols + x; if (!band(i) || inK(x, y)) continue;
+      if (G[i] === ROAD) { passage[i] = 1; continue; } if (G[i] !== WATER) G[i] = WALL; }
+    // the gates: each patch of road through the wall
+    const gates = [], seen = new Uint8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) { if (!passage[i] || seen[i]) continue;
+      const st = [i], cells = []; seen[i] = 1;
+      while (st.length) { const j = st.pop(); cells.push(j); const x = j % cols; for (const k of [j - 1, j + 1, j - cols, j + cols]) if (k >= 0 && k < cols * rows && Math.abs((k % cols) - x) <= 1 && passage[k] && !seen[k]) { seen[k] = 1; st.push(k); } }
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (const j of cells) { const x = j % cols, y = (j / cols) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const gx = (x0 + x1 + 1) / 2, gy = (y0 + y1 + 1) / 2, r = roads.find(q => gx >= q.x && gx <= q.x + q.w && gy >= q.y && gy <= q.y + q.h);
+      const horiz = r ? r.h > r.w : x1 - x0 >= y1 - y0; // the wall runs east-west here (the road through it north-south)
+      const ang = Math.atan2(gy - cy, gx - cx), dir = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang)) ? (Math.cos(ang) > 0 ? "East" : "West") : (Math.sin(ang) > 0 ? "South" : "North");
+      // the way into town from it, a few squares inside
+      const sx = horiz ? 0 : gx < cx ? 1 : -1, sy = horiz ? (gy < cy ? 1 : -1) : 0;
+      gates.push({ x: Math.floor(x0), y: Math.floor(y0), w: x1 - x0 + 1, h: y1 - y0 + 1, cx: gx, cy: gy, horiz, dir, inX: gx + sx * 7, inY: gy + sy * 7 });
+    }
+    // the gatehouse: a tower each side of the passage, thickening the wall into town; the passage roofed over
+    for (const g of gates) {
+      g.towers = g.horiz ? [{ x: g.x - 1.3, y: g.cy, r: 2.1 }, { x: g.x + g.w + 1.3, y: g.cy, r: 2.1 }] : [{ x: g.cx, y: g.y - 1.3, r: 2.1 }, { x: g.cx, y: g.y + g.h + 1.3, r: 2.1 }];
+      g.roof = g.horiz ? { x: g.x - 0.3, y: g.cy - 1.6, w: g.w + 0.6, h: 3.2 } : { x: g.cx - 1.6, y: g.y - 0.3, w: 3.2, h: g.h + 0.6 };
+      for (const t of g.towers) for (let y = Math.floor(t.y - 2); y <= Math.ceil(t.y + 1); y++) for (let x = Math.floor(t.x - 2); x <= Math.ceil(t.x + 1); x++)
+        if (Math.hypot(x + 0.5 - t.x, y + 0.5 - t.y) < t.r && at(x, y) !== ROAD && at(x, y) !== WATER && at(x, y) !== OUT && !inK(x, y)) G[y * cols + x] = WALL;
+    }
+    // towers along the wall: every 26 squares of its length, and where it turns
+    const towers = [], n = poly.length, onWall = (x, y) => at(x | 0, y | 0) === WALL;
+    const ok = (x, y) => onWall(x, y) && !inK(x, y) && !gates.some(g => Math.hypot(g.cx - x, g.cy - y) < 6) && !towers.some(t => Math.hypot(t.x - x, t.y - y) < 9);
+    let run = 0;
+    for (let i = 0; i < n; i++) {
+      const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % n], [px, py] = poly[(i + n - 1) % n], L = Math.hypot(bx - ax, by - ay);
+      const turn = Math.abs(Math.atan2(by - ay, bx - ax) - Math.atan2(ay - py, ax - px)), bend = Math.min(turn, 6.283 - turn) > 0.35;
+      // a point on the middle of the wall: in from the line by a square, toward the middle of town
+      const mid = (x, y) => { const d = Math.hypot(cx - x, cy - y) || 1; return [x + (cx - x) / d, y + (cy - y) / d]; };
+      if (bend) { const [x, y] = mid(ax, ay); if (ok(x, y)) towers.push({ x, y, r: 2.3 }); run = 0; }
+      for (let t = 0; t < L; t++) { run++; if (run >= 26) { const [x, y] = mid(ax + (bx - ax) * t / L, ay + (by - ay) * t / L); if (ok(x, y)) { towers.push({ x, y, r: 2 }); run = 0; } } }
+    }
+    // where the wall meets the water (the sea, a river): a tower on its end
+    const ends = [];
+    for (let y = 1; y < rows - 1; y++) for (let x = 1; x < cols - 1; x++) if (at(x, y) === WALL && !inK(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => at(x + dx, y + dy) === WATER)) ends.push([x + 0.5, y + 0.5]);
+    for (const [x, y] of ends) if (!towers.some(t => Math.hypot(t.x - x, t.y - y) < 5)) towers.push({ x, y, r: 2.3 });
+    wall = { x: Math.floor(xMin), y: Math.floor(yMin), w: Math.ceil(xMax - xMin), h: Math.ceil(yMax - yMin), t: WT, poly, towers, gates };
   }
-  // where houses may go: inside the wall, or near the middle of a hamlet or village
-  const inside = (x, y) => {
-    if (wall) return x > wall.x + wall.t && y > wall.y + wall.t && x < wall.x + wall.w - wall.t - 1 && y < wall.y + wall.h - wall.t - 1;
-    const rx = size === "hamlet" ? 30 : 46, ry = size === "hamlet" ? 22 : 36;
-    return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
-  };
+  // where houses may go: inside the wall (a square clear of it), or inside the edge of a town without one
+  const inside = (x, y) => dIn(x, y) >= (walled ? WT + 1.5 : 0.5);
+  const T_shape = shape;
 
   // ---- the buildings ----
   const pools = new Map(); let made = 0;
@@ -334,6 +493,7 @@ export function makeTown(seed, o = {}) {
         else if (g === HOUSE) ok = false; // keep a gap to the neighbour (a terraced row shares none: gap 0)
       }
       if (!ok) continue;
+      if (!c.outs.some(p => { const v = at(bx + p.x, by + p.y); return v === ROAD || v === SQUARE; })) continue; // no door of it on the street
       P.list.splice(i, 1);
       const b = put(spec, c, bx, by, want);
       // the yard or garden behind, as deep as the plot, as wide as the house
@@ -348,14 +508,13 @@ export function makeTown(seed, o = {}) {
   const put = (spec, c, bx, by, want) => {
     for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.cells[y * c.w + x]) G[(by + y) * cols + bx + x] = HOUSE;
     const roofStyle = spec.type === "temple" || spec.type === "manor" || spec.type === "keep" ? "shingle" : wall ? R.pick(["tile", "tile", "tile", "shingle", "shingle", "shake", "thatch"]) : R.pick(["thatch", "thatch", "thatch", "shake", "shake", "tile"]);
-    const b = { id: buildings.length, type: spec.type, label: TOWN_TYPES[spec.type], rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle,
+    const b = { id: buildings.length, type: spec.type, label: TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle,
       x: bx, y: by, w: c.w, h: c.h, ox: bx - c.x0, oy: by - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want };
     buildings.push(b);
     return b;
   };
   // which building on a plot: the market and the middle of town get shops and inns and two floors, the edges cottages and smithies
   const far = (x, y) => Math.min(1, Math.hypot((x - cx) / (cols * 0.45), (y - cy) / (rows * 0.45)));
-  const counts = { inn: 0 }, maxInn = { hamlet: 0, village: 1, town: 2, city: 4 }[size];
   const specAt = (x, y, onMarket) => {
     const q = dist(x, y);
     if (q === 2) { const r = R(); return r < 0.35 ? { type: "manor", rooms: R.int(5, 7), floors: 2 } : r < 0.45 ? { type: R.pick(["alchemist", "workshop"]), rooms: R.int(4, 5), floors: 2 } : { type: "cottage", rooms: R.int(4, 5), floors: 2 }; }
@@ -397,7 +556,7 @@ export function makeTown(seed, o = {}) {
   // the castle's keep: at the far end of the bailey, its door toward the gatehouse
   if (castle) {
     const I = castle.inner, want = castle.front;
-    outer: for (const [rooms, floors] of [[8, 3], [7, 3], [6, 3], [6, 2], [5, 2]]) {
+    outer: for (const [rooms, floors] of [[8, 3], [7, 3], [6, 3], [6, 2], [5, 2], [4, 2]]) {
       const P = pool("keep", rooms, floors);
       for (let i = 0; i < P.list.length; i++) {
         const c = facing(P.list[i], want); if (!c || c.w > I.w - 2 || c.h > I.h - 12) continue;
@@ -434,18 +593,44 @@ export function makeTown(seed, o = {}) {
       }
     }
   }
-  // the temple first, facing the market or the green (or the road, in a hamlet), then the inns: on the market and along the main road
+  // the important buildings first, each where it belongs: the temple, the town hall and the mayor's house on the market (or the green,
+  // or the road in a hamlet), inns on the market and the main road and by the gates, a guardhouse just inside each gate, storehouses
+  // by the quay, the river or a gate. o.must: { type: count } (else the defaults for the size); what could not be fitted is in T.missing.
+  const missing = [];
   {
-    const s = squares[0], temple = { type: "temple", rooms: size === "city" ? 8 : size === "hamlet" ? 4 : 6, floors: 1 };
-    const sides = s ? [[{ x: s.x, y: s.y, w: s.w, h: 1 }, -1], [{ x: s.x, y: s.y + s.h - 1, w: s.w, h: 1 }, 1], [{ x: s.x, y: s.y, w: 1, h: s.h }, -1], [{ x: s.x + s.w - 1, y: s.y, w: 1, h: s.h }, 1]] : [[main, -1], [main, 1]];
-    if (size !== "hamlet" || R() < 0.7) {
-      const tries = [...sides.sort(() => R() - 0.5), ...(s ? [[main, -1], [main, 1]] : [])];
-      outer: for (const rooms of [temple.rooms, temple.rooms - 2]) for (const [r, side] of tries) if (frontage(r, side, { pick: () => ({ ...temple, rooms }), once: true, depthMax: 28, gapIn: 2, from: s && r !== main ? null : cx - 30, to: s && r !== main ? null : cx + 30 })) break outer;
-    }
-    const inn = { type: "inn", rooms: big ? 7 : 6, floors: 2 };
-    for (let k = 0; k < maxInn; k++) {
-      const spots = [...(s ? sides : []), [main, -1], [main, 1], ...(cross ? [[cross, -1], [cross, 1]] : [])].sort(() => R() - 0.5);
-      for (const [r, side] of spots) if (frontage(r, side, { pick: () => inn, once: true, depthMax: 26, gapIn: 1, from: r === main ? cx - 40 : null, to: r === main ? cx + 40 : null })) { counts.inn++; break; }
+    const must = o.must ?? townDefaults(size, walled), s0 = squares[0];
+    const sideOf = s => [[{ x: s.x, y: s.y, w: s.w, h: 1 }, -1], [{ x: s.x, y: s.y + s.h - 1, w: s.w, h: 1 }, 1], [{ x: s.x, y: s.y, w: 1, h: s.h }, -1], [{ x: s.x + s.w - 1, y: s.y, w: 1, h: s.h }, 1]];
+    const streets = () => roads.filter(r => r.kind === "street" && r.w > 0 && r.h > 0);
+    const fronts = () => [...squares.flatMap(sideOf), [main, -1], [main, 1], ...(cross ? [[cross, -1], [cross, 1]] : []), ...lanes.flatMap(l => [[l, -1], [l, 1]]), ...streets().flatMap(r => [[r, -1], [r, 1]])];
+    const rd = (r, P) => Math.min(...(r.segs ?? [r]).map(q => Math.hypot(Math.max(q.x - P.x, 0, P.x - q.x - q.w), Math.max(q.y - P.y, 0, P.y - q.y - q.h))));
+    const gatesIn = (wall?.gates ?? []).map(g => ({ x: g.inX, y: g.inY })); // a spot just inside each gate
+    const edgeSpots = [...(sea ? [{ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y }] : []), ...(river?.bridges ?? []).map(b => ({ x: b.x, y: b.y })), ...gatesIn];
+    const used = new Map(); // how many of a kind went to each spot, to spread them over the gates
+    /** Put one building of kind `type` as near P as it fits (within rad along the street first, then anywhere along the nearest streets). */
+    const tryAt = (type, P, list, rad) => {
+      const M = townMustOf(type, o.names?.[type]), order = list.map(f => [f, rd(f[0], P)]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
+      for (const rooms of M.rooms) for (const wide of [rad, rad * 3]) for (const [r, side] of order.slice(0, 10)) {
+        const hz = (r.segs ? r.w : r.w) >= (r.segs ? r.h : r.h), c0 = hz ? P.x : P.y;
+        if (frontage(r, side, { pick: () => ({ type, rooms, floors: M.floors }), once: true, depthMax: 28, gapIn: type === "temple" || type === "townhall" ? 2 : 1, from: c0 - wide, to: c0 + wide })) return true;
+      }
+      return false;
+    };
+    const center = s0 ? { x: s0.x + s0.w / 2, y: s0.y + s0.h / 2 } : { x: crossX ?? cx, y: cy };
+    const ORDER = ["temple", "townhall", "office", "keep", "guardhouse", "inn", "storehouse", "stables", "manor", "tower", "alchemist", "smithy", "workshop", "cottage"];
+    for (const type of [...ORDER, ...Object.keys(must).filter(k => !ORDER.includes(k))]) {
+      const n = Math.max(0, Math.min(8, must[type] | 0)), M = townMustOf(type, o.names?.[type]); if (!n) continue;
+      for (let k = 0; k < n; k++) {
+        let spots;
+        if (M.near === "square") spots = [[center, s0 ? sideOf(s0) : [[main, -1], [main, 1]], 30]];
+        else if (M.near === "gate") spots = gatesIn.length ? [...gatesIn].sort((p, q) => (used.get(type + p.x + "," + p.y) ?? 0) - (used.get(type + q.x + "," + q.y) ?? 0) || R() - 0.5).map(P => [P, fronts(), 10]) : [[{ x: R() < 0.5 ? Math.max(4, center.x - 40) : Math.min(cols - 4, center.x + 40), y: cy }, fronts(), 14]];
+        else if (M.near === "edge") spots = (edgeSpots.length ? [...edgeSpots].sort(() => R() - 0.5) : [{ x: center.x + (R() < 0.5 ? -36 : 36), y: cy }]).map(P => [P, fronts(), 14]);
+        else if (M.near === "main") spots = [[k === 0 ? center : (gatesIn[k % Math.max(1, gatesIn.length)] ?? center), fronts(), k === 0 ? 40 : 16]];
+        else spots = [[{ x: center.x + (R() - 0.5) * 60, y: center.y + (R() - 0.5) * 40 }, fronts(), 30]];
+        spots.push([center, fronts(), 80]); // anywhere, in the end
+        let done = false;
+        for (const [P, list, rad] of spots) if (tryAt(type, P, list, rad)) { used.set(type + P.x + "," + P.y, (used.get(type + P.x + "," + P.y) ?? 0) + 1); done = true; break; }
+        if (!done) missing.push(type);
+      }
     }
   }
   // then the plots: market and main street first (the best frontage), then the cross road, the lanes, the side streets
@@ -478,7 +663,25 @@ export function makeTown(seed, o = {}) {
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) G[yy * cols + xx] = YARD;
   }
   for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) trees.push({ x, y, r: 1 + R() * 1.6 }); }
-  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made };
+  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made, missing, shape: T_shape, hill: castle?.hill ? { x: castle.x + castle.w / 2, y: castle.y + castle.h / 2, r: Math.max(castle.w, castle.h) * 1.6 } : null, places: townPlaces({ squares, castle, wall, river, sea, buildings }) };
+}
+
+/**
+ * The places worth a name on the map: every building that is not a plain house (by its kind: "Inn", "Town hall"…), the market or
+ * green, the castle, each gate, the bridge and the quay. Generic names, for the GM to change. [{ x, y, text, kind, id? }]
+ */
+function townPlaces({ squares, castle, wall, river, sea, buildings }) {
+  const out = [];
+  for (const b of buildings) if (b.type !== "cottage") out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
+  for (const q of squares) out.push({ x: q.x + q.w / 2, y: q.y + q.h / 2, text: q.kind === "green" ? "Village green" : "Market", kind: q.kind });
+  if (castle) out.push({ x: castle.x + castle.w / 2, y: castle.y + (castle.front === "S" ? castle.h * 0.8 : castle.h * 0.2), text: "Castle", kind: "castle" });
+  if (wall) for (const g of wall.gates) out.push({ x: g.cx, y: g.cy, text: `${g.dir} gate`, kind: "gate" });
+  for (const b of river?.bridges ?? []) out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: "Bridge", kind: "bridge" });
+  if (sea) out.push({ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y + sea.quay.h / 2, text: "Quay", kind: "quay" });
+  // the same name twice gets a number ("Inn 1", "Inn 2"), so each can be told apart and renamed
+  const n = {}, k = {}; for (const p of out) n[p.text] = (n[p.text] ?? 0) + 1;
+  for (const p of out) if (n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = `${p.text} ${k[p.text]}`; }
+  return out;
 }
 
 /** The building under a square of the town, or null. */
@@ -508,7 +711,7 @@ export function townWalls(T, R, skip = new Set()) {
     if (!hit(b, R) || skip.has(b.id)) continue; // (a building built in place has its own walls)
     const own = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && b.cells[(y - b.y) * b.w + x - b.x];
     const doors = new Set();
-    const L = townBuildingLayouts({ ...b, floors: 1 })[0];
+    const L = townBuildingLayouts(b)[0]; // (the ground floor as the building has it: with its stairs, its doors are where they really are)
     for (const d of L.doors ?? []) if (d.exit) {
       const x1 = d.x1 + b.ox, y1 = d.y1 + b.oy, x2 = d.x2 + b.ox, y2 = d.y2 + b.oy;
       if (y1 === y2) for (let x = Math.min(x1, x2); x < Math.max(x1, x2); x++) doors.add(`h:${y1}:${Math.floor(x)}`);
@@ -561,6 +764,8 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
   // grass
   rect(R, "#6d8b47");
   speckle(R, ["rgba(90,120,55,.55)", "rgba(130,160,80,.4)", "rgba(70,100,45,.45)"], Math.round(R.w * R.h * 0.9), 0.35);
+  if (T.hill) { const h = T.hill, x = h.x * c, y = h.y * c, r = h.r * c, gr = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r); // the hill, lit from the top left
+    gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.16)"); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
   // fields: strips of crops with furrows
   const CROPS = [["#c9b260", "#b9a050"], ["#8fa652", "#7f9646"], ["#b58f5c", "#a37f4f"], ["#a9b866", "#97a85a"]];
   for (const f of T.fields) {
@@ -696,7 +901,16 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     const w = T.wall;
     if (K) { // the castle's well
       const wx = K.well.x * c, wy = K.well.y * c; g.fillStyle = "#6f6a62"; g.beginPath(); g.arc(wx, wy, c * 0.9, 0, 6.3); g.fill(); g.fillStyle = "#2c3f52"; g.beginPath(); g.arc(wx, wy, c * 0.55, 0, 6.3); g.fill(); }
-    for (const t of [...w.towers, ...(K?.towers ?? [])]) {
+    for (const gt of w.gates ?? []) { // the gatehouse: a slate roof over the passage, with a ridge along it
+      const r = gt.roof; if (!r || !vis(r)) continue;
+      g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect((r.x + 0.2) * c, (r.y + 0.3) * c, r.w * c, r.h * c);
+      g.fillStyle = "#4f5462"; g.fillRect(r.x * c, r.y * c, r.w * c, r.h * c);
+      g.strokeStyle = "#2b2f38"; g.lineWidth = Math.max(1, c * 0.08); g.strokeRect(r.x * c, r.y * c, r.w * c, r.h * c);
+      g.strokeStyle = "rgba(255,255,255,.18)"; g.beginPath();
+      if (gt.horiz) { g.moveTo(r.x * c, (r.y + r.h / 2) * c); g.lineTo((r.x + r.w) * c, (r.y + r.h / 2) * c); } else { g.moveTo((r.x + r.w / 2) * c, r.y * c); g.lineTo((r.x + r.w / 2) * c, (r.y + r.h) * c); }
+      g.stroke();
+    }
+    for (const t of [...w.towers, ...(w.gates ?? []).flatMap(gt => gt.towers ?? []), ...(K?.towers ?? [])]) {
       if (!vis({ x: t.x - t.r, y: t.y - t.r, w: t.r * 2, h: t.r * 2 })) continue;
       const x = t.x * c, y = t.y * c, r = t.r * c;
       g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(x + r * 0.15, y + r * 0.2, r, 0, 6.3); g.fill();

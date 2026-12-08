@@ -26,7 +26,9 @@ const TYPE_DOC = {
   inn: "common room, kitchen, pantry, rooms to rent, dormitories (a tavern or inn)", manor: "parlour, dining hall, kitchen, library, study, bedrooms, treasure room (a large home)",
   keep: "guard post, barracks, armoury, war room, prison, training hall (a fort)", temple: "shrine, library, dormitories, ritual room (a temple or abbey)",
   workshop: "smithy, weaver, alchemist, storage (a craft guild)", cottage: "main room, kitchen, one or two bedrooms (a small home)",
-  smithy: "forge, storage, living rooms", alchemist: "alchemist's workroom, storage, library, bedroom", tower: "study, library, workroom, bedrooms stacked over many floors"
+  smithy: "forge, storage, living rooms", alchemist: "alchemist's workroom, storage, library, bedroom", tower: "study, library, workroom, bedrooms stacked over many floors",
+  townhall: "a great hall where the council meets, offices, records, the town chest, a lock-up", office: "the mayor's office by the door, a parlor, a library, a dining room, bedrooms upstairs",
+  storehouse: "storerooms (a granary or warehouse) and a small office", guardhouse: "guard post, barracks, armory, cells", stables: "stalls, tack and feed stores, a groom's room"
 };
 const norm = s => String(s ?? "").toLowerCase().replace(/[_\-()[\]]+/g, " ").replace(/\s+/g, " ").trim();
 const family = name => norm(name).replace(/(\s+([a-z]|clr|\d+|\d+x\d+))+$/, "");

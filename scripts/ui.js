@@ -15,7 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
-import { makeTown, TOWN_SIZES, TOWN_TYPES, buildingAt, townBuildingOpts } from "./town.js";
+import { makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
@@ -1416,12 +1416,19 @@ export function mountBuilder(root, ctx) {
   const paintPack = a => { if (!a) return null; const out = []; for (let i = 0; i < a.length;) { let j = i; while (j < a.length && a[j] === a[i]) j++; out.push(`${a[i]}:${j - i}`); i = j; } return out.join(","); };
   const paintUnpack = (str, n) => { if (!str) return null; const a = new Uint8Array(n); let i = 0; for (const r of str.split(",")) { const [v, k] = r.split(":").map(Number); a.fill(v, i, Math.min(n, i + k)); i += k; } return a; };
   const TOWN_BRUSHES = [[1, "Market", "a cobbled square", "#c9c3b4"], [2, "Rich quarter", "manors, big houses, room between them", "#e8c35a"], [3, "Poor quarter", "small houses in tight rows", "#b06a3c"], [4, "Park", "lawn and trees, no houses", "#8fd060"], [0, "Rub out", null, null]];
-  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, paint: t.paint ? { size: t.size, runs: paintPack(t.paint) } : null })); };
-  function townMake() { const t = S.town; t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, paint: t.paint }); townSave(); }
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, paint: t.paint ? { size: t.size, runs: paintPack(t.paint) } : null })); };
+  // your own building types (made by hand, or by an AI in a theme): they can be put in a town as well
+  const townKits = () => { const out = new Map();
+    try { for (const st of JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]")) if (st.kit?.id) out.set(st.kit.id, st.kit.name ?? st.name ?? st.kit.id); } catch (e) { /* ignore */ }
+    for (const p of S.userPresets ?? []) if (p.kit?.id) out.set(p.kit.id, p.kit.name ?? p.name);
+    return out; };
+  const townMust = t => t.must ?? townDefaults(t.size, t.walls === "auto" ? t.size === "town" || t.size === "city" : !!t.walls);
+  function townMake() { const t = S.town;
+    t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, shape: t.shape, must: townMust(t), names: Object.fromEntries(townKits()), paint: t.paint }); townSave(); }
   function townOpen() {
     const o = townLoad() ?? {};
     const size = o.size ?? "village", Z = TOWN_SIZES[size] ?? TOWN_SIZES.village;
-    S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
+    S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", shape: o.shape ?? "auto", must: o.must ?? null, labels: o.labels ?? true, seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
       paint: o.paint?.size === size ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6 };
     townMake(); drawLeft(); draw();
   }
@@ -1446,18 +1453,26 @@ export function mountBuilder(root, ctx) {
     if (T.river) { g.fillStyle = "#3f6a80"; g.beginPath(); T.river.rows.forEach(([a], y) => (y ? g.lineTo(a, y) : g.moveTo(a, 0))); g.lineTo(T.river.rows[T.rows - 1][0], T.rows);
       g.lineTo(T.river.rows[T.rows - 1][1], T.rows); for (let y = T.rows - 1; y >= 0; y--) g.lineTo(T.river.rows[y][1], y); g.closePath(); g.fill(); }
     if (T.sea) { const fy = T.sea.side > 0 ? T.rows : 0; g.fillStyle = "#3f6a80"; g.beginPath(); T.sea.edge.forEach((e, x) => (x ? g.lineTo(x, e) : g.moveTo(0, e))); g.lineTo(T.cols, fy); g.lineTo(0, fy); g.closePath(); g.fill(); }
+    if (T.hill) { const gr = g.createRadialGradient(T.hill.x - T.hill.r * 0.25, T.hill.y - T.hill.r * 0.25, 0, T.hill.x, T.hill.y, T.hill.r); // the hill: lit from the top left
+      gr.addColorStop(0, "rgba(255,240,190,.22)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.18)"); g.fillStyle = gr; g.beginPath(); g.arc(T.hill.x, T.hill.y, T.hill.r, 0, 6.3); g.fill(); }
     if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
     for (const r of T.roads) { g.fillStyle = r.kind === "quay" ? "#9a958a" : r.kind === "pier" ? "#8a6a44" : "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
     for (const b of T.sea?.boats ?? []) { g.fillStyle = "#7a5230"; g.beginPath(); g.ellipse(b.x, b.y, b.len / 2, b.w / 2, b.a, 0, 6.3); g.fill(); }
     for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
     for (const tr of T.trees) { g.fillStyle = tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
     if (T.wall) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
-      for (const tw of [...T.wall.towers, ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
+      g.fillStyle = "#4f5462"; for (const gt of T.wall.gates ?? []) if (gt.roof) g.fillRect(gt.roof.x, gt.roof.y, gt.roof.w, gt.roof.h);
+      for (const tw of [...T.wall.towers, ...(T.wall.gates ?? []).flatMap(gt => gt.towers ?? []), ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
     for (const b of T.buildings) {
       const on = t.picked.has(b.id);
       g.fillStyle = on ? "#e8c35a" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02);
       if (on || b.id === t.hover) { g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.8)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
+    }
+    if (t.labels !== false) for (const pl of T.places ?? []) { // the names of the places that matter, as tags over the map
+      const fs = 11 * px; g.font = `600 ${fs}px sans-serif`; const w = g.measureText(pl.text).width + 8 * px, h = fs + 6 * px;
+      g.fillStyle = pl.kind === "gate" ? "rgba(40,44,56,.85)" : "rgba(20,20,20,.78)"; g.fillRect(pl.x - w / 2, pl.y - h / 2, w, h);
+      g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(pl.text, pl.x, pl.y + px);
     }
     if (t.paint) { // the quarters painted, over the preview (faint when another tool is in use)
       g.globalAlpha = t.mode === "paint" ? 0.45 : 0.18;
@@ -1524,7 +1539,7 @@ export function mountBuilder(root, ctx) {
       if (h?.place) { await each(async b => { try { await h.place(S, b); } catch (e) { console.error(e); notify(`${b.label} ${b.id + 1} could not be built in place: ${e.message}`, true); } }); await h.finish(); }
     } else {
       const links = [];
-      if (list.length) await each(async b => { await ctx.build(S); links.push({ id: b.id, name: S.name, label: `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 }); });
+      if (list.length) await each(async b => { await ctx.build(S); links.push({ id: b.id, name: S.name, label: T.places?.find(p => p.id === b.id)?.text ?? `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 }); });
       await ctx.buildTown?.({ T, name, R, links, cellPx: S.cellPx, full });
     }
     drawLeft(); draw();
@@ -1597,13 +1612,34 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-subheader" }, "Choose its size, wall and water. Press New town until you like the map on the right."),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { if (t.size !== k) t.paint = null; t.size = k; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Shape"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SHAPES).map(([k, [a, b]]) => tile(a, b, t.shape === k, () => { t.shape = k; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Water"),
         el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"], ["coast", "Coast", "the sea along one side, a quay and jetties"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
+      townMustPanel(),
+      el("label", { class: "ddmb-inline" }, el("input", { type: "checkbox", checked: t.labels !== false, onchange: e => { t.labels = e.target.checked; townSave(); draw(); } }), " Show the names of places on the map"),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
       el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`)
     ];
+  };
+  // the buildings every town made here has, and how many of each: any kind of building, your own kinds too
+  const townMustPanel = () => {
+    const t = S.town, must = townMust(t), kits = townKits();
+    const kinds = [...Object.entries(TOWN_MUST).map(([k, v]) => [k, v.name]), ...[...kits].map(([k, n]) => [k, `${n} (yours)`])];
+    const set = (k, n) => { const m = { ...townMust(t) }; if (n > 0) m[k] = Math.min(8, n); else delete m[k]; t.must = m; townMake(); drawLeft(); draw(); };
+    const miss = {}; for (const k of t.T?.missing ?? []) miss[k] = (miss[k] ?? 0) + 1;
+    const name = k => TOWN_MUST[k]?.name ?? kits.get(k) ?? k;
+    return el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Always has"),
+      el("div", { class: "ddmb-hint" }, "The important buildings every town made here gets, and how many of each. Ordinary houses fill the rest. Each one is named on the map (\"Inn 2\"), to rename later."),
+      el("div", { class: "ddmb-mustlist" }, ...kinds.map(([k, n]) => { const v = must[k] | 0;
+        return el("div", { class: "ddmb-mustrow" + (v ? " on" : "") }, el("span", { class: "ddmb-mustname" }, n),
+          el("button", { type: "button", disabled: !v, title: "One fewer", onclick: () => set(k, v - 1) }, "−"),
+          el("span", { class: "ddmb-mustn" }, String(v)),
+          el("button", { type: "button", disabled: v >= 8, title: "One more", onclick: () => set(k, v + 1) }, "+")); })),
+      Object.keys(miss).length ? el("div", { class: "ddmb-hint ddmb-warn" }, `No room for: ${Object.entries(miss).map(([k, n]) => `${n} ${name(k).toLowerCase()}`).join(", ")}. Try a bigger size or press New town.`) : null,
+      t.must ? el("button", { type: "button", onclick: () => { t.must = null; townMake(); drawLeft(); draw(); } }, "Back to the usual for this size") : null);
   };
   const townStepChange = () => {
     const t = S.town, T = t.T, picked = T.buildings.filter(b => t.picked.has(b.id));

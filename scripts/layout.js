@@ -23,7 +23,7 @@ export const DEFAULTS = { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, 
 
 export const ROOM_SHAPES = { rect: "Square / rectangle", round: "Round", octagon: "Cut corners", cross: "Cross", L: "L shape", cave: "Cave" };
 export const FOOTPRINTS = { auto: "Any shape", rect: "Rectangle", row: "One row of rooms", Lc: "Small L", L: "L shape", T: "T shape", U: "U shape", round: "Round tower" };
-export const BUILDING_TYPES = { auto: "Chosen by the theme", inn: "Inn / tavern", manor: "Manor / house", keep: "Keep / fort", temple: "Temple / abbey", workshop: "Workshop / guild", cottage: "Cottage / home", smithy: "Smithy", alchemist: "Alchemist's shop", tower: "Wizard tower" };
+export const BUILDING_TYPES = { auto: "Chosen by the theme", inn: "Inn / tavern", manor: "Manor / house", keep: "Keep / fort", temple: "Temple / abbey", workshop: "Workshop / guild", cottage: "Cottage / home", smithy: "Smithy", alchemist: "Alchemist's shop", tower: "Wizard tower", townhall: "Town hall", office: "Mayor's house / office", storehouse: "Storehouse / granary", guardhouse: "Guardhouse", stables: "Stables / livery" };
 export const CUSTOM_SHAPE = "custom";
 export const CUSTOM_HALL = "custom";
 export const HALL_STYLES = { bend: "One bend", z: "Two bends (Z)", steps: "Diagonal steps", cave: "Winding cave passage" };
@@ -100,9 +100,16 @@ const PROGRAMS = {
   cottage: [["parlor", "front"], ["kitchen", "near:parlor"], ["bedroom", "back"], ["pantry", "near:kitchen"], ["bedroom", "back"], ["bathroom", "back"], ["storage", "any"]],
   smithy: [["smithy", "front", 1], ["storage", "near:smithy"], ["parlor", "any"], ["kitchen", "any"], ["bedroom", "back"], ["pantry", "near:kitchen"], ["bedroom", "back"]],
   alchemist: [["alchemist", "front", 1], ["storage", "near:alchemist"], ["library", "any"], ["study", "front"], ["kitchen", "any"], ["bedroom", "back"], ["pantry", "near:kitchen"]],
-  tower: [["study", "front"], ["library", "any"], ["storage", "near:study"], ["kitchen", "any"]]
+  tower: [["study", "front"], ["library", "any"], ["storage", "near:study"], ["kitchen", "any"]],
+  // a town's own buildings: the hall where the council meets (often with the town's lock-up and its chest of charters), the mayor's
+  // house and office, a storehouse (granary or warehouse), a guardhouse at a gate, a livery stable
+  townhall: [["throne", "front", 1], ["study", "any"], ["library", "any"], ["treasure", "back"], ["prison", "back"], ["storage", "any"], ["kitchen", "any"], ["pantry", "near:kitchen"]],
+  office: [["study", "front", 1], ["parlor", "front"], ["library", "any"], ["dininghall", "any"], ["kitchen", "near:dininghall"], ["pantry", "near:kitchen"], ["bedroom", "back"], ["bedroom", "back"]],
+  storehouse: [["storage", "front", 1], ["storage", "any", 1], ["pantry", "any"], ["storage", "any"], ["study", "front"]],
+  guardhouse: [["guardpost", "front"], ["barracks", "any", 1], ["armory", "near:guardpost"], ["prison", "back"], ["kitchen", "any"], ["storage", "any"]],
+  stables: [["stable", "front", 1], ["stable", "any", 1], ["storage", "any"], ["bedroom", "back"], ["kitchen", "any"]]
 };
-const FILLERS = { inn: ["bedroom", "dorm", "storage", "parlor", "pantry"], manor: ["bedroom", "study", "parlor", "storage"], keep: ["barracks", "storage", "armory", "guardpost"], temple: ["dorm", "library", "storage", "study"], workshop: ["storage", "weaver", "study", "dorm"], cottage: ["bedroom", "storage", "pantry", "parlor"], smithy: ["storage", "bedroom", "parlor"], alchemist: ["storage", "study", "library", "bedroom"], tower: ["study", "storage", "library"] };
+const FILLERS = { inn: ["bedroom", "dorm", "storage", "parlor", "pantry"], manor: ["bedroom", "study", "parlor", "storage"], keep: ["barracks", "storage", "armory", "guardpost"], temple: ["dorm", "library", "storage", "study"], workshop: ["storage", "weaver", "study", "dorm"], cottage: ["bedroom", "storage", "pantry", "parlor"], smithy: ["storage", "bedroom", "parlor"], alchemist: ["storage", "study", "library", "bedroom"], tower: ["study", "storage", "library"], townhall: ["study", "storage", "library"], office: ["bedroom", "study", "parlor"], storehouse: ["storage", "pantry"], guardhouse: ["barracks", "storage", "armory"], stables: ["stable", "storage"] };
 const UPPER = {
   inn: [["bedroom", "back"], ["bedroom", "back"], ["bedroom", "any"], ["dorm", "back", 1], ["bathroom", "any"], ["storage", "any"], ["study", "front"]],
   manor: [["bedroom", "back", 1], ["bedroom", "any"], ["bedroom", "any"], ["bathroom", "near:bedroom"], ["study", "front"], ["library", "any"], ["parlor", "front"]],
@@ -112,11 +119,16 @@ const UPPER = {
   cottage: [["bedroom", "back", 1], ["bedroom", "any"], ["storage", "any"], ["bathroom", "any"]],
   smithy: [["bedroom", "back", 1], ["bedroom", "any"], ["storage", "any"], ["study", "any"]],
   alchemist: [["alchemist", "back", 1], ["library", "any"], ["bedroom", "back"], ["study", "any"], ["storage", "any"]],
-  tower: [["library", "any", 1], ["alchemist", "any"], ["bedroom", "back"], ["study", "any"], ["ritual", "any"], ["storage", "any"]]
+  tower: [["library", "any", 1], ["alchemist", "any"], ["bedroom", "back"], ["study", "any"], ["ritual", "any"], ["storage", "any"]],
+  townhall: [["warroom", "front", 1], ["study", "any"], ["library", "any"], ["storage", "any"], ["bedroom", "back"]],
+  office: [["bedroom", "back", 1], ["bedroom", "any"], ["study", "front"], ["bathroom", "any"], ["storage", "any"]],
+  storehouse: [["storage", "any", 1], ["storage", "any"], ["storage", "any"]],
+  guardhouse: [["barracks", "any", 1], ["armory", "any"], ["bedroom", "back"], ["storage", "any"]],
+  stables: [["storage", "any", 1], ["bedroom", "back"], ["dorm", "any"]]
 };
 const BELOW = [["storage", "any", 1], ["pantry", "any"], ["storage", "any"], ["armory", "any"], ["prison", "back"], ["alchemist", "any"], ["treasure", "back"]];
 const BELOWFILL = ["storage", "pantry", "armory"];
-const UPFILL = { inn: ["bedroom", "dorm", "storage"], manor: ["bedroom", "study", "parlor"], keep: ["barracks", "storage", "bedroom"], temple: ["dorm", "study", "library"], workshop: ["storage", "weaver", "dorm"], cottage: ["bedroom", "storage"], smithy: ["bedroom", "storage"], alchemist: ["library", "study", "storage"], tower: ["library", "study", "bedroom", "storage"] };
+const UPFILL = { inn: ["bedroom", "dorm", "storage"], manor: ["bedroom", "study", "parlor"], keep: ["barracks", "storage", "bedroom"], temple: ["dorm", "study", "library"], workshop: ["storage", "weaver", "dorm"], cottage: ["bedroom", "storage"], smithy: ["bedroom", "storage"], alchemist: ["library", "study", "storage"], tower: ["library", "study", "bedroom", "storage"], townhall: ["study", "storage"], office: ["bedroom", "study"], storehouse: ["storage"], guardhouse: ["barracks", "storage"], stables: ["storage", "bedroom"] };
 const KITS = new Set();
 const TYPE_OF_SET = { tavern: "inn", library: "manor", barracks: "keep", dungeon: "keep", temple: "temple", crypt: "temple", storage: "workshop" };
 
@@ -461,7 +473,7 @@ function makeHousePlan(seed, o, R) {
   // common room with the bar, a keep's guard post, a temple's shrine (at the end opposite the altar), a shop or workshop, a cottage's
   // living room. A manor or a tower keeps its entrance hall. The door goes in that room's outside wall, on the street side where it can;
   // the old way in at the end of the passage stays as a side door unless it is close by.
-  const FRONT = { inn: "tavern", keep: "guardpost", temple: "shrine", workshop: "smithy", smithy: "smithy", alchemist: "alchemist", cottage: "parlor" };
+  const FRONT = { inn: "tavern", keep: "guardpost", temple: "shrine", workshop: "smithy", smithy: "smithy", alchemist: "alchemist", cottage: "parlor", townhall: "throne", office: "study", storehouse: "storage", guardhouse: "guardpost", stables: "stable" };
   // a kit's own building: the first room of its plan, when that is a "front" room
   const kitFront = KITS.has(ptype) && PROGRAMS[ptype]?.[0]?.[1] === "front" && !["hall", "stairwell"].includes(PROGRAMS[ptype][0][0]) ? PROGRAMS[ptype][0][0] : null;
   const frontHint = FRONT[ptype] ?? kitFront;
