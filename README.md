@@ -14,7 +14,7 @@ In Foundry, go to **Add-on Modules → Install Module** and paste this into **Ma
 https://github.com/tylerzmcgrew/dungeondraft-map-builder/releases/latest/download/module.json
 ```
 
-Or download `module.zip` from the [latest release](https://github.com/tylerzmcgrew/dungeondraft-map-builder/releases/latest) and unzip it into your Foundry `Data/modules/` folder.
+Or download `dungeondraft-map-builder.zip` from the [latest release](https://github.com/tylerzmcgrew/dungeondraft-map-builder/releases/latest) and unzip it into a folder named `dungeondraft-map-builder` inside your Foundry `Data/modules/` folder (the folder name must match, or Foundry will not update it).
 
 Then enable **Dungeondraft Map Builder** in your world under **Manage Modules**.
 
