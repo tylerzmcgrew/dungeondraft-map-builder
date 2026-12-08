@@ -93,6 +93,22 @@ Pack profiles (quality rank, top-down or angled, drawn-in shadows, style group, 
 
 The module ships a small set of original floors, wall strips, doors and objects ("Map Builder Basics", in `assets/`, MIT license). They show up in every picker next to your own packs and need no pack file. The built-in themes use them.
 
+## Screenshots
+
+A walled city on a river, from the Town and City Builder, and a desert town on a bay (the module's own art only; the names are tags you can rename in Foundry):
+
+![A walled city on a river](docs/town-city.jpg)
+
+![A desert town on a bay](docs/town-desert.jpg)
+
+## Support
+
+Open an issue at <https://github.com/tylerzmcgrew/dungeondraft-map-builder/issues> with your Foundry version, active modules and any console (F12) errors.
+
+## Changelog
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+
 ## AI assistance
 
 This module was written with AI assistance (Claude, by Anthropic). The author describes what it should do, tests it in Foundry and maintains it.
