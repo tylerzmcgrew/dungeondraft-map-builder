@@ -127,12 +127,25 @@ export function makeTown(seed, o = {}) {
   }
   /** Where a row-band [y0, y1) meets the river, with a square of bank each side: [x0, x1), or null. */
   const wet = (y0, y1) => { if (!river) return null; let a = 1e9, b = -1e9; for (let y = Math.max(0, y0); y < Math.min(rows, y1); y++) { a = Math.min(a, river.rows[y][0]); b = Math.max(b, river.rows[y][1]); } return a > b ? null : [a - 1, b + 1]; };
+  // the sea along one side (north or south, so the main road runs along the shore): a stone quay in front of the town, lined with
+  // houses, the cross street running down to it, wooden jetties out into the water; outside the town the shore wanders, with a beach.
+  // sea.side: 1 = the sea is to the south, -1 = to the north. Water is past edge(x) (a row number, a fraction).
+  let sea = null;
+  if (o.water === "coast") {
+    const sd = R() < 0.5 ? 1 : -1, dep = size === "city" ? 21 : 22;
+    const base = big ? (sd > 0 ? cy + half + dep : cy - half - dep - 3) : cy + sd * (size === "village" ? 26 : 18) + (sd < 0 ? -3 : 0); // where the quay's road runs
+    const qy = sd > 0 ? base : base - 1, qx0 = big ? wallLR[0] + 2 : Math.max(2, (crossX ?? cx) - (size === "village" ? 40 : 26)), qx1 = big ? wallLR[1] - 2 : Math.min(cols - 2, (crossX ?? cx) + (size === "village" ? 40 : 26));
+    const line = sd > 0 ? qy + 4 : qy, P = R.int(40, 70), ph = R() * 6.28;
+    const edge = x => { const d = x < qx0 ? qx0 - x : x > qx1 ? x - qx1 : 0, k = Math.min(1, d / 10); return line + sd * k * (2.5 + 3.5 * Math.sin(x * 6.283 / P + ph)); };
+    const pts = []; for (let x = 0; x <= cols; x++) pts.push(edge(x));
+    sea = { side: sd, quay: { x: qx0, y: qy, w: qx1 - qx0, h: 4, kind: "quay" }, line, edge: pts, cell: x => edge(x + 0.5), piers: [], boats: [] };
+  }
   const mainZero = [...(crossX != null ? [[crossX - 10, crossX + cw + 10]] : []), ...(big ? [[mx0 - 4, mx1 + 4]] : []), ...(river ? [[river.x - 6, river.x + river.w + 6]] : [])];
   const main = wavy("x", cy - (mw >> 1), 0, cols, mw, "main", t => (outX(t) ? 5 : size === "hamlet" || size === "village" ? 2 : 1), mainZero);
   let cross = null;
   if (crossX != null) {
     const outY = t => (big ? Math.abs(t - cy) > rows * 0.36 : Math.abs(t - cy) > 38);
-    cross = wavy("y", crossX - 1, 0, rows, cw, "main", t => (outY(t) ? 4 : 1), [[cy - half - 6, cy + half + 6]]);
+    cross = wavy("y", crossX - 1, sea && sea.side < 0 ? sea.quay.y + 4 : 0, sea && sea.side > 0 ? sea.quay.y : rows, cw, "main", t => (outY(t) ? 4 : 1), [[cy - half - 6, cy + half + 6]]);
   }
   if (big) squares.push({ x: mx0, y: cy - half, w: mx1 - mx0, h: half * 2, kind: "market" });
   else if (size === "village") squares.push({ x: crossX - 9, y: cy - 7, w: 16 + cw, h: 14, kind: "green" });
@@ -153,9 +166,10 @@ export function makeTown(seed, o = {}) {
   let wallBox = null, castle = null;
   if (big) {
     const rings = size === "city" ? 2 : 1, ys = [];
-    for (const sd of [-1, 1]) { let y = sd < 0 ? cy - half - depth - 3 : cy + half + depth; for (let k = 0; k < rings; k++) { ys.push(y); y += sd * (depth * 2 + 3); } }
-    const top = Math.min(...ys) - depth - 2, bot = Math.max(...ys) + 3 + depth + 2;
-    wallBox = { x: wallLR[0], y: Math.max(6, top), w: wallLR[1] - wallLR[0], h: Math.min(rows - 6, bot) - Math.max(6, top) };
+    for (const sd of [-1, 1]) { let y = sd < 0 ? cy - half - depth - 3 : cy + half + depth; for (let k = 0; k < rings; k++) { if (!sea || sea.side !== sd) ys.push(y); y += sd * (depth * 2 + 3); } }
+    let top = Math.max(6, Math.min(...ys) - depth - 2), bot = Math.min(rows - 6, Math.max(...ys) + 3 + depth + 2);
+    if (sea) { if (sea.side > 0) bot = sea.line + 3; else top = sea.line - 3; } // the wall runs down into the water and stops there
+    wallBox = { x: wallLR[0], y: top, w: wallLR[1] - wallLR[0], h: bot - top };
     // lanes stop at the wall (they wander a square or two)
     for (const y of ys) lanes.push(wavy("x", y, wallBox.x + 2, wallBox.x + wallBox.w - 2, 3, "lane", () => 2, cross ? [[crossX - 6, crossX + cw + 6]] : []));
     // a lane ends at the river on either side (the one bridge is the main road's)
@@ -165,6 +179,7 @@ export function makeTown(seed, o = {}) {
       if (e > wx[1]) { const nr = { ...r, x: wx[1], w: e - wx[1] }; roads.push(nr); l.segs.push(nr); }
     }
     if (river) for (const r of roads) if (r.kind === "joint") { const wx = wet(r.y - 1, r.y + r.h + 1); if (wx && r.x < wx[1] + 1 && r.x + r.w > wx[0] - 1) r.w = 0; }
+    if (sea) { roads.push(sea.quay); lanes.push({ segs: [sea.quay], kind: "quay" }); ys.push(sea.side > 0 ? sea.quay.y : sea.quay.y + 1); }
     for (const l of lanes) for (const r of l.segs) fillR(r, ROAD);
     for (const r of roads) fillR(r, ROAD);
     // side streets cross between the outermost lanes every 30 to 44 squares, from lane to lane
@@ -180,7 +195,7 @@ export function makeTown(seed, o = {}) {
     // a city's castle: in a corner of the town wall, as the castles of walled towns were (Conwy, Caernarfon, the Norman borough castles),
     // cut off from the streets by its own curtain wall, a gatehouse facing into town, the keep at the far end of its bailey
     if (size === "city" && walled && (o.castle ?? true)) {
-      const topSide = R() < 0.5;
+      const topSide = sea ? sea.side > 0 : R() < 0.5;
       const laneY = topSide ? ys.filter(y => y < cy).sort((p, q) => q - p)[0] : ys.filter(y => y > cy).sort((p, q) => p - q)[0]; // the lane nearest the middle
       // as far in as the first side street, if that leaves room enough, else the second (the first then stops at the castle)
       const sts = roads.filter(r => r.kind === "street"), lines = [...new Set(sts.map(r => r.base))].sort((p, q) => p - q);
@@ -223,6 +238,21 @@ export function makeTown(seed, o = {}) {
       }
     }
   }
+  if (sea && !big) {
+    roads.push(sea.quay); lanes.push({ segs: [sea.quay], kind: "quay" });
+    if (!cross) wavy("y", cx - 1, sea.side > 0 ? cy + 2 : sea.quay.y + 4, sea.side > 0 ? sea.quay.y : cy - 1, 3, "street", () => 1, []); // a hamlet: a way down to the water
+  }
+  // jetties out from the quay, a boat or two tied up at each, more lying off
+  if (sea) {
+    const q = sea.quay;
+    for (let x = q.x + R.int(6, 12); x < q.x + q.w - 6; x += R.int(18, 28)) {
+      if (cross && Math.abs(x - crossX) < 4) continue;
+      const L = R.int(7, 12), p = { x, y: sea.side > 0 ? q.y + q.h : q.y - L, w: 2, h: L, kind: "pier" };
+      roads.push(p); sea.piers.push(p);
+      for (const dx of [-2.4, 3.4]) if (R() < 0.7) sea.boats.push({ x: x + dx, y: p.y + L * (0.35 + R() * 0.3), len: R.int(4, 6), w: 1.6, a: Math.PI / 2 });
+    }
+    for (let k = 0; k < cols / 30; k++) { const x = 4 + R() * (cols - 8), e = sea.cell(x | 0), y = e + sea.side * R.int(14, 30); if (y > 3 && y < rows - 3) sea.boats.push({ x, y, len: R.int(5, 8), w: 2, a: R() * 6.28 }); }
+  }
   for (let i = roads.length; i--;) if (roads[i].w <= 0 || roads[i].h <= 0) roads.splice(i, 1);
   for (const r of roads) if (!castle || !(r.x < castle.x + castle.w && r.x + r.w > castle.x && r.y < castle.y + castle.h && r.y + r.h > castle.y)) fillR(r, ROAD);
   // a market painted by hand stays inside the wall, off the castle, on one side of the river
@@ -230,6 +260,7 @@ export function makeTown(seed, o = {}) {
     if (wallBox && walled) { const x0 = Math.max(q.x, wallBox.x + 3), y0 = Math.max(q.y, wallBox.y + 3), x1 = Math.min(q.x + q.w, wallBox.x + wallBox.w - 3), y1 = Math.min(q.y + q.h, wallBox.y + wallBox.h - 3); Object.assign(q, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }); }
     const wx = wet(q.y, q.y + q.h); if (wx && q.x < wx[1] && q.x + q.w > wx[0]) { const lw = wx[0] - q.x, rw2 = q.x + q.w - wx[1]; if (lw >= rw2) q.w = lw; else { q.w = rw2; q.x = wx[1]; } }
     if (castle && q.x < castle.x + castle.w && q.x + q.w > castle.x && q.y < castle.y + castle.h && q.y + q.h > castle.y) q.w = 0;
+    if (sea) { if (sea.side > 0) q.h = Math.min(q.y + q.h, sea.quay.y) - q.y; else { const e = q.y + q.h; q.y = Math.max(q.y, sea.quay.y + 4); q.h = e - q.y; } }
     if (q.w < 6 || q.h < 6) squares.splice(i, 1); }
   for (const s of squares) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) if (at(x, y) !== OUT && at(x, y) !== WALL && at(x, y) !== BAILEY) G[y * cols + x] = SQUARE;
   // a park: no houses, lawn and trees
@@ -242,6 +273,16 @@ export function makeTown(seed, o = {}) {
     // the bridge: where the main road is over water
     for (const r of main.segs) { const wx = wet(r.y, r.y + r.h); if (wx && r.x < wx[1] && r.x + r.w > wx[0]) river.bridges.push({ x: Math.max(r.x, wx[0]), y: r.y, w: Math.min(r.x + r.w, wx[1]) - Math.max(r.x, wx[0]), h: r.h }); }
   }
+  // the sea over everything past the shore but the jetties; a beach along the shore outside the quay
+  if (sea) for (let x = 0; x < cols; x++) {
+    const e = Math.round(sea.cell(x)), q = sea.quay, onQuay = x >= q.x && x < q.x + q.w;
+    for (let y = 0; y < rows; y++) {
+      const past = sea.side > 0 ? y >= e : y < e, beach = !onQuay && (sea.side > 0 ? y >= e - 2 && y < e : y >= e && y < e + 2);
+      if (past && at(x, y) !== ROAD) G[y * cols + x] = WATER;
+      else if (past) { if (!sea.piers.some(p => x >= p.x && x < p.x + p.w)) G[y * cols + x] = WATER; } // a road running on into the sea stops at the shore
+      else if (beach && at(x, y) === FREE) G[y * cols + x] = BANK;
+    }
+  }
   // the town wall: two squares thick, a tower at each corner and every 28 or so squares, a gate where a road goes through
   let wall = null;
   if (walled) {
@@ -253,6 +294,9 @@ export function makeTown(seed, o = {}) {
     for (const [x, y] of [[B.x, B.y], [B.x + B.w, B.y], [B.x, B.y + B.h], [B.x + B.w, B.y + B.h]]) towers.push({ x, y, r: 2.6 });
     for (let x = B.x + step; x < B.x + B.w - step / 2; x += step) for (const y of [B.y + 1, B.y + B.h - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
     for (let y = B.y + step; y < B.y + B.h - step / 2; y += step) for (const x of [B.x + 1, B.x + B.w - 1]) if (at(x, y) === WALL) towers.push({ x, y, r: 2 });
+    // a coast: no towers standing in the sea; one where each side of the wall comes down to the shore
+    if (sea) { for (let i = towers.length; i--;) if (at(Math.floor(towers[i].x), Math.floor(towers[i].y)) === WATER) towers.splice(i, 1);
+      for (const x of [B.x + 1, B.x + B.w - 1]) { let y = sea.side > 0 ? B.y + B.h - 2 : B.y + 1; while (y > B.y && y < B.y + B.h - 1 && at(x, y) !== WALL) y -= sea.side; towers.push({ x, y: y + 0.5, r: 2.4 }); } }
     // where the river goes through the wall, a tower on each bank
     if (river) for (const y of [B.y + 1, B.y + B.h - 1]) { const [a, b] = river.rows[y]; if (at(a - 2, y) === WALL) towers.push({ x: a - 1, y, r: 2.2 }); if (at(b + 1, y) === WALL) towers.push({ x: b + 1, y, r: 2.2 }); }
     wall = { ...B, t: T, towers, gates };
@@ -434,7 +478,7 @@ export function makeTown(seed, o = {}) {
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) G[yy * cols + xx] = YARD;
   }
   for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) trees.push({ x, y, r: 1 + R() * 1.6 }); }
-  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, fields, trees, walled, made };
+  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made };
 }
 
 /** The building under a square of the town, or null. */
@@ -554,12 +598,41 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     for (let k = 0; k < T.rows * 0.8; k++) { const y = rnd() * T.rows, [a, b] = RV.rows[y | 0], x = a + 1 + rnd() * Math.max(0.5, b - a - 2), l = 0.6 + rnd() * 1.2;
       if (y < R.y - 2 || y > R.y + R.h + 2) continue; g.beginPath(); g.moveTo((x - l / 2) * c, y * c); g.quadraticCurveTo(x * c, (y - 0.25) * c, (x + l / 2) * c, y * c); g.stroke(); }
   }
+  // the sea: a sandy beach, the shallows by the shore, deeper water further out, waves
+  const SE = T.sea;
+  if (SE) {
+    const far = SE.side > 0 ? T.rows : 0, poly = (off, toFar = true) => { g.beginPath(); SE.edge.forEach((e, x) => (x ? g.lineTo(x * c, (e - SE.side * off) * c) : g.moveTo(0, (e - SE.side * off) * c)));
+      if (toFar) { g.lineTo(T.cols * c, far * c); g.lineTo(0, far * c); } g.closePath(); };
+    poly(2.2); g.fillStyle = "#c9b27a"; g.fill(); // the beach
+    poly(0); g.fillStyle = "#4f8396"; g.fill(); // the shallows
+    poly(-2.5); g.fillStyle = "#3b6e86"; g.fill(); poly(-8); g.fillStyle = "#2f5f78"; g.fill(); // deeper
+    g.strokeStyle = "rgba(225,240,245,.55)"; g.lineWidth = Math.max(1, c * 0.1); poly(0, false); g.stroke(); // the line of the surf
+    g.strokeStyle = "rgba(200,225,235,.35)"; g.lineWidth = Math.max(1, c * 0.07);
+    for (let k = 0; k < T.cols * T.rows / 40; k++) { const x = rnd() * T.cols, y = rnd() * T.rows, e = SE.edge[Math.min(T.cols, Math.round(x))];
+      if ((SE.side > 0 ? y < e + 1 : y > e - 1) || x < R.x - 2 || x > R.x + R.w + 2 || y < R.y - 2 || y > R.y + R.h + 2) continue;
+      const l = 0.8 + rnd() * 1.4; g.beginPath(); g.moveTo((x - l / 2) * c, y * c); g.quadraticCurveTo(x * c, (y - 0.3) * c, (x + l / 2) * c, y * c); g.stroke(); }
+  }
   // a castle's bailey: trodden earth and gravel
   const K = T.castle;
   if (K && vis(K)) { rect(K, "#8f7d5e"); speckle(K, ["rgba(120,105,80,.55)", "rgba(165,150,120,.45)", "rgba(100,90,70,.4)"], Math.round(K.w * K.h * 1.3), 0.22); }
   // roads: packed earth with darker edges and wheel ruts; the market cobbled, a village green grass
   for (const r of T.roads) {
     if (!vis(r)) continue;
+    if (r.kind === "quay") { // dressed stone, a kerb of big blocks along the water
+      rect(r, "#9a958a"); speckle(r, ["rgba(120,115,105,.5)", "rgba(175,170,160,.5)"], Math.round(r.w * r.h * 1.4), 0.2);
+      g.strokeStyle = "rgba(70,65,60,.35)"; g.lineWidth = Math.max(1, c * 0.04);
+      for (let x = r.x; x < r.x + r.w; x += 1) { g.beginPath(); g.moveTo(x * c, r.y * c); g.lineTo(x * c, (r.y + r.h) * c); g.stroke(); }
+      const ky = T.sea.side > 0 ? r.y + r.h - 0.6 : r.y; g.fillStyle = "#77726a"; g.fillRect(r.x * c, ky * c, r.w * c, 0.6 * c);
+      for (let x = r.x; x < r.x + r.w; x += 1.5) { g.strokeStyle = "rgba(40,38,35,.5)"; g.beginPath(); g.moveTo(x * c, ky * c); g.lineTo(x * c, (ky + 0.6) * c); g.stroke(); }
+      continue;
+    }
+    if (r.kind === "pier") { // planks across it on posts
+      g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect((r.x + 0.2) * c, (r.y + 0.25) * c, r.w * c, r.h * c);
+      rect(r, "#8a6a44"); g.strokeStyle = "rgba(50,35,20,.55)"; g.lineWidth = Math.max(1, c * 0.05);
+      for (let y = r.y; y < r.y + r.h; y += 0.4) { g.beginPath(); g.moveTo(r.x * c, y * c); g.lineTo((r.x + r.w) * c, y * c); g.stroke(); }
+      g.fillStyle = "#4a3520"; for (let y = r.y + 0.5; y < r.y + r.h; y += 2) for (const x of [r.x + 0.05, r.x + r.w - 0.3]) g.fillRect(x * c, y * c, 0.25 * c, 0.25 * c);
+      continue;
+    }
     g.save(); g.shadowColor = "rgba(0,0,0,.25)"; g.shadowBlur = c * 0.4; rect(r, "#9c8662"); g.restore();
     speckle(r, ["rgba(120,100,70,.5)", "rgba(170,150,115,.45)"], Math.round(r.w * r.h * 1.4), 0.22);
     if (r.kind === "main") { g.strokeStyle = "rgba(90,72,48,.45)"; g.lineWidth = Math.max(1, c * 0.12); const hz = r.w > r.h;
@@ -592,6 +665,18 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     g.fillStyle = t.fruit ? "#4f7a35" : "#3d6330"; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
     for (let k = 0; k < 5; k++) { g.fillStyle = t.fruit ? "rgba(120,165,80,.55)" : "rgba(95,140,70,.5)"; g.beginPath(); g.arc(x - r * 0.3 + rnd() * r * 0.4, y - r * 0.3 + rnd() * r * 0.4, r * (0.3 + rnd() * 0.25), 0, 6.3); g.fill(); }
     if (t.fruit && rnd() < 0.7) for (let k = 0; k < 4; k++) { g.fillStyle = "#b8452f"; g.beginPath(); g.arc(x + (rnd() - 0.5) * r * 1.2, y + (rnd() - 0.5) * r * 1.2, Math.max(1, r * 0.09), 0, 6.3); g.fill(); } };
+  // boats: a hull with its planking, a mast, a thwart
+  for (const b of T.sea?.boats ?? []) {
+    if (b.x + b.len < R.x || b.x - b.len > R.x + R.w || b.y + b.len < R.y || b.y - b.len > R.y + R.h) continue;
+    g.save(); g.translate(b.x * c, b.y * c); g.rotate(b.a); const L = b.len * c / 2, W = b.w * c / 2;
+    const hull = () => { g.beginPath(); g.moveTo(-L, 0); g.quadraticCurveTo(-L * 0.6, -W, 0, -W); g.quadraticCurveTo(L * 0.7, -W, L, 0); g.quadraticCurveTo(L * 0.7, W, 0, W); g.quadraticCurveTo(-L * 0.6, W, -L, 0); g.closePath(); };
+    g.translate(c * 0.15, c * 0.2); hull(); g.fillStyle = "rgba(0,0,0,.3)"; g.fill(); g.translate(-c * 0.15, -c * 0.2);
+    hull(); g.fillStyle = "#7a5230"; g.fill(); g.strokeStyle = "#3e2a16"; g.lineWidth = Math.max(1, c * 0.08); g.stroke();
+    g.save(); g.scale(0.8, 0.7); hull(); g.fillStyle = "#a07848"; g.fill(); g.restore();
+    g.strokeStyle = "rgba(60,40,20,.6)"; g.lineWidth = Math.max(1, c * 0.06); for (const f of [-0.3, 0.25]) { g.beginPath(); g.moveTo(L * f, -W * 0.65); g.lineTo(L * f, W * 0.65); g.stroke(); }
+    g.fillStyle = "#3e2a16"; g.beginPath(); g.arc(0, 0, c * 0.18, 0, 6.3); g.fill();
+    g.restore();
+  }
   for (const t of T.trees) if (t.x + t.r > R.x && t.x - t.r < R.x + R.w && t.y + t.r > R.y && t.y - t.r < R.y + R.h) tree(t);
   // the town wall: dressed stone with a walk along the top, round towers with conical roofs
   if (T.wall) {

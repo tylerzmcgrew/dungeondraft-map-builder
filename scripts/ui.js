@@ -1443,8 +1443,10 @@ export function mountBuilder(root, ctx) {
     g.fillStyle = "#79994f"; for (let i = 0; i < T.cols * T.rows; i++) if (T.grid[i] === 10) g.fillRect(i % T.cols, (i / T.cols) | 0, 1.02, 1.02); // parks
     if (T.river) { g.fillStyle = "#3f6a80"; g.beginPath(); T.river.rows.forEach(([a], y) => (y ? g.lineTo(a, y) : g.moveTo(a, 0))); g.lineTo(T.river.rows[T.rows - 1][0], T.rows);
       g.lineTo(T.river.rows[T.rows - 1][1], T.rows); for (let y = T.rows - 1; y >= 0; y--) g.lineTo(T.river.rows[y][1], y); g.closePath(); g.fill(); }
+    if (T.sea) { const fy = T.sea.side > 0 ? T.rows : 0; g.fillStyle = "#3f6a80"; g.beginPath(); T.sea.edge.forEach((e, x) => (x ? g.lineTo(x, e) : g.moveTo(0, e))); g.lineTo(T.cols, fy); g.lineTo(0, fy); g.closePath(); g.fill(); }
     if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
-    for (const r of T.roads) { g.fillStyle = "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
+    for (const r of T.roads) { g.fillStyle = r.kind === "quay" ? "#9a958a" : r.kind === "pier" ? "#8a6a44" : "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
+    for (const b of T.sea?.boats ?? []) { g.fillStyle = "#7a5230"; g.beginPath(); g.ellipse(b.x, b.y, b.len / 2, b.w / 2, b.a, 0, 6.3); g.fill(); }
     for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
     for (const tr of T.trees) { g.fillStyle = tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
     if (T.wall) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
@@ -1536,7 +1538,7 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Water"),
-        el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
+        el("div", { class: "wz-tiles" }, ...[["none", "None", null], ["river", "River", "through the town, with a bridge"], ["coast", "Coast", "the sea along one side, a quay and jetties"]].map(([v, a, b]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
       el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`),
       el("div", { class: "wz-glabel" }, "Quarters painted by hand"),
