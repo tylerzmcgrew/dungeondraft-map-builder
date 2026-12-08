@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Fixed: a dungeon with round rooms sometimes had a room sealed off, or its floor ran out past the walls, when two hallways met a round room at the same spot (about 6 in 100 such dungeons). Any hallway that seals a room, leaks or leaves a wall across a floor is now laid another way.
+- Fixed: a cave level under a building now and then had a passage pinched shut where it left a cave (about 1 in 150).
+- Fixed: the path out to a monastery's gate could run through a house outside the town.
+- `tools/check.mjs` checks dungeons, buildings and towns offline (sealed rooms, stray walls, doors onto streets, buildings on their own ground); GitHub runs it on every push.
+
 ## 0.41.0
 - Towns are no longer square. Choose a shape, or let the size choose one: a crossroads (an oval town where two roads meet), a long street, houses round a big green, a planned grid, a ring town (rings of streets round the market, with streets out to the wall like the spokes of a wheel), or a hilltop with the castle on the hill and the market below it. The town wall follows the shape of the town.
 - Every gate in a town wall has a gatehouse: a tower on each side and a roof over the passage. Walls turn with towers at the bends.

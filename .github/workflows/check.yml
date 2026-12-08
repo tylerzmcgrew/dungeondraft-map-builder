@@ -1,0 +1,19 @@
+# Runs the offline generator checks (tools/check.mjs) on every push and pull request
+name: Check generators
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Dungeons and buildings
+        run: node tools/check.mjs dungeons && node tools/check.mjs buildings
+      - name: Towns
+        run: node tools/check.mjs towns

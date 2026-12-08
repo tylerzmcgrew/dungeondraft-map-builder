@@ -879,7 +879,8 @@ export function buildLayout(plan, opts = {}, seed = "x") {
   opts = { ...levelOpts(opts), _raw: opts._raw ?? opts };
   const caves = plan.links.map((l, i) => (l.style === "cave" ? i : -1)).filter(i => i >= 0);
   const choice = new Map(); // link -> re-roll number, or "plain"
-  const build = ch => buildLayoutRaw(ch.size ? { ...plan, links: plan.links.map((l, i) => (ch.get(i) === "plain" ? { ...l, style: "bend", wp: undefined } : ch.has(i) ? { ...l, cv: ch.get(i) } : l)) } : plan, opts, seed);
+  const fix = (l, v) => (v === "plain" ? { ...l, style: "bend", wp: undefined } : typeof v === "object" ? { ...l, ...v } : { ...l, cv: v });
+  const build = ch => buildLayoutRaw(ch.size ? { ...plan, links: plan.links.map((l, i) => (ch.has(i) ? fix(l, ch.get(i)) : l)) } : plan, opts, seed);
   const score = L => { const f = floodProblems(L); return strayWalls(L).length + (f.leak ? 50 : 0) + f.lost.length * 20; };
   let L = build(choice);
   if (caves.length && !L.union) {
@@ -895,6 +896,32 @@ export function buildLayout(plan, opts = {}, seed = "x") {
           const ch = new Map(choice).set(i, next), L2 = build(ch), s2 = score(L2);
           if (s2 < sc && (!best || s2 < best.sc)) best = { ch, L: L2, sc: s2 };
         }
+      }
+      if (!best) break;
+      for (const [k, v] of best.ch) choice.set(k, v);
+      L = best.L; sc = best.sc;
+    }
+  }
+  // a hallway that seals a room off, lets the floor leak out or leaves a wall across a floor (mostly two halls meeting a round
+  // room at the same spot, or a cave level's passage pinched shut where it leaves a cave): try it the other way round, with one bend, or leaving or reaching its rooms a little further along
+  const halls = plan.links.map((l, i) => (l.style === "cave" || l.style === "direct" || l.style === CUSTOM_HALL ? -1 : i)).filter(i => i >= 0);
+  if (halls.length) {
+    let sc = score(L);
+    const tries = l => { const out = [{ h: !l.h }, { style: "bend" }, { style: "bend", h: !l.h }];
+      for (const d of [-2, -1, 1, 2]) for (const e of ["p", "q"]) if (l[e]) out.push({ [e]: { x: l[e].x + (l.h ? 0 : d), y: l[e].y + (l.h ? d : 0) } });
+      return out; };
+    for (let pass = 0; pass < 4 && sc > 0; pass++) {
+      const f = floodProblems(L), blame = new Set(strayWalls(L).map(w => w.owner).filter(o => o?.[0] === "c").map(o => Number(o.slice(1))));
+      for (const i of halls) { const l = plan.links[i]; if (f.lost.includes(l.a) || f.lost.includes(l.b) || (f.leak && (L.rooms[l.a]?.poly || L.rooms[l.b]?.poly))) blame.add(i); }
+      let best = null;
+      for (const i of halls) {
+        if (!blame.has(i) || choice.has(i)) continue;
+        for (const v of tries(plan.links[i])) {
+          const ch = new Map(choice).set(i, v), L2 = build(ch), s2 = score(L2);
+          if (s2 < sc && (!best || s2 < best.sc)) best = { ch, L: L2, sc: s2 };
+          if (best?.sc === 0) break;
+        }
+        if (best?.sc === 0) break;
       }
       if (!best) break;
       for (const [k, v] of best.ch) choice.set(k, v);

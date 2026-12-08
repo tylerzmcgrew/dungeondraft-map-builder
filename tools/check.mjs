@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+/**
+ * Offline checks for the generators: dungeons, buildings and towns. Runs in plain Node (no Foundry, no canvas).
+ *
+ *     node tools/check.mjs            all of it
+ *     node tools/check.mjs towns      one part: dungeons | buildings | towns
+ *
+ * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
+ */
+import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TYPES } from "../scripts/layout.js";
+import { makeTown, townBuildingLayouts, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
+
+const only = process.argv[2];
+const fails = [];
+const limit = (name, value, max, unit = "") => { const ok = value <= max; console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: ${value}${unit} (limit ${max}${unit})`); if (!ok) fails.push(name); };
+const pct = (n, of) => Math.round((1000 * n) / Math.max(1, of)) / 10;
+
+// ---- dungeons: stray walls and sealed rooms, for each shape of room ----
+if (!only || only === "dungeons") {
+  console.log("Dungeons");
+  for (const [shapes, N, maxStray, maxSealed] of [["mixed", 100, 1, 1], ["round", 100, 1, 1], ["octagon", 60, 1, 1], ["cross", 60, 1, 1], ["L", 60, 1, 1], ["cave", 60, 1, 1]]) {
+    let errs = 0, stray = 0, sealed = 0;
+    for (let i = 0; i < N; i++) {
+      try { const L = generate(`chk-${shapes}-${i}`, { shapes }); if (strayWalls(L).length) stray++; const f = floodProblems(L); if (f.leak || f.lost.length) sealed++; }
+      catch (e) { errs++; if (errs === 1) console.log(`  error (${shapes} ${i}): ${e.message}`); }
+    }
+    limit(`${shapes}: errors`, errs, 0); limit(`${shapes}: with a stray wall`, pct(stray, N), maxStray, "%"); limit(`${shapes}: with a sealed room or a leak`, pct(sealed, N), maxSealed, "%");
+  }
+
+  { // cave levels under a building: the whole level one cave, its passages must not pinch shut
+    let errs = 0, bad = 0; const N = 150;
+    for (let i = 0; i < N; i++) {
+      try { const L = generate(`chk-cavelevel-${i}`, { layout: "house", floors: 1, basements: 1, basementType: "cave", floor: -1 }); const f = floodProblems(L); if (f.leak || f.lost.length || strayWalls(L).length) bad++; }
+      catch (e) { errs++; if (errs === 1) console.log(`  error (cave level ${i}): ${e.message}`); }
+    }
+    limit("cave levels: errors", errs, 0); limit("cave levels: with a room cut off", pct(bad, N), 1, "%");
+  }
+}
+
+// ---- buildings: every kind, small to big, with upper floors ----
+if (!only || only === "buildings") {
+  console.log("Buildings");
+  let n = 0, errs = 0, stray = 0;
+  for (const type of Object.keys(BUILDING_TYPES).filter(t => t !== "auto")) for (const rooms of [3, 5, 8]) for (let i = 0; i < 3; i++) {
+    for (let f = 0; f < 2; f++) {
+      n++;
+      try { const o = { layout: "house", buildingType: type, rooms, floors: 2, floor: f, roof: true }, L = buildLayout(makePlan(`chk-${type}-${rooms}-${i}`, o), o, `chk-${type}-${rooms}-${i}`); if (strayWalls(L).length) stray++; }
+      catch (e) { errs++; if (errs <= 3) console.log(`  error (${type} ${rooms} rooms, floor ${f + 1}): ${e.message}`); }
+    }
+  }
+  limit(`errors in ${n} floors`, errs, 0); limit("floors with a stray wall", pct(stray, n), 2, "%");
+}
+
+// ---- towns: every size, shape and water, and the climates and land ----
+if (!only || only === "towns") {
+  console.log("Towns");
+  const ROAD = 1, SQUARE = 2, HOUSE = 4, BAILEY = 7;
+  const cases = [];
+  for (const size of Object.keys(TOWN_SIZES)) for (const shape of Object.keys(TOWN_SHAPES).filter(s => s !== "auto")) for (const water of ["none", "river", "coast"]) cases.push({ size, shape, water });
+  for (const climate of Object.keys(TOWN_CLIMATES)) cases.push({ size: "town", climate, water: ["lake", "bay", "island", "river", "none", "coast"][cases.length % 6], land: ["woods", "hills", "cliffs", "marsh"] });
+  let towns = 0, errs = 0, buildings = 0, noDoor = 0, offGround = 0, missing = 0, wanted = 0;
+  for (const c of cases) {
+    let T;
+    try { T = makeTown(`chk-${c.size}-${c.shape}-${c.water}-${c.climate}`, c); } catch (e) { errs++; console.log(`  error (${JSON.stringify(c)}): ${e.message}`); continue; }
+    towns++; buildings += T.buildings.length; missing += T.missing.length;
+    const at = (x, y) => (x < 0 || y < 0 || x >= T.cols || y >= T.rows ? 6 : T.grid[y * T.cols + x]);
+    for (const b of T.buildings) {
+      // every square of it is a house square (nothing built on water, a road or the wall)
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x] && at(b.x + x, b.y + y) !== HOUSE) { offGround++; y = b.h; break; }
+      // a door out onto a street, a square or a castle's or monastery's yard
+      const own = (x, y) => x >= b.x && y >= b.y && x < b.x + b.w && y < b.y + b.h && b.cells[(y - b.y) * b.w + x - b.x];
+      let ok = false, any = false;
+      for (const d of townBuildingLayouts(b)[0].doors ?? []) if (d.exit) { any = true;
+        const x1 = d.x1 + b.ox, y1 = d.y1 + b.oy, x2 = d.x2 + b.ox, y2 = d.y2 + b.oy;
+        const cells = y1 === y2 ? [[Math.floor(Math.min(x1, x2)), y1], [Math.floor(Math.min(x1, x2)), y1 - 1]] : [[x1, Math.floor(Math.min(y1, y2))], [x1 - 1, Math.floor(Math.min(y1, y2))]];
+        for (const [x, y] of cells) if (!own(x, y) && [ROAD, SQUARE, BAILEY].includes(at(x, y))) ok = true; }
+      if (any && !ok) noDoor++;
+    }
+    wanted += T.buildings.filter(b => b.type !== "cottage").length + T.missing.length;
+    if (T.walled && !T.wall?.gates?.length) { errs++; console.log(`  a walled town with no gate: ${JSON.stringify(c)}`); }
+  }
+  console.log(`  ${towns} towns, ${buildings} buildings`);
+  limit("errors", errs, 0); limit("buildings not on their own ground", offGround, 0); limit("buildings with no door onto a street", pct(noDoor, buildings), 1, "%");
+  limit("important buildings that did not fit", pct(missing, wanted), 5, "%");
+}
+
+console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");
+process.exit(fails.length ? 1 : 0);

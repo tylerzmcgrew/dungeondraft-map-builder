@@ -811,7 +811,7 @@ export function makeTown(seed, o = {}) {
       // the gate on the side nearest a road, and a path out to it
       let best = null;
       for (const [dx, dy, gx, gy, want] of [[0, -1, x0 + (mw >> 1) - 1, y0, "S"], [0, 1, x0 + (mw >> 1) - 1, y0 + mh - 1, "N"], [-1, 0, x0, y0 + (mh >> 1) - 1, "E"], [1, 0, x0 + mw - 1, y0 + (mh >> 1) - 1, "W"]]) {
-        let t = 1; while (t < 45 && at(gx + dx * t, gy + dy * t) !== ROAD && at(gx + dx * t + Math.abs(dy) * 2, gy + dy * t + Math.abs(dx) * 2) !== ROAD) { const v = at(gx + dx * t, gy + dy * t); if (v !== FREE && v !== BANK) { t = 99; break; } t++; }
+        let t = 1; while (t < 45 && at(gx + dx * t, gy + dy * t) !== ROAD && at(gx + dx * t + Math.abs(dy) * 2, gy + dy * t + Math.abs(dx) * 2) !== ROAD) { let bad = false; for (let k = 0; k < 3; k++) { const v = at(gx + dx * t + Math.abs(dy) * k, gy + dy * t + Math.abs(dx) * k); if (v !== FREE && v !== BANK && v !== ROAD) bad = true; } if (bad) { t = 99; break; } t++; } // (all three squares of the path's width: it must not cut through a house)
         if (t < 45 && (!best || t < best.t)) best = { t, dx, dy, gx, gy, want };
       }
       if (!best) continue;
