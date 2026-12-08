@@ -169,3 +169,10 @@
 .ddmb-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #222; vertical-align: -1px; }
 .ddmb-hud .ddmb-inline input[type=range] { width: 130px; }
 .ddmb-hud select { height: 26px; }
+/* the town window */
+.ddmb-townapp .ddmb-left { flex: 0 0 min(440px, 40%) !important; }
+.ddmb-townapp .ddmb-townlist { width: auto; flex: 0 0 auto; max-height: none; border-radius: 3px; gap: 5px; }
+.ddmb-townrow { display: flex; flex-direction: column; padding: 4px 8px 4px 0; }
+.ddmb-townrow small { font-size: 12px; text-shadow: none; opacity: .9; }
+.ddmb-townapp .wz-pstep label { font-size: 17px; }
+.ddmb-townhint { color: var(--wz-sec-darker); opacity: .9; font-size: 12px; margin-bottom: 6px; }

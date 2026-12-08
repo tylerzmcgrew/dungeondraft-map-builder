@@ -37,9 +37,9 @@ Four steps, with the preview on the right:
 
 ### Towns and cities
 
-**Make a town or city…** on the first screen lays out a hamlet, village, town or city seen from above, after real medieval towns: a main street with a market, long plots with the house on the street and a garden behind, back lanes, side streets, a temple and inns, fields round it, and (for a town or city) a wall with towers and gates. A city has a castle in one corner of its wall. **Water** adds a river with a bridge, or a coast with a quay and jetties. **Paint quarters** brushes a market, a rich or a poor quarter, or a park over the preview, and the town is laid out again round it.
+The **Town and City Builder** is a window of its own: open it with the **Town Builder** button in the Scenes tab, the city button in the Tiles tools, or **Make a town or city…** on the building wizard's first screen. It goes in three steps (**Lay out**, **Change**, **Build**) and lays out a hamlet, village, town or city seen from above, after real medieval towns: a main street with a market, long plots with the house on the street and a garden behind, back lanes, side streets, a temple and inns, fields round it, and (for a town or city) a wall with towers and gates. A city has a castle in one corner of its wall. **Water** adds a river with a bridge, or a coast with a quay and jetties. **Paint quarters** brushes a market, a rich or a poor quarter, or a park over the preview, and the town is laid out again round it.
 
-Every house is a real Map Builder building turned so its door faces the street. The left side has the town's size, wall and water, then the build buttons; the map gets the rest of the window, with three tools above it (as in the room view), each with its steps written out:
+Every house is a real Map Builder building turned so its door faces the street. The map gets most of the window, with three tools above it (as in the room view), each with its steps written out:
 
 - **Pick buildings.** Click a building to build it with its rooms inside (it turns gold); click again to leave it a roof only. Choose the look of their insides.
 - **Paint quarters.** Pick a brush (Market, Rich quarter, Poor quarter, Park or Rub out) and drag over the map; when you let go the town is laid out again round your quarters. The painting stays faintly visible while you use the other tools.

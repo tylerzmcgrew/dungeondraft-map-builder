@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The Town and City Builder is now a window of its own, apart from the building wizard: a Town Builder button in the Scenes tab, a city button in the Tiles tools, and Make a town or city… opens it too. It goes in three steps of its own: Lay out (size, wall, water, New town), Change (pick buildings, paint quarters, mark a part, each explained) and Build (the town map, or the part at full size, each saying what it makes).
 - The town maker is easier to use. The map now takes most of the window, with a toolbar above it like the room view's: Pick buildings, Paint quarters and Mark a part to play, each with its steps written out and its own buttons (brushes with their colours, brush size, Clear, Build this part, zoom). The left side is in three steps: lay out the town, change it on the map, build.
 - Fixed: in Simple mode the town's map did not take clicks, so buildings could not be picked, quarters painted or a part marked.
 

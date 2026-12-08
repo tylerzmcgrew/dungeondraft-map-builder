@@ -635,12 +635,23 @@ class BuilderApp extends PlainApp {
     this._mounted = true;
     const mount = this.mountEl;
     mount.style.height = "100%";
-    this._ui = mountBuilder(mount, { doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), buildTown: o => buildTown(o).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); return null; }), storage });
+    this._ui = mountBuilder(mount, { townOnly: this.constructor.TOWN, openTown: () => TownApp.open(), doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), buildTown: o => buildTown(o).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); return null; }), storage });
   }
   async _onClose(o) { this._ui?.destroy(); return super._onClose?.(o); }
   static open() {
     if (!api()) return ui.notifications.error("Dungeondraft Asset Tiles 1.1.0 or newer must be enabled.");
     const app = foundry.applications.instances.get("ddmb-builder") ?? new BuilderApp();
+    return app.render({ force: true });
+  }
+}
+
+/** The town and city builder: its own window, apart from the building wizard. */
+class TownApp extends BuilderApp {
+  static TOWN = true;
+  static DEFAULT_OPTIONS = { id: "ddmb-town", classes: ["ddt", "ddmb-win"], tag: "div", window: { title: "Town and City Builder", icon: "fa-solid fa-city", resizable: true }, position: { width: 1280, height: 800 } };
+  static open() {
+    if (!api()) return ui.notifications.error("Dungeondraft Asset Tiles 1.1.0 or newer must be enabled.");
+    const app = foundry.applications.instances.get("ddmb-town") ?? new TownApp();
     return app.render({ force: true });
   }
 }
@@ -709,7 +720,8 @@ Hooks.on("getSceneControlButtons", controls => {
   const tool = { name: "ddmbBuilder", title: "Dungeondraft Map Builder", icon: "fa-solid fa-dungeon", button: true, order: 98, visible: true, onChange: () => BuilderApp.open(), onClick: () => BuilderApp.open() };
   const tiles = Array.isArray(controls) ? controls.find(c => c.name === "tiles") : controls.tiles;
   if (!tiles) return;
-  if (Array.isArray(tiles.tools)) tiles.tools.push(tool); else tiles.tools.ddmbBuilder = tool;
+  const town = { name: "ddmbTown", title: "Town and City Builder", icon: "fa-solid fa-city", button: true, order: 99, visible: true, onChange: () => TownApp.open(), onClick: () => TownApp.open() };
+  if (Array.isArray(tiles.tools)) tiles.tools.push(tool, town); else { tiles.tools.ddmbBuilder = tool; tiles.tools.ddmbTown = town; }
 });
 
 Hooks.on("renderSceneDirectory", (app, html) => {
@@ -719,7 +731,9 @@ Hooks.on("renderSceneDirectory", (app, html) => {
   if (!header || header.querySelector(".ddmb-open")) return;
   const b = Object.assign(document.createElement("button"), { type: "button", className: "ddmb-open", innerHTML: '<i class="fa-solid fa-dungeon"></i> Map Builder' });
   b.addEventListener("click", () => BuilderApp.open());
-  header.append(b);
+  const t = Object.assign(document.createElement("button"), { type: "button", className: "ddmb-open ddmb-open-town", innerHTML: '<i class="fa-solid fa-city"></i> Town Builder' });
+  t.addEventListener("click", () => TownApp.open());
+  header.append(b, t);
 });
 
 // opening a secret door takes the wall-look tile away; closing it puts it back
@@ -731,5 +745,5 @@ Hooks.on("updateWall", (wall, change) => {
 });
 
 Hooks.once("ready", () => {
-  game.modules.get(MOD).api = { open: () => BuilderApp.open() };
+  game.modules.get(MOD).api = { open: () => BuilderApp.open(), openTown: () => TownApp.open() };
 });
