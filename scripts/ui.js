@@ -15,6 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
+import { makeTown, TOWN_SIZES, TOWN_TYPES, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
 const fill = (node, ...kids) => node.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
@@ -242,6 +243,7 @@ export function mountBuilder(root, ctx) {
   const slotPos = s => [s.ax + (s.nx || 0) * 0.35, s.ay + (s.ny || 0) * 0.35];
 
   function draw() {
+    if (S.town) return drawTown();
     const L = S.L; if (!L) return;
     const box = right.getBoundingClientRect();
     // while editing a room, a corridor or a room's objects the view zooms in on it; otherwise it shows the whole map (times the zoom buttons)
@@ -919,6 +921,7 @@ export function mountBuilder(root, ctx) {
 
   canvas.addEventListener("pointerdown", ev => {
     if (ev.button !== 0) return;
+    if (S.town) return townDown(ev);
     if (S.edit) return editDown(ev);
     if (S.cedit) return cDown(ev);
     if (S.oedit) return oDown(ev);
@@ -933,6 +936,7 @@ export function mountBuilder(root, ctx) {
     draw();
   });
   canvas.addEventListener("pointermove", ev => {
+    if (S.town) return townMove(ev);
     if (S.edit) return editMove(ev);
     if (S.cedit) return cMove(ev);
     if (S.oedit) return oMove(ev);
@@ -969,7 +973,7 @@ export function mountBuilder(root, ctx) {
     const hit = S.mode === "inspect" || S.mode === "add" ? hitAt(fx, fy) : null;
     if (hit) showTip(ev, describe(hit)); else hideTip();
   });
-  const endDrag = () => { if (S.edit) return editUp(); if (S.cedit) return cUp(); if (S.oedit) return oUp(); if (!drag) return; if (drag.changed) { pushHist(drag.snap); drawLeft(); drawTools(); } drag = null; };
+  const endDrag = () => { if (S.town) return townUp(); if (S.edit) return editUp(); if (S.cedit) return cUp(); if (S.oedit) return oUp(); if (!drag) return; if (drag.changed) { pushHist(drag.snap); drawLeft(); drawTools(); } drag = null; };
   canvas.addEventListener("pointerup", endDrag);
   canvas.addEventListener("pointercancel", endDrag);
   canvas.addEventListener("pointerleave", hideTip);
@@ -1011,7 +1015,7 @@ export function mountBuilder(root, ctx) {
     }
   });
   canvas.addEventListener("dblclick", ev => {
-    if (S.edit || S.cedit || drag) return;
+    if (S.town || S.edit || S.cedit || drag) return;
     const { fx, fy } = cellAt(ev), x = Math.floor(fx), y = Math.floor(fy);
     if (x < 0 || y < 0 || x >= S.L.cols || y >= S.L.rows || S.L.type[y * S.L.cols + x] !== 1) return;
     const id = S.L.roomAt[y * S.L.cols + x]; if (id < 0 || !S.plan.rooms[id] || S.oedit?.id === id) return;
@@ -1404,6 +1408,117 @@ export function mountBuilder(root, ctx) {
       ...(S.userPresets.some(p => p.kit) ? [el("div", { class: "ddmb-sub" }, "Your own room types"), ...S.userPresets.filter(p => p.kit).map(p => el("div", { class: "ddmb-hint" }, el("b", {}, p.kit.name), ": ", Object.values(p.kit.rooms).map(r => r.name).join(", "), " (part of the theme \"", p.name, "\")")) ] : [])
     ];
   };
+  // ---- Towns and cities: a whole settlement from above; pick buildings to build with their rooms, and a part to play at full size ----
+  const townLoad = () => { try { return JSON.parse(store.get("town") || "null"); } catch (e) { return null; } };
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name })); };
+  function townMake() { const t = S.town; t.T = makeTown(t.seed, { size: t.size, walls: t.walls }); townSave(); }
+  function townOpen() {
+    const o = townLoad() ?? {};
+    S.town = { size: o.size ?? "village", walls: o.walls ?? "auto", seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null };
+    townMake(); drawLeft(); draw();
+  }
+  function townClose() { S.town = null; drawLeft(); draw(); }
+  const townReset = () => { const t = S.town; t.picked = new Set(); t.part = null; townMake(); drawLeft(); draw(); };
+  const inPart = (b, R) => !!R && b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R.h && b.y + b.h > R.y;
+  const ROOF_PREVIEW = { shingle: "#5c6474", tile: "#a8523a", thatch: "#b8995a", shake: "#705438" };
+  function drawTown() {
+    const t = S.town, T = t.T; if (!T) return;
+    const box = right.getBoundingClientRect();
+    const cell = Math.max(1.5, Math.min((box.width - 24) / T.cols, (box.height - 150) / T.rows)) * (S.zoom ?? 1);
+    S.cell = cell; S.view = { x0: 0, y0: 0, x1: T.cols, y1: T.rows };
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(T.cols * cell * dpr); canvas.height = Math.round(T.rows * cell * dpr);
+    canvas.style.width = `${T.cols * cell}px`; canvas.style.height = `${T.rows * cell}px`;
+    const g = canvas.getContext("2d"); g.setTransform(dpr * cell, 0, 0, dpr * cell, 0, 0); // drawn in squares
+    const px = 1 / cell;
+    g.fillStyle = "#5f7a40"; g.fillRect(0, 0, T.cols, T.rows);
+    for (const f of T.fields) { g.fillStyle = ["#b9a556", "#88a04e", "#a88757", "#9db262"][f.crop]; g.fillRect(f.x, f.y, f.w, f.h); }
+    for (const y of T.yards) { g.fillStyle = y.kind === "garden" ? "#557236" : "#7c6a4e"; g.fillRect(y.x, y.y, y.w, y.h); g.strokeStyle = "rgba(60,45,30,.6)"; g.lineWidth = px; g.strokeRect(y.x, y.y, y.w, y.h); }
+    for (const r of T.roads) { g.fillStyle = "#a08c66"; g.fillRect(r.x, r.y, r.w, r.h); }
+    for (const s of T.squares) { g.fillStyle = s.kind === "green" ? "#7a9a4e" : "#8f8a80"; g.fillRect(s.x, s.y, s.w, s.h); }
+    for (const tr of T.trees) { g.fillStyle = tr.fruit ? "#4c7334" : "#3a5e2e"; g.beginPath(); g.arc(tr.x, tr.y, tr.r, 0, 6.3); g.fill(); }
+    if (T.wall) { g.fillStyle = "#86827a"; for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols; x++) if (T.grid[y * T.cols + x] === 3) g.fillRect(x, y, 1.02, 1.02);
+      for (const tw of T.wall.towers) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
+    for (const b of T.buildings) {
+      const on = t.picked.has(b.id);
+      g.fillStyle = on ? "#e8c35a" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02);
+      if (on || b.id === t.hover) { g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.8)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
+    }
+    status.textContent = `${TOWN_SIZES[t.size].name}: ${T.buildings.length} buildings, ${T.cols * 5}×${T.rows * 5} feet. ${t.mode === "part" ? "Drag to mark a part to play." : "Click a building to build its rooms inside."} Seed: ${t.seed}.`;
+    if (t.part) { const P = t.part; g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(P.x, P.y, P.w, P.h); g.setLineDash([6 * px, 4 * px]); g.strokeStyle = "#ffe9a0"; g.lineWidth = 2 * px; g.strokeRect(P.x, P.y, P.w, P.h); g.setLineDash([]);
+      g.fillStyle = "#ffe9a0"; g.font = `${12 * px}px sans-serif`; g.fillText(`${P.w}×${P.h} squares (${P.w * 5}×${P.h * 5} ft)`, P.x + 4 * px, P.y - 4 * px < 1 ? P.y + 14 * px : P.y - 4 * px); }
+  }
+  const TOWN_MAX_PART = 120;
+  function townDown(ev) {
+    const t = S.town, { fx, fy } = cellAt(ev);
+    if (t.mode === "part") { t.drag = { x: Math.floor(fx), y: Math.floor(fy) }; canvas.setPointerCapture(ev.pointerId); return; }
+    const b = buildingAt(t.T, fx, fy); if (!b) return;
+    t.picked.has(b.id) ? t.picked.delete(b.id) : t.picked.add(b.id); townSave(); drawLeft(); draw();
+  }
+  function townMove(ev) {
+    const t = S.town, T = t.T, { fx, fy } = cellAt(ev);
+    if (t.drag) {
+      const x = Math.max(0, Math.min(T.cols, Math.round(fx))), y = Math.max(0, Math.min(T.rows, Math.round(fy)));
+      let x0 = Math.min(t.drag.x, x), y0 = Math.min(t.drag.y, y), w = Math.min(TOWN_MAX_PART, Math.abs(x - t.drag.x)), h = Math.min(TOWN_MAX_PART, Math.abs(y - t.drag.y));
+      if (x < t.drag.x) x0 = t.drag.x - w; if (y < t.drag.y) y0 = t.drag.y - h;
+      t.part = { x: x0, y: y0, w, h }; draw(); return;
+    }
+    canvas.style.cursor = t.mode === "part" ? "crosshair" : "pointer";
+    const b = buildingAt(T, fx, fy);
+    if ((b?.id ?? null) !== (t.hover ?? null)) { t.hover = b?.id ?? null; draw(); }
+    if (b) showTip(ev, [`${b.label}: ${b.rooms} rooms, ${b.floors} floor${b.floors > 1 ? "s" : ""}`, t.picked.has(b.id) ? "Built with its rooms inside. Click to leave it a roof only." : "Click to build it with its rooms inside."]); else hideTip();
+  }
+  function townUp() { const t = S.town; if (!t.drag) return; t.drag = null; if (t.part && (t.part.w < 8 || t.part.h < 8)) t.part = null; townSave(); drawLeft(); draw(); }
+  /** Build the town map (or the part drawn, at full size). The buildings picked are built first, each as a scene of its own with all its floors. */
+  async function townBuild(full) {
+    const t = S.town, T = t.T, name = (t.name || `${TOWN_SIZES[t.size].name} ${t.seed}`).trim(), R = full ? t.part : null;
+    const list = T.buildings.filter(b => t.picked.has(b.id) && (!full || inPart(b, R)));
+    const links = [];
+    if (list.length) {
+      const keep = { ...S, opts: JSON.parse(JSON.stringify(S.opts)) }, town = S.town;
+      S.town = null;
+      try {
+        for (const [i, b] of list.entries()) {
+          notify(`Building ${b.label.toLowerCase()} ${i + 1} of ${list.length} with its rooms…`);
+          const bname = `${name} - ${b.label} ${b.id + 1}`;
+          S.opts = { ...S.opts, ...townBuildingOpts(b) }; S.seed = b.seed; S.levelState = {}; S.name = bname;
+          regenerate(true); S.preset = town.look; await applyPreset();
+          await ctx.build(S);
+          links.push({ id: b.id, name: bname, label: `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 });
+        }
+      } finally { Object.assign(S, keep); S.town = town; }
+    }
+    await ctx.buildTown?.({ T, name: full ? `${name} - ${R.w}x${R.h} at ${R.x},${R.y}` : name, R, links, cellPx: S.cellPx, full });
+    drawLeft(); draw();
+  }
+  const townPanel = () => {
+    const t = S.town, T = t.T, redraw = () => { drawLeft(); draw(); };
+    const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
+    const picked = T.buildings.filter(b => t.picked.has(b.id)), inside = t.part ? T.buildings.filter(b => inPart(b, t.part)) : [];
+    return [
+      el("div", { class: "ddmb-hint" }, "A whole settlement seen from above: streets, a market, houses with their gardens behind, fields round it. Every house is a real building of the map builder, so any of them can be built with its rooms inside."),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { t.size = k; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
+        el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
+      el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
+      el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`),
+      el("div", { class: "wz-glabel" }, "Buildings with their rooms inside"),
+      el("div", { class: "ddmb-hint" }, "Click a building in the preview. Each one picked is built as a scene of its own, with every floor, and a pin on the town map opens it."),
+      ...picked.map(b => el("div", { class: "ddmb-row ddmb-handrow" }, el("span", { style: "flex:1" }, `${b.label} ${b.id + 1}: ${b.rooms} rooms, ${b.floors} floor${b.floors > 1 ? "s" : ""}`), el("a", { title: "Leave it a roof only", onclick: () => { t.picked.delete(b.id); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" })))),
+      picked.length ? el("label", { class: "wz-field" }, "Look inside them", el("select", { onchange: e => { t.look = e.target.value; townSave(); } },
+        el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
+        S.userPresets.length ? el("optgroup", { label: "My themes" }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)) : null,
+      el("div", { class: "wz-glabel" }, "A part to play at full size"),
+      el("div", { class: "ddmb-hint" }, `Drag over the preview to mark it (up to ${TOWN_MAX_PART}×${TOWN_MAX_PART} squares). It is built at full size: one square is 5 feet, the buildings have walls and doors.`),
+      el("div", { class: "wz-tiles" }, tile("Pick buildings", null, t.mode === "pick", () => { t.mode = "pick"; redraw(); }, "fa-hand-pointer"), tile("Mark a part", null, t.mode === "part", () => { t.mode = "part"; redraw(); }, "fa-vector-square")),
+      t.part ? el("div", { class: "ddmb-row" }, el("span", { style: "flex:1" }, `${t.part.w}×${t.part.h} squares, ${inside.length} building${inside.length === 1 ? "" : "s"}`), el("button", { type: "button", class: "wz-small", onclick: () => { t.part = null; townSave(); redraw(); } }, "Clear")) : null,
+      el("label", { class: "wz-field" }, "Scene name", el("input", { type: "text", value: t.name, placeholder: `${TOWN_SIZES[t.size].name} ${t.seed}`, onchange: e => { t.name = e.target.value; townSave(); } })),
+      el("button", { type: "button", class: "ddmb-build", onclick: () => townBuild(false) }, el("i", { class: "fa-solid fa-map" }), " Build the town map"),
+      el("button", { type: "button", class: "ddmb-build", disabled: !t.part, title: t.part ? "" : "Mark a part first", onclick: () => townBuild(true) }, el("i", { class: "fa-solid fa-person-walking" }), " Build the part at full size")
+    ];
+  };
   // ---- Make your own by hand: a starting point whose rooms you list yourself ----
   const HAND_ROOMS = () => Object.entries(PURPOSES).filter(([k]) => k !== "stairwell" && k !== "hall").map(([k, v]) => [k, v.name]).sort((a, b) => a[1].localeCompare(b[1]));
   const handNew = () => ({ name: "", text: "", kind: "house", size: "medium", floors: 1, look: S.preset || ("t:" + (THEMES[0]?.id ?? "")),
@@ -1525,6 +1640,7 @@ export function mountBuilder(root, ctx) {
   const setBelow = n => { const cur = S.opts.floor ?? 0; S.opts.basements = n; switchLevel(Math.max(cur, -n), cur); };
 
   const stepCards = () => {
+    if (S.town) return [wzHead("Make a town or city"), el("button", { type: "button", class: "wz-small", onclick: townClose }, el("i", { class: "fa-solid fa-arrow-left" }), " Back to starting points"), ...townPanel()];
     if (S.hand) return [wzHead(S.hand.editing ? "Change your building" : "Make your own by hand"), el("button", { type: "button", class: "wz-small", onclick: () => { S.hand = null; S.handMsg = ""; drawLeft(); } }, el("i", { class: "fa-solid fa-arrow-left" }), " Back to starting points"), ...handPanel()];
     if (S.aiOpen) return [wzHead("Design with AI"), el("button", { type: "button", class: "wz-small", onclick: () => { S.aiOpen = false; drawLeft(); } }, el("i", { class: "fa-solid fa-arrow-left" }), " Back to starting points"), ...aiPanel()];
     const list = allStarts(), sel = list.find(x => x.id === (S.pick ?? S.recipe)) ?? null;
@@ -1532,7 +1648,7 @@ export function mountBuilder(root, ctx) {
       wzHead("Pick a starting point"),
       wzSub("It decides which rooms the building has. You can change the size, floors and look next."),
       el("div", { class: "wz-pick" },
-        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), el("div", { class: "wz-row", onclick: () => { S.hand = handNew(); S.handMsg = ""; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-pen-ruler" })), el("div", { class: "wz-rname" }, "Make your own by hand…")), ...(() => { const row = r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name), r.mine ? delBtn("Delete this starting point", () => deleteStart(r)) : null);
+        el("div", { class: "wz-list" }, el("div", { class: "wz-row", onclick: () => { S.aiOpen = true; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-wand-magic-sparkles" })), el("div", { class: "wz-rname" }, "Design with AI…")), el("div", { class: "wz-row", onclick: () => { S.hand = handNew(); S.handMsg = ""; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-pen-ruler" })), el("div", { class: "wz-rname" }, "Make your own by hand…")), el("div", { class: "wz-row", onclick: townOpen }, el("div", { class: "wz-ico" }, el("i", { class: "fa-solid fa-city" })), el("div", { class: "wz-rname" }, "Make a town or city…")), ...(() => { const row = r => el("div", { class: "wz-row" + (sel?.id === r.id ? " selected" : ""), onclick: () => { S.pick = r.id; drawLeft(); } }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${r.icon ?? "fa-star"}` })), el("div", { class: "wz-rname" }, r.name), r.mine ? delBtn("Delete this starting point", () => deleteStart(r)) : null);
           const own = list.filter(r => r.mine);
           return [...list.filter(r => !r.mine).map(row), own.length ? el("div", { class: "wz-glabel wz-listhead" }, "My starting points") : null, ...own.map(row)]; })()),
         el("div", { class: "wz-detail" }, sel ? [
@@ -1603,6 +1719,7 @@ export function mountBuilder(root, ctx) {
   const WZ_STEPS = [["fa-flag", "Start"], ["fa-ruler-combined", "Size"], ["fa-palette", "Look"], ["fa-hammer", "Build"]];
   const secSimple = () => {
     S.step ??= 0; if (S.step < 0 || S.step >= STEPS.length) S.step = 0;
+    if (S.town) S.step = 0; // (the town has its own buttons)
     const body = [stepCards, stepSize, stepLook, stepBuild][S.step](), last = S.step === STEPS.length - 1;
     const next = async () => { if (S.step === 0) { const id = S.pick ?? S.recipe, r = allStarts().find(x => x.id === id); if (!r) return; if (r.id !== S.recipe) { await applyRecipe(r); return; } } S.step++; drawLeft(); };
     return [el("div", { class: "wz" },
@@ -1612,9 +1729,10 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-foot" },
         el("button", { type: "button", disabled: S.step === 0, onclick: () => { S.step--; drawLeft(); } }, "Back"),
         last ? el("button", { type: "button", class: "wz-finish", onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await ctx.build(S); } finally { b.disabled = false; } } }, el("i", { class: "fa-solid fa-hammer" }), " Build scene")
-          : el("button", { type: "button", class: "wz-next", disabled: S.step === 0 && !(S.pick ?? S.recipe), onclick: next }, "Next")))];
+          : el("button", { type: "button", class: "wz-next", disabled: S.step === 0 && (!(S.pick ?? S.recipe) || !!S.town), onclick: next }, "Next")))];
   };
   function drawLeft() {
+    if (!S.simple && S.town) { S.town = null; draw(); } // the town is made in Simple mode only
     const adv = !S.simple; if (!TABS.some(t => t[0] === S.tab)) S.tab = "layout";
     root.classList.toggle("ddmb-wiz", !!S.simple);
     const sections = { layout: secLayout, levels: secLevels, doors: secDoors, look: secLook, fill: secFill, packs: aiPanel, build: secBuild };

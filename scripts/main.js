@@ -5,6 +5,7 @@ import { makePlan, buildLayout, rollDoors } from "./layout.js";
 import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
+import { bakeTown, townWalls } from "./town.js";
 
 let basicsP = null;
 const basics = () => (basicsP ??= loadBasics("dungeondraft-map-builder", p => foundry.utils.getRoute(p.split("/").map(encodeURIComponent).join("/"))).catch(e => { console.warn(e); return null; }));
@@ -274,6 +275,53 @@ async function buildScene(S, quiet = false, target = null) {
   if (!target) ui.notifications.info(`"${S.name}" is ready: ${L.walls.length + L.doors.length} walls and doors, ${tiles.length} props${lightCount ? ` and ${lightCount} lights` : ""}.`);
   if (!quiet && !target) await scene.view();
   return { scene, L, cellPx, docs, notes };
+}
+
+/**
+ * A town as a scene: the whole town from above (a light map: one painted picture, no walls), or a part of it at full size (one square is
+ * 5 feet, every building with its outside walls and closed doors, and the town wall). The buildings that were built with their rooms
+ * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
+ */
+async function buildTown({ T, name, R, links = [], cellPx = 100, full = false }) {
+  const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
+  // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
+  const c = full ? Math.min(cellPx, Math.floor(16000 / Math.max(R.w, R.h))) : Math.max(10, Math.min(32, Math.floor(6000 / Math.max(R.w, R.h))));
+  const k = full ? 1 : Math.ceil(50 / c); // squares to a grid square (Foundry's grid is at least 50 pixels)
+  ui.notifications.info("Painting the town…");
+  const cv = bakeTown(T, { cellPx: c, R, bakeRoof });
+  const dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "town").toLowerCase(), stamp = Date.now().toString(36);
+  await a.ensureDir?.(dir);
+  const W = R.w * c, H = R.h * c;
+  const scene = await getDocumentClass("Scene").create({ name, width: W, height: H, padding: 0, backgroundColor: "#4d6634", grid: { size: c * k, distance: 5 * k, units: "ft" }, tokenVision: full, flags: { [MOD]: { town: { seed: T.seed, size: T.size, part: full ? R : null } } } });
+  if (scene.width !== W || scene.height !== H) await scene.update({ width: W, height: H, padding: 0 });
+  // the picture, cut into tiles of at most 4096 pixels
+  const MAXT = 4096, tiles = [];
+  for (let y = 0; y < H; y += MAXT) for (let x = 0; x < W; x += MAXT) {
+    const w = Math.min(MAXT, W - x), h = Math.min(MAXT, H - y), part = document.createElement("canvas"); part.width = w; part.height = h;
+    part.getContext("2d").drawImage(cv, x, y, w, h, 0, 0, w, h);
+    const path = `${dir}/${slug}-${stamp}-${x / MAXT}-${y / MAXT}.webp`;
+    await a.uploadTo(path, await canvasToBlob(part, "image/webp", 0.9), "image/webp");
+    tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -1000, flags: { [MOD]: { part: "town" } } });
+  }
+  await scene.createEmbeddedDocuments("Tile", tiles);
+  if (full) {
+    const walls = townWalls(T, R).map(s => ({ c: [s.x1 * c, s.y1 * c, s.x2 * c, s.y2 * c], ...(s.door ? { door: 1, ds: 0 } : {}), flags: { [MOD]: { part: "town" } } }));
+    if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
+  }
+  if (links.length) {
+    try {
+      const entry = await getDocumentClass("JournalEntry").create({ name: `${name} - buildings`, ownership: { default: 0 }, pages: links.map(l => {
+        const sc = game.scenes.getName(l.name);
+        return { name: l.label, type: "text", text: { content: sc ? `<p>@UUID[Scene.${sc.id}]{${foundry.utils.escapeHTML(l.label)}}: open its scene.</p>` : `<p>The scene "${foundry.utils.escapeHTML(l.name)}" was not found.</p>`, format: 1 } }; }) });
+      const pages = entry.pages.contents ?? [...entry.pages];
+      const pins = links.map((l, i) => ({ entryId: entry.id, pageId: pages[i]?.id, x: Math.round((l.x - R.x) * c), y: Math.round((l.y - R.y) * c), text: l.label, iconSize: full ? 48 : 28, fontSize: full ? 20 : 14, textAnchor: 1, texture: { src: "icons/svg/door-exit.svg" }, global: false }))
+        .filter(p => p.pageId && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H);
+      if (pins.length) await scene.createEmbeddedDocuments("Note", pins);
+    } catch (e) { console.warn("Map Builder: could not pin the buildings", e); ui.notifications.warn("The town was made, but the pins to its buildings could not be."); }
+  }
+  ui.notifications.info(`"${name}" is ready${full ? "" : `: ${T.buildings.length} buildings`}.`);
+  await scene.view();
+  return scene;
 }
 
 /** One Journal for the building (a page per room) and a pin on every room. The GM sees them; players do not. groups: [{ level, levelId?, bottom?, cellPx, notes }] */
@@ -558,7 +606,7 @@ class BuilderApp extends PlainApp {
     this._mounted = true;
     const mount = this.mountEl;
     mount.style.height = "100%";
-    this._ui = mountBuilder(mount, { doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), storage });
+    this._ui = mountBuilder(mount, { doorTypes: () => Object.entries(CONFIG.Wall?.animationTypes ?? {}).map(([k, v]) => [k, game.i18n.localize(v.label ?? k)]), pick: (what, done) => PickerApp.open(what, done), ...presetApi(), thumbUrl, build: S => buildFloors(S).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), buildTown: o => buildTown(o).catch(e => { console.error(e); ui.notifications.error(`Map Builder: ${e.message}`); }), storage });
   }
   async _onClose(o) { this._ui?.destroy(); return super._onClose?.(o); }
   static open() {

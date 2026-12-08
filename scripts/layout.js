@@ -623,7 +623,10 @@ function forceRoom(plan, rect) {
 }
 
 export function makePlan(seed, opts = {}) {
+  // a building turned to face a street on its other side: made as usual, then flipped left to right (every floor alike, so they stay lined up)
+  // (a level of its own, such as a cellar, is not flipped: it is made from the flipped level next to it, with its stairs where those are)
   const o = levelOpts(opts), f = o.floor | 0;
+  if (opts.mirror && !(f !== 0 && o._own)) return mirrorPlan(makePlan(seed, { ...opts, mirror: undefined }), opts.mirror);
   if (f !== 0 && o._own) { // a level of its own: based on the level next to it (or the ground floor) so the two fit together
     const b = baseOf(opts, f), src = makePlan(seed, { ...opts, floor: b ? b.from : 0 });
     let plan;
@@ -649,6 +652,24 @@ export function makePlan(seed, opts = {}) {
     return q;
   }
   return plan;
+}
+
+/** A plan flipped left to right ("x", or true), top to bottom ("y") or both ("xy"): rooms, their L blocks, the halves of a split washroom,
+ *  the corridor links and the doors out. */
+export function mirrorPlan(p, ax = "x") {
+  ax = ax === true ? "x" : String(ax);
+  let q = p;
+  for (const a of ["x", "y"]) {
+    if (!ax.includes(a)) continue;
+    const X = a, W = a === "x" ? "w" : "h", N = a === "x" ? q.cols : q.rows, f = v => N - 1 - v, FL = a === "x" ? { E: "W", W: "E" } : { N: "S", S: "N" };
+    const rooms = q.rooms.map(r => { const n = { ...r, [X]: N - r[X] - r[W] };
+      for (const k of ["add", "cut"]) if (r[k]) n[k] = r[k].map(b => ({ ...b, [X]: r[W] - b[X] - b[W] }));
+      if (r.split) { const v = r.split.split(",").map(Number), i = a === "x" ? 0 : 1; v[i] = N - v[i] - v[i + 2]; n.split = v.join(","); }
+      return n; });
+    const pt = c => c && { ...c, [X]: f(c[X]) };
+    q = { ...q, rooms, links: (q.links ?? []).map(l => ({ ...l, p: pt(l.p), q: pt(l.q) })), exits: q.exits?.map(e => ({ ...e, [X]: f(e[X]), dir: FL[e.dir] ?? e.dir })) };
+  }
+  return { ...q, mirrored: ax };
 }
 
 /** What the walls moved by hand belong to: the seed and the settings that shape the building. Moves made for one building are not used on
