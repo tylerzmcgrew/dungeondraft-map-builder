@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.43.0 (2026-12-09)
 - **Ships**: four new starting points, Longship, Cog, Carrack and Galleon, laid out like the real ships. Each deck is a level of one scene, named as a deck (the quarterdeck and forecastle, the main deck, the gun deck, the hold), and the ship lies on open water.
   - **Longship**: one open deck, the rowers' sea chests along both sides, the mast amidships.
   - **Cog**: the master's cabin under the sterncastle with the helm above it, the open waist with its cargo hatch and capstan, the forepeak, and below them the hold and a galley.
