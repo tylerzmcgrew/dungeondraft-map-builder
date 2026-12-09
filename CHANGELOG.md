@@ -10,6 +10,7 @@
 - The Town and City Builder has Simple and Advanced, as the building maker does (it remembers which). Simple asks only the size, the setting (inland, on a river, on the coast, round a bay, sea and cliffs, under a cliff) and the climate. Advanced has every setting.
 - Advanced, for a grand city: Streets (winding, mixed, or planned with every ward ruled in a grid), How crowded (roomy with gardens and gaps, usual, or packed wall to wall), and Paint wards: brush a market, castle, temple, noble, trades, dock, poor, houses, cemetery or field ward over the city, and it is laid out again with your wards.
 - Fixed: in a narrow harbour city the market ward could be made a dock ward, so the city had no market.
+- Towns are drawn faster, most of all when redrawn after a change: a city's redraw takes under a second instead of over three, a town's about half a second instead of two. The towns are the same as before.
 - A part of a grand city can be marked and built at full size to play in: walls round every house with a door on its street, the city wall open at its gates, and the picked buildings built in place with their floors as levels.
 - Fixed: a dungeon with round rooms sometimes had a room sealed off, or its floor ran out past the walls, when two hallways met a round room at the same spot (about 6 in 100 such dungeons). Any hallway that seals a room, leaks or leaves a wall across a floor is now laid another way.
 - Fixed: a cave level under a building now and then had a passage pinched shut where it left a cave (about 1 in 150).

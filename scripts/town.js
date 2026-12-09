@@ -109,8 +109,23 @@ export function townBuildingOpts(b) {
 /** An inn has a cellar, a keep its undercroft. Measured with it, as a cellar can change where the doors go. */
 const cellars = type => (type === "inn" || type === "keep" ? 1 : 0);
 
+/**
+ * Buildings already made, by everything that makes them, so a town drawn again after a change (the same seed) does not
+ * lay out all its houses again. Kept to the last few thousand; nothing changes one once made (facing() makes a copy).
+ */
+const CANDIDATES = new Map(), CANDIDATES_MAX = 4000;
+
 /** A building of the given kind, made and measured: where its walls are and which ways its doors face. */
 function candidate(seed, type, rooms, floors) {
+  const k = `${seed}|${type}|${rooms}|${floors}`;
+  if (CANDIDATES.has(k)) return CANDIDATES.get(k);
+  const c = makeCandidate(seed, type, rooms, floors);
+  if (CANDIDATES.size >= CANDIDATES_MAX) CANDIDATES.delete(CANDIDATES.keys().next().value);
+  CANDIDATES.set(k, c);
+  return c;
+}
+
+function makeCandidate(seed, type, rooms, floors) {
   const b = { type, rooms, floors, basements: cellars(type), roofStyle: "shingle" };
   const o = townBuildingOpts(b), plan = makePlan(seed, o), L = buildLayout(plan, o, seed);
   let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
@@ -129,7 +144,14 @@ function candidate(seed, type, rooms, floors) {
 }
 
 /** The candidate turned (flipped) so a door faces `want`; null if it cannot be. */
+const TURNED = new WeakMap(); // (each building's turned copies, made once a way)
 function facing(c, want) {
+  let memo = TURNED.get(c); if (!memo) TURNED.set(c, (memo = {}));
+  if (!(want in memo)) memo[want] = makeFacing(c, want);
+  return memo[want];
+}
+
+function makeFacing(c, want) {
   const opp = { N: "S", S: "N", E: "W", W: "E" };
   const order = c.front === want ? [""] : c.front === opp[want] ? [want === "N" || want === "S" ? "y" : "x"] : [];
   if (!order.length) { if (c.sides.has(want)) order.push(""); else if (c.sides.has(opp[want])) order.push(want === "N" || want === "S" ? "y" : "x"); }
@@ -178,15 +200,19 @@ export function makeTown(seed, o = {}) {
   }
   const D = new Float32Array(cols * rows);
   {
-    const n = poly.length;
+    // (each edge from the corner before to this one, in flat arrays: this runs for every square, so it is kept quick)
+    const n = poly.length, AX = new Float64Array(n), AY = new Float64Array(n), DX = new Float64Array(n), DY = new Float64Array(n), LL = new Float64Array(n);
+    for (let i = 0, j = n - 1; i < n; j = i++) { AX[i] = poly[j][0]; AY[i] = poly[j][1]; DX[i] = poly[i][0] - AX[i]; DY[i] = poly[i][1] - AY[i]; LL[i] = DX[i] * DX[i] + DY[i] * DY[i] || 1; }
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
-      const px = x + 0.5, py = y + 0.5; let best = 1e9, inn = false;
-      for (let i = 0, j = n - 1; i < n; j = i++) {
-        const [ax, ay] = poly[j], [bx, by] = poly[i];
-        if ((ay > py) !== (by > py) && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inn = !inn;
-        const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
-        best = Math.min(best, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+      const px = x + 0.5, py = y + 0.5; let best = 1e18, inn = false;
+      for (let i = 0; i < n; i++) {
+        const ax = AX[i], ay = AY[i], dx = DX[i], dy = DY[i], ex = px - ax, ey = py - ay;
+        if ((ay > py) !== (ay + dy > py) && ex < (dx * ey) / dy) inn = !inn;
+        let t = (ex * dx + ey * dy) / LL[i]; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ex - t * dx, qy = ey - t * dy, d2 = qx * qx + qy * qy;
+        if (d2 < best) best = d2;
       }
+      best = Math.sqrt(best);
       D[y * cols + x] = inn ? best : -best;
     }
   }
