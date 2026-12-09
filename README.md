@@ -44,6 +44,7 @@ The **Town and City Builder** is a window of its own: open it with the **Town Bu
 - **Climate:** green land, desert (sand, palms, an oasis), snow (snow on the ground and the roofs, pines), swamp, tropical or mountains. **Land** adds woods, hills, a cliff or marsh.
 - **Always has:** choose which important buildings every town gets, and how many: temples, inns, a town hall, a mayor's house, storehouses, guardhouses, stables, smithies… and your own kinds of building too.
 - Outside the gates are a suburb of houses, inns and stables, a tannery by the water, a windmill, the gallows by the road, and sometimes a monastery in its own walled close. Temples have a graveyard, and in a town some streets belong to one trade.
+- Farther out are farmsteads among the fields (a farmhouse you can build, a barn, a farmyard and a paddock), a watermill on a river, and on the coast a harbour wall with a light at its end.
 - The places that matter are named on the map with generic names ("Inn 2", "Town hall", "North gate", "Market"). In Foundry they are text tags: double-click one to rename it or hide it.
 
 Every house is a real Map Builder building turned so its door faces the street. The map gets most of the window, with three tools above it (as in the room view), each with its steps written out:
@@ -52,7 +53,7 @@ Every house is a real Map Builder building turned so its door faces the street. 
 - **Paint quarters.** Pick a brush (Market, Rich quarter, Poor quarter, Park or Rub out) and drag over the map; when you let go the town is laid out again round your quarters. The painting stays faintly visible while you use the other tools.
 - **Mark a part to play.** Drag a box over the map (up to 120 by 120 squares), then **Build this part**.
 
-**Build the town map** makes the whole town as one scene, with a pin on each building picked, which is built as a scene of its own. **Build the part at full size** makes the marked part at full size: one square is 5 feet, every building has its walls and doors, and the buildings picked inside it are built in place, with their floors as levels of the scene and working stairs. Zoom in above the map for a big city. All of the town is drawn by the module; no pack art is needed.
+**Market day** and **Night** (under How the map looks) change how the town map is painted: stalls and crowds, or moonlight with lit windows and lanterns. **Build the town map** makes the whole town as one scene, with a pin on each building picked, which is built as a scene of its own. **Build the part at full size** makes the marked part at full size: one square is 5 feet, every building has its walls and doors, and the buildings picked inside it are built in place, with their floors as levels of the scene and working stairs. Zoom in above the map for a big city. All of the town is drawn by the module; no pack art is needed.
 
 ### Advanced
 

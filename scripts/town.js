@@ -13,6 +13,7 @@ import { makePlan, buildLayout, hash01, shuffled } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
 import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
 import { tl } from "./text.js";
+import { pointInPoly } from "./geom.js";
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
@@ -453,6 +454,8 @@ export function makeTown(seed, o = {}) {
     // the bridge: where the main road is over water
     for (const r of main.segs) { const wx = wet(r.y, r.y + r.h); if (wx && r.x < wx[1] && r.x + r.w > wx[0]) river.bridges.push({ x: Math.max(r.x, wx[0]), y: r.y, w: Math.min(r.x + r.w, wx[1]) - Math.max(r.x, wx[0]), h: r.h }); }
   }
+  // the country round the town (a harbour wall, a watermill, farmsteads) has random numbers of its own
+  const RF = rng(`${seed}:country`);
   // jetties out from the quay, a boat or two tied up at each, more lying off
   if (sea) {
     const q = sea.quay;
@@ -463,6 +466,18 @@ export function makeTown(seed, o = {}) {
       for (const dx of [-2.4, 3.4]) if (R() < 0.7) sea.boats.push({ x: x + dx, y: p.y + L * (0.35 + R() * 0.3), len: R.int(4, 6), w: 1.6, a: Math.PI / 2 });
     }
     for (let k = 0; k < cols / 30; k++) { const x = 4 + R() * (cols - 8), e = sea.cell(x | 0), y = e + sea.side * R.int(14, 30); if (y > 3 && y < rows - 3) sea.boats.push({ x, y, len: R.int(5, 8), w: 2, a: R() * 6.28 }); }
+    // a harbour wall (a coast town; a bay is sheltered already): a stone arm out from one end of the quay, past the ends of the
+    // jetties, then turning back along the shore, with a light at its end, so the boats at the jetties lie in still water
+    if (water === "coast" && (big || (size === "village" && RF() < 0.5)) && q.w >= 24) {
+      const left = RF() < 0.5, ex = left ? q.x : q.x + q.w - 2, L1 = RF.int(15, 19), L2 = Math.round(Math.min(q.w * 0.45, 34)), e0 = Math.round(sea.cell(ex)), sd = sea.side;
+      const arm = sd > 0 ? { x: ex, y: e0 - 1, w: 2, h: L1 + 1 } : { x: ex, y: e0 - L1, w: 2, h: L1 + 1 }, ty = sd > 0 ? arm.y + arm.h - 2 : arm.y;
+      const head = left ? { x: ex, y: ty, w: L2, h: 2 } : { x: ex + 2 - L2, y: ty, w: L2, h: 2 };
+      if (arm.y > 1 && arm.y + arm.h < rows - 1 && head.x > 1 && head.x + head.w < cols - 1) {
+        sea.mole = { parts: [arm, head], light: { x: left ? head.x + head.w - 1 : head.x + 1, y: ty + 1 } };
+        const near = (b, r) => { const m = (b.len ?? 6) / 2 + 1.5; return r.x - m < b.x && b.x < r.x + r.w + m && r.y - m < b.y && b.y < r.y + r.h + m; };
+        sea.boats = sea.boats.filter(b => !sea.mole.parts.some(r => near(b, r)));
+      }
+    }
     // the sea over everything past the shore but the jetties; a beach along the shore outside the quay
     for (let x = 0; x < cols; x++) {
       const e = Math.round(sea.cell(x)), onQuay = x >= q.x && x < q.x + q.w;
@@ -868,6 +883,75 @@ export function makeTown(seed, o = {}) {
       if (ok) { gy = { x, y, w: 7, h: 6, kind: "graves" }; break; } }
     if (gy) yards.push(gy); }
 
+  // ---- the country: a watermill on the river, farmsteads out on the roads ----
+  // a watermill: on the bank outside the town, where the river runs clear of houses, its wheel turning in the river; a weir across
+  // the river just upstream holds the water back for it, and a track runs from its door to the nearest road
+  if (river && (size !== "hamlet" || RF() < 0.5)) {
+    const MW = 5, MH = 7;
+    for (let k = 0; k < 300; k++) {
+      const y0 = RF.int(4, rows - MH - 5), side = RF() < 0.5 ? -1 : 1;
+      let a = 1e9, b = -1e9; for (let y = y0 - 1; y <= y0 + MH; y++) { a = Math.min(a, river.rows[y][0]); b = Math.max(b, river.rows[y][1]); }
+      const x0 = side > 0 ? b + 1 : a - 1 - MW;
+      if (x0 < 3 || x0 + MW > cols - 3 || (k < 200 && dIn(x0 + MW / 2, y0 + MH / 2) > -3)) continue; // (outside the town, if it can be)
+      let ok = true;
+      for (let y = y0 - 1; y <= y0 + MH && ok; y++) for (let x = x0 - 1; x <= x0 + MW && ok; x++) { const v = at(x, y), mine = x >= x0 && x < x0 + MW && y >= y0 && y < y0 + MH;
+        if (mine ? v !== FREE : v !== FREE && v !== BANK && v !== WATER) ok = false; }
+      if (!ok) continue;
+      // the track from its door to the nearest road: away from the river, or up or down along the bank
+      let track = null;
+      for (const [sx, sy, dx, dy] of [[side > 0 ? x0 + MW : x0 - 1, y0 + 3, side, 0], [x0 + 1, y0 - 1, 0, -1], [x0 + 1, y0 + MH, 0, 1]]) {
+        for (let t = 0; t < 30; t++) { const x = sx + dx * t, y = sy + dy * t, v1 = at(x, y), v2 = at(x + Math.abs(dy), y + Math.abs(dx));
+          if (v1 === ROAD || v2 === ROAD || v1 === SQUARE) { if (!track || t < track.t) track = { t, sx, sy, dx, dy }; break; } if (v1 !== FREE || v2 !== FREE) break; } }
+      if (!track) continue;
+      for (let y = y0; y < y0 + MH; y++) for (let x = x0; x < x0 + MW; x++) G[y * cols + x] = YARD;
+      { const { t, sx, sy, dx, dy } = track; if (t) { const p = dy ? { x: sx, y: dy < 0 ? sy - t + 1 : sy, w: 2, h: t, kind: "path" } : { x: dx < 0 ? sx - t + 1 : sx, y: sy, w: t, h: 2, kind: "path" }; roads.push(p); fillR(p, ROAD); } }
+      extras.push({ kind: "watermill", x: x0 + MW / 2, y: y0 + MH / 2, rx: x0, ry: y0, w: MW, h: MH, side, weir: y0 - 1.5 });
+      break;
+    }
+  }
+  // farmsteads: out on the roads past the edge of the town, a farmhouse facing the road (a real building, to go into), its barn
+  // across the farmyard beside it, a paddock behind; the fields are laid out round them afterwards
+  const farmN = { hamlet: 1, village: 2, town: 3, city: 4 }[size] + (RF() < 0.5 ? 1 : 0), farms = [];
+  for (let k = 0; k < 600 && farms.length < farmN; k++) {
+    // open ground past the edge of the town (past its suburbs), with a road in sight: the farm faces it, a lane out to it
+    const px = RF.int(10, cols - 11), py = RF.int(10, rows - 11);
+    if (at(px, py) !== FREE || dIn(px, py) > -10 || farms.some(f => Math.hypot(f.x - px, f.y - py) < 24)) continue;
+    if (climate === "desert" && !wetNear(px, py, 16)) continue; // (only where there is water)
+    let best = null;
+    for (const [dx, dy, want] of [[0, -1, "N"], [0, 1, "S"], [-1, 0, "W"], [1, 0, "E"]]) for (let t = 5; t < 30; t++) { const v = at(px + dx * t, py + dy * t); if (v === ROAD) { if (!best || t < best.t) best = { t, dx, dy, want }; break; } if (v !== FREE) break; }
+    if (!best) continue;
+    const spec = { type: "cottage", rooms: RF.int(3, 4), floors: RF() < 0.5 ? 1 : 2, label: tl("Map.Farmhouse", "Farmhouse"), tag: "farm" }, P = pool(spec.type, spec.rooms, spec.floors);
+    for (let i = 0; i < P.list.length; i++) { const c = facing(P.list[i], best.want); if (!c) continue;
+      const bx = Math.round(px - c.w / 2), by = Math.round(py - c.h / 2), s = RF() < 0.5 ? -1 : 1, { dx, dy } = best;
+      let barn, yd, pad;
+      if (dy) { // the road to the north or south: the barn beside the house along it, long side running back from the road
+        const bxx = s > 0 ? bx + c.w + 4 : bx - 9, byy = dy < 0 ? by : by + c.h - 8; barn = { x: bxx, y: byy, w: 5, h: 8 };
+        yd = { x: s > 0 ? bx + c.w : bx - 4, y: byy, w: 4, h: 8 }; const ph = RF.int(7, 10), x0 = Math.min(bx, bxx), w = Math.max(bx + c.w, bxx + 5) - x0;
+        pad = dy < 0 ? { x: x0, y: Math.max(by + c.h, byy + 8) + 1, w, h: ph } : { x: x0, y: Math.min(by, byy) - 1 - ph, w, h: ph };
+      } else {
+        const byy = s > 0 ? by + c.h + 4 : by - 9, bxx = dx < 0 ? bx : bx + c.w - 8; barn = { x: bxx, y: byy, w: 8, h: 5 };
+        yd = { x: bxx, y: s > 0 ? by + c.h : by - 4, w: 8, h: 4 }; const pw = RF.int(7, 10), y0 = Math.min(by, byy), h = Math.max(by + c.h, byy + 5) - y0;
+        pad = dx < 0 ? { x: Math.max(bx + c.w, bxx + 8) + 1, y: y0, w: pw, h } : { x: Math.min(bx, bxx) - 1 - pw, y: y0, w: pw, h };
+      }
+      const clear = (r, m) => { for (let y = r.y - m; y < r.y + r.h + m; y++) for (let x = r.x - m; x < r.x + r.w + m; x++) if (at(x, y) !== FREE || dIn(x, y) > -3) return false; return true; };
+      let ok = clear(barn, 1) && clear(yd, 0) && clear(pad, 1);
+      for (let y = -1; y <= c.h && ok; y++) for (let x = -1; x <= c.w && ok; x++) { const v = at(bx + x, by + y); if (v !== FREE || dIn(bx + x, by + y) > -3) ok = false; }
+      if (!ok) continue;
+      let path = null; // from its door straight to the road
+      for (const o of c.outs) { const ox = bx + o.x, oy = by + o.y; let t = 0, hit = false;
+        const inH = (x, y) => x >= bx - 1 && y >= by - 1 && x <= bx + c.w && y <= by + c.h && t > 0; // (not back across the house: it is not marked yet)
+        for (; t < 34; t++) { const x = ox + dx * t, y = oy + dy * t, v = at(x, y), v2 = at(x + Math.abs(dy), y + Math.abs(dx)); if (v === ROAD || v2 === ROAD) { hit = true; break; } if (v !== FREE || v2 !== FREE || inH(x, y) || inH(x + Math.abs(dy), y + Math.abs(dx))) break; }
+        if (hit) { path = dy ? { x: ox, y: dy < 0 ? oy - t + 1 : oy, w: 2, h: t } : { x: dx < 0 ? ox - t + 1 : ox, y: oy, w: t, h: 2 }; break; } }
+      if (!path) continue;
+      P.list.splice(i, 1); const b = put(spec, c, bx, by, best.want);
+      for (const r of [barn, yd, pad]) fillR(r, YARD);
+      if (path.w > 0 && path.h > 0) { path.kind = "path"; roads.push(path); fillR(path, ROAD); }
+      yards.push({ ...yd, of: b.id, kind: "farmyard" }, { ...pad, of: b.id, kind: "paddock" });
+      extras.push({ kind: "barn", x: barn.x + barn.w / 2, y: barn.y + barn.h / 2, rx: barn.x, ry: barn.y, w: barn.w, h: barn.h, along: barn.h > barn.w ? "y" : "x" });
+      farms.push({ x: px, y: py, id: b.id }); break;
+    }
+  }
+
   // ---- what is left: inside the town, orchards and paddocks (no bare ground shut in by houses); outside, fields and woods ----
   const fields = [], trees = [];
   const step = 3;
@@ -917,7 +1001,7 @@ function townPlaces({ squares, castle, wall, river, sea, buildings, ponds = [], 
   if (wall) for (const g of wall.gates) out.push({ x: g.cx, y: g.cy, text: tl("Map.TownGate", "{dir} gate", { dir: tl(`Map.Dir.${g.dir}`, g.dir) }), kind: "gate" });
   for (const b of river?.bridges ?? []) out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: tl("Map.Bridge", "Bridge"), kind: "bridge" });
   if (sea) out.push({ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y + sea.quay.h / 2, text: tl("Map.Quay", "Quay"), kind: "quay" });
-  for (const e of extras) out.push({ x: e.x, y: e.y + 3, text: e.kind === "windmill" ? tl("Map.Windmill", "Windmill") : tl("Map.Gallows", "Gallows"), kind: e.kind });
+  for (const e of extras) if (e.kind !== "barn") out.push({ x: e.x, y: e.y + (e.kind === "watermill" ? 0 : 3), text: e.kind === "windmill" ? tl("Map.Windmill", "Windmill") : e.kind === "watermill" ? tl("Map.Watermill", "Watermill") : tl("Map.Gallows", "Gallows"), kind: e.kind });
   if (monastery) out.push({ x: monastery.x + monastery.w / 2, y: monastery.y + 3, text: tl("Map.Monastery", "Monastery"), kind: "monastery" });
   for (const g of guilds) out.push({ x: g.x, y: g.y, text: tl(`Map.Street.${g.trade}`, { smithy: "Smiths' Street", workshop: "Craftsmen's Street", alchemist: "Apothecaries' Lane" }[g.trade]), kind: "street" });
   for (const p of ponds) if (p.kind !== "marsh") out.push({ x: p.x, y: p.y, text: p.kind === "oasis" ? tl("Map.Oasis", "Oasis") : tl("Map.Lake", "Lake"), kind: "lake" });
@@ -1016,7 +1100,7 @@ export const TOWN_PAL = {
  * roads, the market, trees, the town wall and its towers, and every roof. All drawn here, from no pack art. Needs a browser canvas.
  * bakeRoof: the module's roof painter (passed in, so this file can be loaded without a canvas for tests).
  */
-export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set() } = {}) {
+export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set(), night = false, market = false } = {}) {
   R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   if (T.grand) { const W = Math.round(R.w * cellPx), H = Math.round(R.h * cellPx), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false, realRoofs: roofs && !!bakeRoof });
@@ -1024,6 +1108,9 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     if (roofs && bakeRoof) for (const b of T.buildings) { if (skip.has(b.id) || !hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
       const Ls = townBuildingLayouts(b), rc = bakeRoof(Ls[0], { cellPx, style: b.roofStyle, seed: Math.floor(hash01(b.seed) * 1e6) + 1, chimneys: true, more: Ls.slice(1) });
       g.drawImage(rc, (b.ox - R.x) * cellPx, (b.oy - R.y) * cellPx); }
+    g.setTransform(cellPx, 0, 0, cellPx, -R.x * cellPx, -R.y * cellPx);
+    if (market) paintMarket(g, T);
+    if (night) paintNight(g, T, R);
     return cv; }
   const c = cellPx, W = Math.round(R.w * c), H = Math.round(R.h * c);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -1061,12 +1148,31 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
         g.fillStyle = rnd() < 0.2 ? "#8b8478" : "#a6a094"; g.fillRect(xx * c, yy * c, c * 0.5, c * 0.28); }
       g.strokeStyle = "#7d776c"; g.lineWidth = Math.max(1, c * 0.18); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c); continue;
     }
+    if (y.kind === "paddock") { // a paddock: rough grass, a post-and-rail fence, a few beasts grazing
+      rect(y, P.green); speckle(y, P.speck, Math.round(y.w * y.h), 0.3);
+      g.strokeStyle = "#6b5236"; g.lineWidth = Math.max(1, c * 0.08); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c);
+      g.fillStyle = "#4a3620"; for (let k = 0; k <= y.w; k += 1.5) for (const yy of [y.y, y.y + y.h]) g.fillRect((y.x + k) * c - c * 0.1, yy * c - c * 0.1, c * 0.2, c * 0.2);
+      for (let k = 0; k <= y.h; k += 1.5) for (const xx of [y.x, y.x + y.w]) g.fillRect(xx * c - c * 0.1, (y.y + k) * c - c * 0.1, c * 0.2, c * 0.2);
+      const sheep = rnd() < 0.5, n = 2 + Math.floor(rnd() * 4);
+      for (let k = 0; k < n; k++) { const x = (y.x + 1 + rnd() * (y.w - 2)) * c, yy = (y.y + 1 + rnd() * (y.h - 2)) * c, a = rnd() * 6.28, L = c * (sheep ? 0.45 : 0.8), W = c * (sheep ? 0.32 : 0.38);
+        g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.ellipse(x + c * 0.12, yy + c * 0.15, L, W, a, 0, 6.3); g.fill();
+        g.fillStyle = sheep ? "#ebe6da" : rnd() < 0.5 ? "#6b4a2e" : "#8a6a48"; g.beginPath(); g.ellipse(x, yy, L, W, a, 0, 6.3); g.fill();
+        g.fillStyle = sheep ? "#3a332c" : "#4a3420"; g.beginPath(); g.arc(x + Math.cos(a) * L, yy + Math.sin(a) * L, W * 0.55, 0, 6.3); g.fill(); }
+      continue;
+    }
     if (y.kind === "garden") {
       rect(y, P.garden);
       const along = y.w >= y.h ? "y" : "x"; g.fillStyle = "#6b5236";
       for (let k = 0.6; k < (along === "y" ? y.w : y.h) - 0.4; k += 1.2) { if (along === "y") g.fillRect((y.x + k) * c, (y.y + 0.5) * c, c * 0.55, (y.h - 1) * c); else g.fillRect((y.x + 0.5) * c, (y.y + k) * c, (y.w - 1) * c, c * 0.55); }
       speckle({ x: y.x + 0.5, y: y.y + 0.5, w: y.w - 1, h: y.h - 1 }, ["rgba(110,150,70,.9)", "rgba(80,130,55,.9)"], Math.round(y.w * y.h * 1.5), 0.18);
-    } else { rect(y, P.yard); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2); }
+    } else { rect(y, P.yard); speckle(y, ["rgba(110,95,70,.6)", "rgba(150,130,100,.5)"], Math.round(y.w * y.h * 1.2), 0.2);
+      if (y.kind === "farmyard") for (let k = 0; k < 2; k++) { // a rick of hay and a cart
+        const x = (y.x + 1 + rnd() * (y.w - 2)) * c, yy = (y.y + 1 + rnd() * (y.h - 2)) * c;
+        if (k) { g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(x - c * 0.6 + c * 0.12, yy - c * 0.4 + c * 0.15, c * 1.2, c * 0.8); g.fillStyle = "#7a5634"; g.fillRect(x - c * 0.6, yy - c * 0.4, c * 1.2, c * 0.8);
+          g.fillStyle = "#3e2a16"; for (const dx of [-0.35, 0.35]) g.fillRect(x + dx * c - c * 0.08, yy - c * 0.5, c * 0.16, c * 1); continue; }
+        g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.arc(x + c * 0.2, yy + c * 0.25, c * 0.8, 0, 6.3); g.fill();
+        g.fillStyle = "#c9a85a"; g.beginPath(); g.arc(x, yy, c * 0.8, 0, 6.3); g.fill(); g.strokeStyle = "rgba(120,90,40,.6)"; g.lineWidth = Math.max(1, c * 0.05);
+        for (let a = 0; a < 6.28; a += 0.7) { g.beginPath(); g.moveTo(x, yy); g.lineTo(x + Math.cos(a) * c * 0.8, yy + Math.sin(a) * c * 0.8); g.stroke(); } } }
     g.strokeStyle = "#5a4630"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(y.x * c, y.y * c, y.w * c, y.h * c);
   }
   // parks: mown lawn
@@ -1108,6 +1214,17 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     g.beginPath(); all(); ring(1.16); g.fillStyle = "#3b6e86"; g.fill("evenodd");
     g.beginPath(); all(); ring(1.3); g.fillStyle = "#2f5f78"; g.fill("evenodd");
     g.strokeStyle = "rgba(225,240,245,.5)"; g.lineWidth = Math.max(1, c * 0.1); g.beginPath(); ring(1.07); g.stroke(); }
+  // the harbour wall: big dressed stones, the sea's edge in shadow, a light at its end
+  for (const r of SE?.mole?.parts ?? []) { if (!vis(r)) continue;
+    g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect((r.x + 0.25) * c, (r.y + 0.3) * c, r.w * c, r.h * c);
+    rect(r, "#8d877c"); speckle(r, ["rgba(120,115,105,.5)", "rgba(175,170,160,.5)"], Math.round(r.w * r.h * 1.4), 0.2);
+    g.strokeStyle = "rgba(60,55,50,.4)"; g.lineWidth = Math.max(1, c * 0.05); const hz = r.w > r.h;
+    for (let t = 1; t < (hz ? r.w : r.h); t += 1) { g.beginPath(); if (hz) { g.moveTo((r.x + t) * c, r.y * c); g.lineTo((r.x + t) * c, (r.y + r.h) * c); } else { g.moveTo(r.x * c, (r.y + t) * c); g.lineTo((r.x + r.w) * c, (r.y + t) * c); } g.stroke(); }
+    g.strokeStyle = "#5d5850"; g.lineWidth = Math.max(1, c * 0.14); g.strokeRect(r.x * c, r.y * c, r.w * c, r.h * c); }
+  if (SE?.mole) { const L = SE.mole.light, x = L.x * c, y = L.y * c;
+    g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(x + c * 0.2, y + c * 0.25, c * 1.1, 0, 6.3); g.fill();
+    g.fillStyle = "#a39d92"; g.beginPath(); g.arc(x, y, c * 1.1, 0, 6.3); g.fill(); g.strokeStyle = "#4e4b46"; g.lineWidth = Math.max(1, c * 0.1); g.stroke();
+    g.fillStyle = "#3a3530"; g.beginPath(); g.arc(x, y, c * 0.55, 0, 6.3); g.fill(); g.fillStyle = "#e8a040"; g.beginPath(); g.arc(x, y, c * 0.3, 0, 6.3); g.fill(); }
   // lakes, ponds, an oasis, marsh pools: a bank, the shallows, deeper water in the middle; reeds round a marsh pool
   for (const p of T.ponds ?? []) { if (!vis({ x: p.x - p.rx - 2, y: p.y - p.ry - 2, w: p.rx * 2 + 4, h: p.ry * 2 + 4 })) continue;
     const path = k => { g.beginPath(); p.pts.forEach((q, i) => { const x = (p.x + (q.x - p.x) * k) * c, y = (p.y + (q.y - p.y) * k) * c; if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.closePath(); };
@@ -1229,6 +1346,29 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
         g.fillStyle = "#d9cdb4"; g.fillRect(c * 0.4, -c * 0.45, c * 4.4, c * 0.9); g.strokeStyle = "#6a5236"; g.lineWidth = Math.max(1, c * 0.07); g.strokeRect(c * 0.4, -c * 0.45, c * 4.4, c * 0.9);
         for (let t = 1; t < 4.4; t += 0.75) { g.beginPath(); g.moveTo(c * (0.4 + t), -c * 0.45); g.lineTo(c * (0.4 + t), c * 0.45); g.stroke(); } }
       g.fillStyle = "#4a3620"; g.beginPath(); g.arc(0, 0, c * 0.35, 0, 6.3); g.fill(); g.restore();
+    } else if (e.kind === "watermill") { // the weir across the river upstream, the wheel turning in the river, the mill house on the bank
+      const RV2 = T.river, wy = Math.round(e.weir), [a, b] = RV2?.rows[Math.max(0, Math.min(T.rows - 1, wy))] ?? [0, 0];
+      if (RV2) { g.fillStyle = "#8d877c"; g.fillRect((a - 0.6) * c, (e.weir - 0.35) * c, (b - a + 1.2) * c, 0.7 * c);
+        g.strokeStyle = "rgba(235,245,250,.75)"; g.lineWidth = Math.max(1, c * 0.08); for (let x = a; x < b; x += 0.5) { g.beginPath(); g.moveTo(x * c, (e.weir + 0.5) * c); g.lineTo((x + 0.25) * c, (e.weir + 0.9 + rnd() * 0.4) * c); g.stroke(); } }
+      const hx = e.rx * c, hy = e.ry * c, hw = e.w * c, hh = e.h * c, wx = e.side > 0 ? e.rx - 2.2 : e.rx + e.w + 0.8;
+      g.fillStyle = "#5e4228"; g.fillRect(wx * c, (e.ry + 1.4) * c, 1.4 * c, 4.2 * c); // the wheel, its paddles across the stream
+      g.strokeStyle = "#2e1f12"; g.lineWidth = Math.max(1, c * 0.08); for (let t = 0; t <= 4.2; t += 0.6) { g.beginPath(); g.moveTo(wx * c, (e.ry + 1.4 + t) * c); g.lineTo((wx + 1.4) * c, (e.ry + 1.4 + t) * c); g.stroke(); }
+      g.strokeStyle = "rgba(235,245,250,.7)"; for (let t = 0; t < 4; t++) { g.beginPath(); g.moveTo((wx + rnd() * 1.4) * c, (e.ry + 5.8 + t * 0.3) * c); g.lineTo((wx + rnd() * 1.4) * c, (e.ry + 6 + t * 0.3) * c); g.stroke(); }
+      g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(hx + c * 0.3, hy + c * 0.4, hw, hh);
+      g.fillStyle = "#8c8478"; g.fillRect(hx, hy, hw, hh); // stone walls under a slate roof, its ridge the long way
+      g.fillStyle = T.climate === "snow" ? "#dfe4e8" : "#5c6474"; g.fillRect(hx + c * 0.25, hy + c * 0.25, hw / 2 - c * 0.25, hh - c * 0.5);
+      g.fillStyle = T.climate === "snow" ? "#c9d0d6" : "#4b5260"; g.fillRect(hx + hw / 2, hy + c * 0.25, hw / 2 - c * 0.25, hh - c * 0.5);
+      g.strokeStyle = "rgba(255,255,255,.25)"; g.lineWidth = Math.max(1, c * 0.08); g.beginPath(); g.moveTo(hx + hw / 2, hy + c * 0.25); g.lineTo(hx + hw / 2, hy + hh - c * 0.25); g.stroke();
+    } else if (e.kind === "barn") { // a long barn: timber, its roof in two halves along the ridge, big doors on the yard side
+      const hx = e.rx * c, hy = e.ry * c, hw = e.w * c, hh = e.h * c, ys = e.along === "y";
+      g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(hx + c * 0.3, hy + c * 0.4, hw, hh);
+      g.fillStyle = "#5a3e24"; g.fillRect(hx, hy, hw, hh);
+      const [lit, dark] = T.climate === "snow" ? ["#e4e8ec", "#cbd2d8"] : T.climate === "desert" ? ["#b2654a", "#93503a"] : ["#a98a52", "#8a6e3e"];
+      g.fillStyle = lit; if (ys) g.fillRect(hx + c * 0.15, hy + c * 0.15, hw / 2 - c * 0.15, hh - c * 0.3); else g.fillRect(hx + c * 0.15, hy + c * 0.15, hw - c * 0.3, hh / 2 - c * 0.15);
+      g.fillStyle = dark; if (ys) g.fillRect(hx + hw / 2, hy + c * 0.15, hw / 2 - c * 0.15, hh - c * 0.3); else g.fillRect(hx + c * 0.15, hy + hh / 2, hw - c * 0.3, hh / 2 - c * 0.15);
+      g.strokeStyle = "rgba(60,40,20,.35)"; g.lineWidth = Math.max(1, c * 0.04);
+      for (let t = 0.4; t < (ys ? e.h : e.w); t += 0.4) { g.beginPath(); if (ys) { g.moveTo(hx, hy + t * c); g.lineTo(hx + hw, hy + t * c); } else { g.moveTo(hx + t * c, hy); g.lineTo(hx + t * c, hy + hh); } g.stroke(); }
+      g.strokeStyle = "rgba(40,28,14,.8)"; g.lineWidth = Math.max(1, c * 0.1); g.beginPath(); if (ys) { g.moveTo(hx + hw / 2, hy); g.lineTo(hx + hw / 2, hy + hh); } else { g.moveTo(hx, hy + hh / 2); g.lineTo(hx + hw, hy + hh / 2); } g.stroke();
     } else if (e.kind === "gallows") { // a low mound, two posts and the beam, a rope
       g.fillStyle = "rgba(60,45,30,.35)"; g.beginPath(); g.ellipse(x, y, c * 1.8, c * 1.4, 0, 0, 6.3); g.fill();
       g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(x - c * 1.2 + c * 0.3, y - c * 0.15 + c * 0.35, c * 2.4, c * 0.3);
@@ -1279,6 +1419,75 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     if (T.climate === "snow") { g.fillStyle = "rgba(244,247,250,.62)"; // snow lying on the roof
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect((b.x + x) * c, (b.y + y) * c, c + 0.5, c + 0.5); }
   }
+  g.setTransform(c, 0, 0, c, -R.x * c, -R.y * c); // (in squares from here)
+  if (market) paintMarket(g, T);
+  if (night) paintNight(g, T, R);
   g.setTransform(1, 0, 0, 1, 0, 0);
   return cv;
+}
+
+const AWNINGS = [["#b8452f", "#efe4cc"], ["#3f6a9a", "#efe4cc"], ["#4f7a35", "#e8d9a8"], ["#c9a23a", "#7a3a2a"], ["#7a3f7a", "#efe4cc"]];
+const GOODS = ["#c9a23a", "#b8452f", "#6b8a3a", "#d9cdb4", "#8a5a30", "#e0b060"];
+const CLOTH = ["#7a3a2a", "#3f5a7a", "#5a6a3a", "#8a7a5a", "#6a4a6a", "#a08050", "#4a4a4a"];
+/**
+ * Market day, painted over a town map (in squares: g is scaled so 1 = one square): stalls with striped awnings filling the market
+ * square (round the well), a fair round the edge of a village green, and the people: a crowd on the market, more along the main road.
+ * In a grand city (its markets have stalls every day) the crowds.
+ */
+export function paintMarket(g, T) {
+  const rnd = rng(`${T.seed}:market`);
+  const stall = (x, y) => { // a trestle under a striped awning, the goods laid out in front
+    g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(x - 0.75, y - 0.4, 1.8, 1.2);
+    const [a, b] = AWNINGS[(rnd() * AWNINGS.length) | 0];
+    for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? a : b; g.fillRect(x - 0.9 + i * 0.3, y - 0.6, 0.3, 1.2); }
+    g.strokeStyle = "rgba(40,30,20,.6)"; g.lineWidth = 0.06; g.strokeRect(x - 0.9, y - 0.6, 1.8, 1.2);
+    for (let i = 0; i < 3; i++) { g.fillStyle = GOODS[(rnd() * GOODS.length) | 0]; g.beginPath(); g.arc(x - 0.6 + i * 0.6, y + 0.85, 0.17, 0, 6.3); g.fill(); } };
+  const person = (x, y) => {
+    g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.arc(x + 0.08, y + 0.1, 0.24, 0, 6.3); g.fill();
+    g.fillStyle = CLOTH[(rnd() * CLOTH.length) | 0]; g.beginPath(); g.arc(x, y, 0.24, 0, 6.3); g.fill();
+    g.fillStyle = rnd() < 0.3 ? "#5a4030" : "#d9b48a"; g.beginPath(); g.arc(x, y, 0.11, 0, 6.3); g.fill(); };
+  const cart = (x, y, hz) => { g.save(); g.translate(x, y); if (!hz) g.rotate(Math.PI / 2);
+    g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(-0.9 + 0.12, -0.5 + 0.15, 1.8, 1); g.fillStyle = "#7a5634"; g.fillRect(-0.9, -0.5, 1.8, 1);
+    g.fillStyle = GOODS[(rnd() * GOODS.length) | 0]; g.fillRect(-0.7, -0.35, 1.3, 0.7); g.fillStyle = "#3e2a16"; for (const dx of [-0.4, 0.4]) for (const dy of [-0.58, 0.5]) g.fillRect(dx - 0.2, dy, 0.4, 0.08);
+    g.fillStyle = "#6b4a2e"; g.beginPath(); g.ellipse(1.6, 0, 0.6, 0.28, 0, 0, 6.3); g.fill(); g.restore(); }; // and the horse
+  for (const s of T.squares ?? []) {
+    const mx = s.x + s.w / 2, my = s.y + s.h / 2;
+    if (s.kind === "green") { for (let x = s.x + 1.5; x < s.x + s.w - 1; x += 2.6) for (const y of [s.y + 1.2, s.y + s.h - 1.6]) if (rnd() < 0.7) stall(x, y); }
+    else for (let y = s.y + 1.4; y < s.y + s.h - 1.2; y += 3.2) for (let x = s.x + 1.4; x < s.x + s.w - 1; x += 2.7) { if (Math.hypot(x - mx, y - my) < 3.2 || rnd() < 0.2) continue; stall(x, y); }
+    for (let k = 0; k < s.w * s.h * 0.22; k++) { const x = s.x + 0.5 + rnd() * (s.w - 1), y = s.y + 0.5 + rnd() * (s.h - 1); if (Math.hypot(x - mx, y - my) > 1.3) person(x, y); }
+  }
+  for (const p of T.plazas ?? []) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of p.poly) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+    for (let k = 0; k < (x1 - x0) * (y1 - y0) * 0.12; k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (pointInPoly(p.poly, x, y)) person(x, y); } }
+  for (const r of T.roads ?? []) { if (r.kind !== "main" || !(r.w > 0)) continue; const hz = r.w >= r.h;
+    for (let k = 0; k < r.w * r.h * 0.05; k++) person(r.x + 0.4 + rnd() * (r.w - 0.8), r.y + 0.4 + rnd() * (r.h - 0.8));
+    for (let k = 0; k < r.w * r.h * 0.004; k++) cart(r.x + 1.5 + rnd() * Math.max(0, r.w - 3), r.y + 1 + rnd() * Math.max(0, r.h - 2), hz); }
+}
+
+/**
+ * Night, painted over a town map (in squares): the whole map in moonlight, then the lights. A few lit windows on each house (light
+ * spilling out of its walls), the inns' doors bright, lanterns on the market and at the gates, the harbour light or lighthouse.
+ */
+export function paintNight(g, T, R = { x: 0, y: 0, w: T.cols, h: T.rows }) {
+  const rnd = rng(`${T.seed}:night`);
+  g.save();
+  g.globalCompositeOperation = "multiply"; g.fillStyle = "#4a5888"; g.fillRect(R.x, R.y, R.w, R.h);
+  g.globalCompositeOperation = "lighter";
+  const glow = (x, y, r, a) => { if (x + r < R.x || x - r > R.x + R.w || y + r < R.y || y - r > R.y + R.h) return;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(255,196,110,${a})`); gr.addColorStop(0.3, `rgba(240,150,60,${a * 0.45})`); gr.addColorStop(1, "rgba(200,110,40,0)");
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); };
+  for (const b of T.buildings ?? []) {
+    const edge = []; // the outside walls: a square of the building with open ground beside it
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= b.w || Y >= b.h || !b.cells[Y * b.w + X]) edge.push([b.x + x + 0.5 + dx * 0.7, b.y + y + 0.5 + dy * 0.7]); }
+    const n = 1 + (b.w * b.h > 50 ? 1 : 0) + (b.type === "inn" ? 2 : 0);
+    for (let k = 0; k < n && edge.length; k++) { if (rnd() < 0.3) continue; const [x, y] = edge[(rnd() * edge.length) | 0]; glow(x, y, 1.8 + rnd() * 1.2, 0.55); }
+    if (b.type === "inn") { const f = b.front, x = b.x + b.w / 2 + (f === "E" ? b.w / 2 + 0.8 : f === "W" ? -b.w / 2 - 0.8 : 0), y = b.y + b.h / 2 + (f === "S" ? b.h / 2 + 0.8 : f === "N" ? -b.h / 2 - 0.8 : 0); glow(x, y, 3.5, 0.75); }
+  }
+  for (const h of T.houses ?? []) { if (rnd() < 0.55) continue; // a grand city's houses
+    const t = (rnd() - 0.5) * h.w, sd = rnd() < 0.5 ? -1 : 1; glow(h.x + h.ux * t - h.uy * sd * (h.d / 2 + 0.6), h.y + h.uy * t + h.ux * sd * (h.d / 2 + 0.6), 1.6 + rnd(), 0.5); }
+  for (const s of T.squares ?? []) { if (s.kind === "green") continue; glow(s.x + s.w / 2, s.y + s.h / 2, 4, 0.6); for (const [x, y] of [[s.x, s.y], [s.x + s.w, s.y], [s.x, s.y + s.h], [s.x + s.w, s.y + s.h]]) glow(x, y, 2.5, 0.55); }
+  for (const p of T.plazas ?? []) { let ax = 0, ay = 0; for (const q of p.poly) { ax += q.x; ay += q.y; } glow(ax / p.poly.length, ay / p.poly.length, 5, 0.6); }
+  for (const gt of T.wall?.gates ?? []) { const x = gt.cx ?? gt.x, y = gt.cy ?? gt.y; glow(x, y, 4, 0.8); }
+  for (const L of [T.sea?.mole?.light, T.breakwater?.light]) if (L) glow(L.x, L.y, 9, 0.95);
+  g.restore();
 }

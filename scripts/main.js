@@ -284,7 +284,7 @@ async function buildScene(S, quiet = false, target = null) {
  * 5 feet, every building with its outside walls and closed doors, and the town wall). The buildings that were built with their rooms
  * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
  */
-async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [] }) {
+async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], night = false, market = false }) {
   const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
   const c = full ? Math.min(cellPx, Math.floor(16000 / Math.max(R.w, R.h))) : Math.max(10, Math.min(32, Math.floor(6000 / Math.max(R.w, R.h))));
@@ -294,7 +294,7 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
   const own = new Set(full ? inPlace : []), top = Math.max(0, ...T.buildings.filter(b => own.has(b.id)).map(b => b.floors ?? 1));
   const ids = own.size ? Array.from({ length: top + 1 }, () => foundry.utils.randomID()) : [];
   const levels = ids.map((id, f) => ({ _id: id, name: f === top ? loc("App.Roofs") : levelLabel(f), sort: f, elevation: { bottom: f * STORY, top: f * STORY + STORY }, visibility: { levels: ids } }));
-  const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own });
+  const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own, night, market });
   const dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "town").toLowerCase(), stamp = Date.now().toString(36);
   await a.ensureDir?.(dir);
   const W = R.w * c, H = R.h * c;

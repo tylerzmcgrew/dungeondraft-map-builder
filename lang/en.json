@@ -261,7 +261,9 @@
       "Tannery": "Tannery",
       "TheMarket": "The Market",
       "TownGate": "{dir} gate",
-      "Windmill": "Windmill"
+      "Windmill": "Windmill",
+      "Watermill": "Watermill",
+      "Farmhouse": "Farmhouse"
     },
     "Notes": {
       "AnotherRoom": "another room",
@@ -1390,7 +1392,12 @@
       "Yours": "{n} (yours)",
       "ZoomInOnThisRoom": "Zoom in on this room and move, turn, add or remove its objects",
       "ZoomInScrollToMove": "Zoom in (scroll to move around)",
-      "ZoomOut": "Zoom out"
+      "ZoomOut": "Zoom out",
+      "HowTheMapLooks": "How the map looks",
+      "MarketDay": "Market day",
+      "MarketDayHint": "Stalls with striped awnings and a crowd on the market (a fair round a village green), people and carts along the main road.",
+      "Night": "Night",
+      "NightHint": "Moonlight over the whole map, lit windows, the inns' doors bright, lanterns on the market and at the gates, the harbour light."
     },
     "Ward": {
       "castle": {
