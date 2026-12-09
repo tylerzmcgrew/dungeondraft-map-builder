@@ -10,6 +10,9 @@
 - In Simple mode a ship's Size step picks the ship (each kind comes with its own decks), and the scene is named after it.
 - New art of the module's own, drawn for ships: a mast, a cannon on its carriage, a hammock, a ship's wheel, a capstan, a hatch grating and deck planking, with a **Ship** theme that uses them. Your own packs are used too when they have these.
 - Fixed: some words could bring in the wrong art from a pack ("cannon" brought in cannonballs). A room's furniture can now leave out names like these.
+- Ships sail: every deck carries the tokens on it (Mass Edit's Link Token, as Better Levels' Vehicle button sets it up), so moving the ship moves its crew. A token put down on a deck or climbing a ladder onto one is taken aboard too. Needs Baileywiki Mass Edit, and Link the building on.
+- Sails over the open decks: a yard and its sail at every mast, bellied forward, the fighting top, the bowsprit, shrouds and stays; they fade when a token goes under them. A longship has its red and white striped sail.
+- The ship sits in the water: its shadow under the hull, white water along its sides and a bow wave, on a tile that moves with the ship.
 - `tools/check.mjs` checks ships too: every deck's rooms furnished and joined, every ladder under a hatch.
 
 ## 0.42.0

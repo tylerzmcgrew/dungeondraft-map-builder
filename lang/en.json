@@ -101,7 +101,8 @@
       "TownBuilder": "Town Builder",
       "TownReady": "\"{name}\" is ready.",
       "TownReadyBuildings": "\"{name}\" is ready: {n} buildings.",
-      "WasAddedToMassEdit": "\"{name}\" was added to Mass Edit's presets (compendium {pack}). It is a Tile preset: the Preset Browser only lists one type at a time, so if you do not see it, switch the browser to Tiles and turn its lock icon off. It is in the main list, not under External."
+      "WasAddedToMassEdit": "\"{name}\" was added to Mass Edit's presets (compendium {pack}). It is a Tile preset: the Preset Browser only lists one type at a time, so if you do not see it, switch the browser to Tiles and turn its lock icon off. It is in the main list, not under External.",
+      "ShipDeck": "{level}: carries tokens"
     },
     "BuildingType": {
       "alchemist": "Alchemist's shop",
@@ -271,7 +272,8 @@
         "Quarterdeck": "Quarterdeck and forecastle",
         "Hold": "Hold",
         "GunDeck": "Gun deck",
-        "LowerDeck": "Lower deck"
+        "LowerDeck": "Lower deck",
+        "Sails": "Sails"
       }
     },
     "Notes": {

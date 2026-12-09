@@ -6,7 +6,7 @@ import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 import { bakeTown, townWalls } from "./town.js";
-import { shipDeckName, paintWater } from "./ship.js";
+import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly } from "./ship.js";
 import { t as loc } from "./text.js";
 import { localizeTables } from "./i18n.js";
 
@@ -376,7 +376,7 @@ let SHIP_OPTS = null; // a ship being built: its levels are its decks
 async function shipWater(scene, S, cols, rows, cellPx) {
   if (S.opts.layout !== "ship") return;
   try {
-    const k = Math.min(1, 6000 / Math.max(cols, rows) / cellPx), cv = paintWater(Math.round(cols * cellPx * k), Math.round(rows * cellPx * k), cellPx * k, S.seed.length * 131 + 7);
+    const k = Math.min(1, 6000 / Math.max(cols, rows) / cellPx), W = Math.round(cols * cellPx * k), H = Math.round(rows * cellPx * k), cv = paintWater(W, H, cellPx * k, S.seed.length * 131 + 7);
     const dir = `worlds/${game.world.id}/dungeon-builder`, path = `${dir}/${(S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "ship").toLowerCase()}-${S.seed}-water-${Date.now().toString(36)}.webp`;
     await api().ensureDir?.(dir); await api().uploadTo(path, await canvasToBlob(cv, "image/webp"), "image/webp");
     const lv = scene.levels?.contents ?? [...(scene.levels ?? [])]; // (Foundry 14 keeps the background on each level)
@@ -384,6 +384,13 @@ async function shipWater(scene, S, cols, rows, cellPx) {
     const low = l => !lv.some(o => o !== l && [...(l.visibility?.levels ?? [])].includes(o.id) && (o.elevation?.bottom ?? 0) < (l.elevation?.bottom ?? 0));
     if (lv.length) await scene.updateEmbeddedDocuments("Level", lv.map(l => ({ _id: l.id, "background.color": "#24506a", ...(low(l) ? { "background.src": path } : {}) })));
     else await scene.update({ "background.src": path, backgroundColor: "#24506a" });
+    // the hull's shadow and the white water round it: a tile under the deck on each level the water shows on, linked to the ship so it sails with it
+    const wake = path.replace("-water-", "-wake-").replace(/\.webp$/, ".png");
+    await api().uploadTo(wake, await canvasToBlob(paintHullWater(W, H, cellPx * k, hullPoly(S.opts.ship)), "image/png"), "image/png");
+    const tile = l => ({ texture: { src: wake, anchorX: 0.5, anchorY: 0.5 }, x: cols * cellPx / 2, y: rows * cellPx / 2, width: cols * cellPx, height: rows * cellPx, locked: true, sort: -1100,
+      flags: { [MOD]: { part: "hull-water" } }, ...(l ? { levels: [l.id], elevation: l.elevation?.bottom ?? 0 } : {}) });
+    const under = lv.length ? lv.filter(low).map(tile) : [tile(null)];
+    await scene.createEmbeddedDocuments("Tile", withFlags(under, S, LINK_RECEIVE));
   } catch (e) { console.warn("Map Builder: could not paint the water round the ship", e); }
 }
 const levelLabel = f => SHIP_OPTS ? shipDeckName(SHIP_OPTS, f) : (f < 0 ? (f === -1 ? loc("App.Basement") : loc("App.Basement2", { n: -f })) : f === 0 ? loc("App.GroundFloor") : loc("App.Floor", { n: f + 1 }));
@@ -405,7 +412,7 @@ function offsetScene(scene, dx, dy) {
 /** into (a building built in place in a town): { scene, proxy (offsetScene), cellPx, levelFor(f) -> { id, bottom }, allIds } */
 async function buildLevels(S, into = null) {
   SHIP_OPTS = S.opts.layout === "ship" ? S.opts : null;
-  const floors = S.opts.floors ?? 1, below = into ? 0 : S.opts.basements ?? 0, roof = into ? true : !!S.opts.roof, cur = S.opts.floor ?? 0;
+  const floors = S.opts.floors ?? 1, below = into ? 0 : S.opts.basements ?? 0, roof = into ? true : !!S.opts.roof && S.opts.layout !== "ship", cur = S.opts.floor ?? 0;
   const states = { ...(S.levelState ?? {}), [cur]: { assigns: S.assigns, look: S.look, preset: S.preset, doorOpts: S.doorOpts } };
   const lv = [], linkId = foundry.utils.randomID(); S = { ...S, linkId };
   for (let f = -below; f < floors; f++) {
@@ -448,6 +455,16 @@ async function buildLevels(S, into = null) {
     const res = await buildScene({ ...l.S2, cellPx }, true, { scene, levelId: l.id, bottom: l.bottom });
     if (!res) return;
     made.push({ ...res, level: l });
+  }
+  if (S.opts.layout === "ship" && S.opts.roof) { // a ship's sails: over its open decks, fading away as a token goes under them (as a roof over a deck)
+    try {
+      const px = Math.max(24, Math.min(128, Math.floor(8192 / Math.max(L0.cols, L0.rows)))), cv = paintSails(L0.cols * px, L0.rows * px, px, S.opts.ship, S.seed.length * 31 + 5);
+      const dir = `worlds/${game.world.id}/dungeon-builder`, path = `${dir}/${(S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "ship").toLowerCase()}-${S.seed}-sails-${Date.now().toString(36)}.png`;
+      await api().ensureDir?.(dir); await api().uploadTo(path, await canvasToBlob(cv, "image/png"), "image/png");
+      const occ = CONST.OCCLUSION_MODES ?? {}, decks = lv.filter(l => l.f >= 0);
+      const st = await scene.createEmbeddedDocuments("Tile", withFlags([{ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: L0.cols * cellPx / 2, y: L0.rows * cellPx / 2, width: L0.cols * cellPx, height: L0.rows * cellPx, elevation: floors * STORY, levels: decks.map(l => l.id), sort: 5000, occlusion: { mode: occ.FADE ?? 1, alpha: 0.15 }, flags: { [MOD]: { part: "sails" } } }], S, LINK_RECEIVE));
+      made[0].docs.Tile.push(...st);
+    } catch (e) { console.warn("Map Builder: could not put up the sails", e); }
   }
   if (roofId) {
     try {
@@ -555,6 +572,29 @@ async function addFloorSurfaces(scene, made, cell, S, aboveIds) {
     docs[i].m.docs.Region.push(reg);
     await reg.createEmbeddedDocuments("RegionBehavior", [{ name: loc("App.DefineSurface"), type: "defineSurface", system: { placement: "bottom", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false } }]);
   }
+  const decks = await shipVehicle(created, S);
+  if (decks) for (const [i, r] of decks.entries()) docs[i].m.docs.Region.push(r);
+}
+
+/**
+ * A ship is a vehicle: its decks carry the tokens standing on them when the ship is moved (Mass Edit's Link Token, as Better Levels'
+ * "Auto-configure Vehicle" sets it up: one shared link on every deck's surface). Move the ship's floor tile and the crew sails with it.
+ */
+const LINK_TOKEN_TYPE = `${MASS}.linkToken`, LINK_TOKEN_LABEL = "LinkTokenBehavior";
+async function shipVehicle(surfaces, S) {
+  if (S.opts.layout !== "ship" || S.opts.linkBuilding === false || !surfaces?.length || !CONFIG.RegionBehavior?.dataModels?.[LINK_TOKEN_TYPE]) return;
+  // (on a region of its own: a Define Surface region does not hear a token step onto it, so it could not pick up the crew)
+  const linkId = `${LINK_TOKEN_LABEL} - ${foundry.utils.randomID(8)}`, scene = surfaces[0].parent;
+  try {
+    const decks = await scene.createEmbeddedDocuments("Region", withFlags(surfaces.map(r => ({ name: loc("App.ShipDeck", { level: r.name.replace(/^\S+\s/, "") }), color: "#5a7fa0",
+      levels: [...(r.levels ?? [])], elevation: { bottom: r.elevation.bottom, top: r.elevation.top }, shapes: r.toObject().shapes, visibility: CONST.REGION_VISIBILITY?.LAYER ?? 0,
+      flags: { [MOD]: { part: "ship-deck" } } })), S, LINK_RECEIVE));
+    for (const [i, r] of decks.entries()) {
+      await r.createEmbeddedDocuments("RegionBehavior", [{ name: "Link Token", type: LINK_TOKEN_TYPE, system: { linkId } }], { ignoreLinks: true });
+      await r.update({ [`flags.${MASS}.links`]: [...(r.flags?.[MASS]?.links ?? []), { id: linkId, type: 0, label: LINK_TOKEN_LABEL }] }, { ignoreLinks: true });
+    }
+    return decks;
+  } catch (e) { console.warn("Map Builder: could not make the decks carry tokens", e); }
 }
 
 async function linkStairsLevels(scene, made, cell, S) {
@@ -587,7 +627,7 @@ async function linkStairsLevels(scene, made, cell, S) {
 /** (Old way, kept as an option.) A house with several floors: one scene per floor, and a Region over each staircase that carries tokens to the matching staircase on the next floor. */
 async function buildFloors(S) {
   const floors = S.opts.floors ?? 1, below = S.opts.basements ?? 0;
-  if (floors < 2 && !below && !S.opts.roof) return buildScene(S);
+  if (floors < 2 && !below && !S.opts.roof && S.opts.layout !== "ship") return buildScene(S); // (a ship always has levels: its sails and its decks that carry tokens need them)
   if (!S.opts.separateScenes) return buildLevels(S);
   const label = f => (f < 0 ? (f === -1 ? loc("App.Basement") : loc("App.Basement2", { n: -f })) : f === 0 ? loc("App.GroundFloor") : loc("App.Floor", { n: f + 1 })), made = [];
   const states = { ...(S.levelState ?? {}), [S.opts.floor ?? 0]: { assigns: S.assigns, look: S.look, preset: S.preset, doorOpts: S.doorOpts } };
@@ -739,6 +779,26 @@ Hooks.on("updateToken", async (doc, changes, options, userId) => {
       return;
     }
   } catch (e) { console.warn("Map Builder: could not move the token along the stairs", e); }
+});
+
+/**
+ * Aboard a ship: a token put down on a deck, or coming up or down a ladder onto one, is linked to that deck so it sails with the ship.
+ * (Mass Edit's Link Token picks up a token only as it walks or is dragged onto the deck from outside; these two ways on are not walks.)
+ */
+async function boardShip(doc) {
+  const scene = doc.parent; if (!scene || !game.user.isGM) return;
+  const lvl = doc.level?.id ?? doc.level, g = scene.grid.size, cx = doc.x + doc.width * g / 2, cy = doc.y + doc.height * g / 2;
+  const mine = (doc.flags?.[MASS]?.links ?? []).filter(l => l.label !== LINK_TOKEN_LABEL), was = (doc.flags?.[MASS]?.links ?? []).filter(l => l.label === LINK_TOKEN_LABEL);
+  const deck = (scene.regions ?? []).find(r => r.flags?.[MOD]?.part === "ship-deck" && (!lvl || !r.levels?.size || r.levels.has(lvl)) &&
+    (r.shapes ?? []).some(sh => cx >= sh.x && cx <= sh.x + sh.width && cy >= sh.y && cy <= sh.y + sh.height));
+  const id = deck?.behaviors?.find(b => b.type === LINK_TOKEN_TYPE)?.system?.linkId;
+  if ((id ?? null) === (was[0]?.id ?? null) && was.length <= 1) return;
+  await doc.update({ [`flags.${MASS}.links`]: id ? [...mine, { id, type: 1, label: LINK_TOKEN_LABEL }] : mine }, { ignoreLinks: true });
+}
+Hooks.on("createToken", doc => { if (game.users.activeGM?.isSelf) boardShip(doc).catch(e => console.warn("Map Builder: could not put the token aboard", e)); });
+Hooks.on("updateToken", (doc, changes, options, userId) => {
+  if (!game.users.activeGM?.isSelf || !foundry.utils.hasProperty(changes, "level") || !doc.parent?.regions?.some(r => r.flags?.[MOD]?.part === "ship-deck")) return; // (the GM's client does it, whoever moved)
+  setTimeout(() => boardShip(doc).catch(e => console.warn("Map Builder: could not put the token aboard", e)), 2500); // (once the ladder has set it down)
 });
 
 Hooks.once("i18nInit", localizeTables); // the names in the tables (kinds of room, building, ward...) in the language of this world

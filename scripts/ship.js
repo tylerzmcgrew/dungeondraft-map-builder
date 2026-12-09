@@ -68,6 +68,66 @@ export function paintWater(w, h, cellPx, seed = 1) {
   }
   return cv;
 }
+
+/** The ship in the water, on a clear picture of its own (a tile that sails with the ship): its shadow under the hull, white water along its sides, heaped up at the bow. */
+export function paintHullWater(w, h, cellPx, hull) {
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d");
+  {
+    const path = (dx = 0, dy = 0) => { g.beginPath(); hull.forEach((p, i) => g[i ? "lineTo" : "moveTo"]((p.x + dx) * cellPx, (p.y + dy) * cellPx)); g.closePath(); };
+    const xs = hull.map(p => p.x), bow = Math.max(...xs), ys = hull.map(p => p.y), cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    g.save(); g.filter = `blur(${Math.round(cellPx * 0.35)}px)`; g.fillStyle = "rgba(5,20,30,.55)"; path(0.12, 0.25); g.fill(); g.restore();
+    g.save(); g.filter = `blur(${Math.max(1, Math.round(cellPx * 0.12))}px)`; g.lineJoin = "round";
+    g.strokeStyle = "rgba(230,245,250,.45)"; g.lineWidth = cellPx * 0.28; path(); g.stroke();
+    // the bow wave: two curls of white water peeling back from the stem along each side
+    g.strokeStyle = "rgba(240,250,252,.55)"; g.lineWidth = cellPx * 0.22;
+    const half = x => Math.max(0, ...hull.filter(p => Math.abs(p.x - x) < 0.2).map(p => Math.abs(p.y - cy))); // the hull's half-width there
+    for (const sy of [-1, 1]) { g.beginPath(); g.moveTo((bow + 0.15) * cellPx, cy * cellPx); g.quadraticCurveTo((bow - 0.4) * cellPx, (cy + sy * (half(bow - 0.8) + 0.45)) * cellPx, (bow - 2.6) * cellPx, (cy + sy * (half(bow - 2.6) + 0.55)) * cellPx); g.stroke(); }
+    g.restore();
+  }
+  return cv;
+}
+/**
+ * The ship from above its decks, for its top level (as a house has its roof): a yard across the beam at every mast with its sail set and
+ * bellied forward by the wind, a fighting top round the mainmast, the bowsprit out over the bow, the shrouds down to the sides and the stays
+ * from mast to mast. A longship has one square sail in red and white stripes. Clear everywhere else, so the decks show between the sails.
+ */
+export function paintSails(w, h, cellPx, kind, seed = 1) {
+  const k = SHIP_KINDS[kind] ?? SHIP_KINDS.cog, cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"), c = cellPx;
+  let s = seed >>> 0 || 1; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const cy = (MARGIN + k.beam / 2) * c, masts = k.masts.map(f => (MARGIN + Math.round(k.len * f) + 0.5) * c), bow = (MARGIN + k.len) * c, main = masts[Math.floor(masts.length / 2)];
+  g.lineCap = "round"; g.lineJoin = "round";
+  const line = (pts, col, wd) => { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](x, y)); g.stroke(); };
+  // the bowsprit and the stays (thin dark lines, under the sails)
+  const tip = bow + Math.min(MARGIN - 0.6, k.len * 0.12) * c;
+  if (kind !== "longship") line([[bow - 1.2 * c, cy], [tip, cy]], "#4a3320", c * 0.16); // (a longship has none: its stem rises at the bow)
+  for (let i = 0; i < masts.length; i++) line([[masts[i], cy], [i + 1 < masts.length ? masts[i + 1] : kind === "longship" ? bow - 0.3 * c : tip, cy]], "rgba(40,30,20,.75)", c * 0.035);
+  for (const mx of masts) { // shrouds: from the mast to the ship's sides, a little aft
+    const hw = halfWidth(k, (mx / c) - MARGIN) * c;
+    for (const sy of [-1, 1]) for (const d of [0.4, 0.75, 1.1]) line([[mx, cy], [mx - d * c, cy + sy * hw]], "rgba(40,30,20,.6)", c * 0.03);
+  }
+  masts.forEach((mx, i) => {
+    const big = mx === main, span = (k.beam * (big ? 1.15 : 0.95) + (kind === "longship" ? 0.6 : 0)) * c, belly = c * (big ? 2.1 : 1.7) * (kind === "longship" ? 1.1 : 1);
+    const x0 = mx + c * 0.15, y0 = cy - span / 2, y1 = cy + span / 2;
+    // the sail: from the yard, bellied forward toward the bow, its foot a little narrower
+    g.save(); g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x0 + belly * 0.9, y0 + span * 0.15, x0 + belly * 1.2, y1 - span * 0.15, x0, y1); g.closePath(); g.clip();
+    const sg = g.createLinearGradient(x0, 0, x0 + belly * 1.2, 0); sg.addColorStop(0, "#efe4c8"); sg.addColorStop(0.6, "#e2d3ad"); sg.addColorStop(1, "#c9b78e");
+    g.fillStyle = sg; g.fillRect(x0 - 2, y0 - 2, belly * 1.4, span + 4);
+    if (kind === "longship") { g.fillStyle = "rgba(170,40,35,.85)"; for (let b = 0; b < 7; b += 2) g.fillRect(x0 - 2, y0 + span * b / 7, belly * 1.4, span / 7); }
+    g.strokeStyle = "rgba(120,100,70,.35)"; g.lineWidth = Math.max(1, c * 0.025); // the seams of the cloths
+    for (let k2 = 1; k2 < 8; k2++) { const y = y0 + span * k2 / 8; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + belly * 1.3, y + (R() - 0.5) * c * 0.05); g.stroke(); }
+    const sh = g.createLinearGradient(0, y0, 0, y1); sh.addColorStop(0, "rgba(0,0,0,.18)"); sh.addColorStop(0.5, "rgba(255,255,255,.08)"); sh.addColorStop(1, "rgba(0,0,0,.25)");
+    g.fillStyle = sh; g.fillRect(x0 - 2, y0 - 2, belly * 1.4, span + 4); g.restore();
+    g.strokeStyle = "rgba(110,90,60,.8)"; g.lineWidth = c * 0.04; g.beginPath(); g.moveTo(x0, y0); g.bezierCurveTo(x0 + belly * 0.9, y0 + span * 0.15, x0 + belly * 1.2, y1 - span * 0.15, x0, y1); g.stroke();
+    line([[mx, y0 - c * 0.15], [mx, y1 + c * 0.15]], "#5a3d22", c * 0.17); // the yard
+    for (const y of [y0 - c * 0.15, y1 + c * 0.15]) line([[mx, y], [mx - c * 0.9, y + (y < cy ? 1 : -1) * c * 0.2]], "rgba(40,30,20,.7)", c * 0.03); // the braces
+    // the masthead: a fighting top on the mainmast of a big ship, a plain cap on the others
+    if (big && kind !== "longship" && kind !== "cog") { g.fillStyle = "#6b4a2b"; g.strokeStyle = "#3a2716"; g.lineWidth = c * 0.05; g.beginPath(); g.arc(mx, cy, c * 0.7, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.strokeStyle = "rgba(30,20,10,.5)"; g.lineWidth = c * 0.03; for (let a = 0; a < 8; a++) { g.beginPath(); g.moveTo(mx, cy); g.lineTo(mx + Math.cos(a * Math.PI / 4) * c * 0.7, cy + Math.sin(a * Math.PI / 4) * c * 0.7); g.stroke(); } }
+    g.fillStyle = "#4a3320"; g.beginPath(); g.arc(mx, cy, c * 0.22, 0, Math.PI * 2); g.fill();
+  });
+  return cv;
+}
+
 export const MARGIN = 3;
 import { tl } from "./text.js"; // open water round the hull
 
