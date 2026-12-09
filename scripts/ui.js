@@ -15,7 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
-import { paintCity } from "./city.js";
+import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
 import { makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
@@ -1417,7 +1417,7 @@ export function mountBuilder(root, ctx) {
   const paintPack = a => { if (!a) return null; const out = []; for (let i = 0; i < a.length;) { let j = i; while (j < a.length && a[j] === a[i]) j++; out.push(`${a[i]}:${j - i}`); i = j; } return out.join(","); };
   const paintUnpack = (str, n) => { if (!str) return null; const a = new Uint8Array(n); let i = 0; for (const r of str.split(",")) { const [v, k] = r.split(":").map(Number); a.fill(v, i, Math.min(n, i + k)); i += k; } return a; };
   const TOWN_BRUSHES = [[1, "Market", "a cobbled square", "#c9c3b4"], [2, "Rich quarter", "manors, big houses, room between them", "#e8c35a"], [3, "Poor quarter", "small houses in tight rows", "#b06a3c"], [4, "Park", "lawn and trees, no houses", "#8fd060"], [0, "Rub out", null, null]];
-  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, streets: t.streets, crowd: t.crowd, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
   // your own building types (made by hand, or by an AI in a theme): they can be put in a town as well
   const townKits = () => { const out = new Map();
     try { for (const st of JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]")) if (st.kit?.id) out.set(st.kit.id, st.kit.name ?? st.name ?? st.kit.id); } catch (e) { /* ignore */ }
@@ -1425,12 +1425,12 @@ export function mountBuilder(root, ctx) {
     return out; };
   const townMust = t => t.must ?? townDefaults(t.size, t.walls === "auto" ? t.size === "town" || t.size === "city" : !!t.walls);
   function townMake() { const t = S.town;
-    t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: townMust(t), names: Object.fromEntries(townKits()), paint: t.paint }); townSave(); }
+    t.T = makeTown(t.seed, { size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: townMust(t), names: Object.fromEntries(townKits()), paint: t.paint, streets: t.streets, crowd: t.crowd }); townSave(); }
   function townOpen() {
     const o = townLoad() ?? {};
     const size = o.size ?? "village", Z = TOWN_SIZES[size] ?? TOWN_SIZES.village;
     S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", shape: o.shape ?? "auto", climate: o.climate ?? "temperate", land: o.land ?? [], must: o.must ?? null, labels: o.labels ?? true, seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
-      paint: o.paint?.size === size && o.paint.cols === Z.cols ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6 };
+      paint: o.paint?.size === size && o.paint.cols === Z.cols ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6, streets: o.streets ?? "mixed", crowd: o.crowd ?? "usual" };
     townMake(); drawLeft(); draw();
   }
   function townClose() { S.town = null; drawLeft(); draw(); }
@@ -1449,6 +1449,11 @@ export function mountBuilder(root, ctx) {
     const px = 1 / cell;
     const P = TOWN_PAL[T.climate] ?? TOWN_PAL.temperate;
     if (T.grand) { paintCity(g, T, P, { labels: t.labels !== false, px });
+      if (t.paint) { g.globalAlpha = t.mode === "paint" ? 0.45 : 0.15;
+        for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols;) { const v = t.paint[y * T.cols + x]; let e = x + 1; while (e < T.cols && t.paint[y * T.cols + e] === v) e++;
+          if (v) { g.fillStyle = WARD_BRUSHES.find(b => b[0] === v)?.[2] ?? "#fff"; g.fillRect(x, y, e - x, 1.02); } x = e; }
+        g.globalAlpha = 1; }
+      if (t.mode === "paint" && t.cursor) { g.strokeStyle = "#fff"; g.lineWidth = 1.5 * px; g.beginPath(); g.arc(t.cursor.x, t.cursor.y, t.brushR, 0, 6.3); g.stroke(); }
       for (const b of T.buildings) { const on = t.picked.has(b.id); if (!on && b.id !== t.hover) continue;
         if (on) { g.fillStyle = "#e8c35a"; for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02); }
         g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.9)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
@@ -1572,7 +1577,10 @@ export function mountBuilder(root, ctx) {
       el("button", { type: "button", title: "Zoom out", onclick: () => { S.zoom = Math.max(1, (S.zoom ?? 1) / 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-minus" })),
       el("button", { type: "button", title: "Show the whole town", onclick: () => { S.zoom = 1; draw(); } }, "Fit"),
       el("button", { type: "button", title: "Zoom in (scroll to move around)", onclick: () => { S.zoom = Math.min(6, (S.zoom ?? 1) * 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-plus" })));
-    if (T.grand && t.mode === "paint") t.mode = "pick"; // (a grand city's wards cannot be painted yet)
+    if (!townAdv() && t.mode === "paint") t.mode = "pick"; // (painting is in Advanced)
+    const brushes = T.grand ? [...WARD_BRUSHES.map(([v, k, col]) => [v, (k === "homes" ? "Houses" : WARD_KINDS[k].name.replace(/ Ward$/, "")), WARD_KINDS[k].name, col]), [0, "Rub out", null, null]] : TOWN_BRUSHES;
+    if (T.grand && t.brush < 11 && t.brush !== 0) t.brush = 18;
+    if (!T.grand && t.brush > 10) t.brush = 2;
     const body = {
       pick: () => [
         steps("Click a building on the map to build it with its rooms inside (it turns gold). Click it again to leave it a roof only.",
@@ -1585,11 +1593,12 @@ export function mountBuilder(root, ctx) {
             el("optgroup", { label: "Built-in themes" }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
             S.userPresets.length ? el("optgroup", { label: "My themes" }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)))],
       paint: () => [
-        steps("Pick a brush: what that part of the town should be.", "Drag over the map. The colour shows where you painted.", "Let go: the town is laid out again with your quarters. Paint a market over a street so it can be reached."),
-        el("div", { class: "ddmb-hudrow" }, ...TOWN_BRUSHES.map(([v, a, sub, col]) => el("button", { type: "button", class: t.brush === v ? "on" : "", title: sub ?? "Takes the painting away", onclick: () => { t.brush = v; drawHud(); } },
+        T.grand ? steps("Pick a brush: the kind of ward you want there.", "Drag over the wards you want to change. A ward takes the kind painted over a quarter of it or more.", "Let go: the city is laid out again with your wards (the castle, the market, the docks, a cemetery...).")
+          : steps("Pick a brush: what that part of the town should be.", "Drag over the map. The colour shows where you painted.", "Let go: the town is laid out again with your quarters. Paint a market over a street so it can be reached."),
+        el("div", { class: "ddmb-hudrow" }, ...brushes.map(([v, a, sub, col]) => el("button", { type: "button", class: t.brush === v ? "on" : "", title: sub ?? "Takes the painting away", onclick: () => { t.brush = v; drawHud(); } },
           col ? el("i", { class: "ddmb-swatch", style: `background:${col}` }) : el("i", { class: "fa-solid fa-eraser" }), " " + a))),
         el("div", { class: "ddmb-hudrow" },
-          el("label", { class: "ddmb-inline" }, "Brush size ", el("input", { type: "range", min: 2, max: 20, step: 1, value: t.brushR, oninput: e => { t.brushR = Number(e.target.value); draw(); } })),
+          el("label", { class: "ddmb-inline" }, "Brush size ", el("input", { type: "range", min: 2, max: T.grand ? 40 : 20, step: 1, value: t.brushR, oninput: e => { t.brushR = Number(e.target.value); draw(); } })),
           t.paint ? el("button", { type: "button", onclick: () => { t.paint = null; t.picked = new Set(); townMake(); redraw(); } }, el("i", { class: "fa-solid fa-trash" }), " Clear the painting") : null),
         el("div", { class: "ddmb-sub" }, "Painting lays the town out again, so the buildings picked are let go.")],
       part: () => [
@@ -1602,10 +1611,17 @@ export function mountBuilder(root, ctx) {
           t.part ? el("button", { type: "button", class: "on", onclick: () => townBuild(true) }, el("i", { class: "fa-solid fa-person-walking" }), " Build this part") : null)]
     }[t.mode]();
     hud.replaceChildren(
-      el("div", { class: "ddmb-hudrow ddmb-hudtools" }, ...TOWN_TOOLS.filter(([k]) => !(T.grand && k === "paint")).map(([k, a, icon]) => el("button", { type: "button", class: t.mode === k ? "on" : "", onclick: () => { t.mode = k; t.cursor = null; redraw(); } }, el("i", { class: `fa-solid ${icon}` }), " " + a)), zoom),
+      el("div", { class: "ddmb-hudrow ddmb-hudtools" }, ...TOWN_TOOLS.filter(([k]) => townAdv() || k !== "paint").map(([k, a, icon]) => el("button", { type: "button", class: t.mode === k ? "on" : "", onclick: () => { t.mode = k; t.cursor = null; redraw(); } }, el("i", { class: `fa-solid ${icon}` }), " " + (T.grand && k === "paint" ? "Paint wards" : a))), zoom),
       ...body);
   }
   /** The town window's own left side: three steps (lay out the town, change it on the map, build), in the style of the building wizard. */
+  // Simple or Advanced, as in the building maker (remembered)
+  const townAdv = () => { try { return localStorage.getItem("ddmb.townAdv") === "1"; } catch (e) { return false; } };
+  const setTownAdv = on => { try { localStorage.setItem("ddmb.townAdv", on ? "1" : "0"); } catch (e) {} const t = S.town; if (t && !on && t.mode === "paint") t.mode = "pick"; drawLeft(); draw(); };
+  // Simple mode's settings: the water and the land together
+  const TOWN_SETTINGS = [["inland", "Inland", "fields and roads all round", "none", []], ["river", "On a river", "a river through it, with bridges", "river", []], ["coast", "On the coast", "the sea along one side, a harbour", "coast", []],
+    ["bay", "Round a bay", "the town round a harbour bay", "bay", []], ["cliffs", "Sea and cliffs", "squeezed between the sea and a cliff", "coast", ["cliffs"]], ["mountain", "Under a cliff", "high ground above it (a castle there in a big city)", "none", ["cliffs"]]];
+  const townSetting = t => TOWN_SETTINGS.find(([, , , w, l]) => w === t.water && l.length === t.land.length && l.every(k => t.land.includes(k)))?.[0] ?? null;
   const TOWN_STEPS = [["fa-map", "Lay out"], ["fa-paintbrush", "Change"], ["fa-hammer", "Build"]];
   const TOWN_TOOL_TEXT = { pick: "Click buildings on the map to build them with their rooms inside. Picked ones turn gold.", paint: "Brush a market, a rich or poor quarter, or a park over the map. The town is laid out again round it.", part: "Drag a box round the streets you want to play in at full size, with walls and doors." };
   function drawTownApp() {
@@ -1617,6 +1633,9 @@ export function mountBuilder(root, ctx) {
     const body = [townStepLayout, townStepChange, townStepBuild][t.step]();
     fill(left, el("div", { class: "wz" },
       el("header", { class: "wz-title" }, "Town and City Builder"),
+      el("div", { class: "ddmb-modes ddmb-simple" },
+        el("button", { type: "button", class: townAdv() ? "" : "on", title: "Just the main choices: size, setting, climate", onclick: () => setTownAdv(false) }, "Simple"),
+        el("button", { type: "button", class: townAdv() ? "on" : "", title: "Every setting: shape, wall, water, land, what it always has, street style, how crowded, painting wards", onclick: () => setTownAdv(true) }, "Advanced")),
       el("div", { class: "wz-progress" }, ...TOWN_STEPS.map(([icon, label], i) => el("div", { class: "wz-pstep" + (i === t.step ? " active" : i < t.step ? " done" : ""), onclick: () => go(i) }, el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${icon}` })), el("label", {}, `${i + 1}. ${label}`)))),
       el("div", { class: "wz-body" }, ...body.filter(Boolean)),
       el("div", { class: "wz-foot" },
@@ -1627,6 +1646,17 @@ export function mountBuilder(root, ctx) {
   const GRAND_WATER = { coast: ["Coast", "a harbour: docks, piers, ships, a lighthouse"], bay: ["Bay", "the city round a harbour bay, a lighthouse"] };
   const townStepLayout = () => {
     const t = S.town, T = t.T;
+    if (!townAdv()) return [
+      wzHead("Lay out the town"),
+      el("div", { class: "wz-subheader" }, "Choose its size, setting and climate. Press New town until you like the map on the right. Advanced (above) has every other setting."),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { if (t.size !== k) t.paint = null; t.size = k; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Setting"),
+        el("div", { class: "wz-tiles" }, ...TOWN_SETTINGS.map(([k, a, b, w, l]) => tile(a, b, townSetting(t) === k, () => { t.water = w; t.land = [...l]; townReset(); })))),
+      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Climate"),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_CLIMATES).map(([v, [a, b]]) => tile(a, b, t.climate === v, () => { t.climate = v; townReset(); })))),
+      el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
+      T.grand ? el("div", { class: "ddmb-hint" }, `${T.wards.length} wards, ${T.houses.length} houses, ${T.buildings.length} buildings with rooms.`) : el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings.`)];
     const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
     return [
       wzHead("Lay out the town"),
@@ -1643,6 +1673,10 @@ export function mountBuilder(root, ctx) {
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_CLIMATES).map(([v, [a, b]]) => tile(a, b, t.climate === v, () => { t.climate = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "The land round it (any of them)"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_LAND).map(([v, [a, b]]) => tile(a, b, t.land.includes(v), () => { t.land = t.land.includes(v) ? t.land.filter(k => k !== v) : [...t.land, v]; townReset(); })))),
+      T.grand ? el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Streets"),
+        el("div", { class: "wz-tiles" }, ...[["organic", "Winding", "every street curves; old cities grew so"], ["mixed", "Mixed", "winding, with the trades wards ruled"], ["grid", "Planned", "every ward ruled in a grid"]].map(([v, a, b]) => tile(a, b, t.streets === v, () => { t.streets = v; townReset(); })))) : null,
+      T.grand ? el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "How crowded"),
+        el("div", { class: "wz-tiles" }, ...[["roomy", "Roomy", "gardens behind the houses, gaps between them"], ["usual", "Usual", null], ["packed", "Packed", "houses wall to wall, rows deep, bigger blocks"]].map(([v, a, b]) => tile(a, b, t.crowd === v, () => { t.crowd = v; townReset(); })))) : null,
       townMustPanel(),
       el("label", { class: "ddmb-inline" }, el("input", { type: "checkbox", checked: t.labels !== false, onchange: e => { t.labels = e.target.checked; townSave(); draw(); } }), " Show the names of places on the map"),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
@@ -1672,7 +1706,7 @@ export function mountBuilder(root, ctx) {
     return [
       wzHead("Change it on the map"),
       el("div", { class: "wz-subheader" }, "All of this is optional. Choose a tool, then use it on the map. Its steps and buttons show above the map."),
-      el("div", { class: "wz-list ddmb-townlist" }, ...TOWN_TOOLS.filter(([k]) => !(T.grand && k === "paint")).map(([k, a, icon]) => el("div", { class: "wz-row" + (t.mode === k ? " selected" : ""), onclick: () => { t.mode = k; t.cursor = null; drawLeft(); draw(); } },
+      el("div", { class: "wz-list ddmb-townlist" }, ...TOWN_TOOLS.filter(([k]) => townAdv() || k !== "paint").map(([k, a, icon]) => el("div", { class: "wz-row" + (t.mode === k ? " selected" : ""), onclick: () => { t.mode = k; t.cursor = null; drawLeft(); draw(); } },
         el("div", { class: "wz-ico" }, el("i", { class: `fa-solid ${icon}` })),
         el("div", { class: "ddmb-townrow" }, el("div", { class: "wz-rname" }, a), el("small", {}, `${TOWN_TOOL_TEXT[k]} (${state[k]})`)))))
     ];

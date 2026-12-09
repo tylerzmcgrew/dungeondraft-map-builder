@@ -14,6 +14,10 @@ import { hash01 } from "./layout.js";
 export const GRAND = { cols: 560, rows: 420 };
 
 /** The kinds of ward, what each is called, and how its blocks are cut: amax (squares) is the biggest a block may be, grid: ruled. */
+/** The brushes for painting wards by hand (the value painted in each square of o.paint, and the kind of ward it makes). */
+export const WARD_BRUSHES = [[11, "market", "#c9c3b4"], [12, "castle", "#8a8fa0"], [13, "temple", "#d8d0f0"], [14, "noble", "#e8c35a"], [15, "trades", "#c07a40"], [16, "docks", "#5a8aa8"], [17, "poor", "#8a5a3c"], [18, "homes", "#d08a6a"], [19, "dead", "#6a8a5a"], [20, "fields", "#a8c860"]];
+/** How crowded a grand city is: its blocks' size, the gaps between houses, how many rows deep the houses go. */
+const CROWD = { roomy: { amax: 0.8, gap: 0.18, rings: -1 }, usual: { amax: 1, gap: 0, rings: 0 }, packed: { amax: 1.3, gap: -1, rings: 2 } };
 export const WARD_KINDS = {
   market: { name: "Market Ward", amax: 950 },
   castle: { name: "Castle Ward", amax: 1000 },
@@ -171,31 +175,39 @@ export function makeCity(seed, o = {}, TB = null) {
   const nbs = i => [...new Set(cells[i].map(p => p.t).filter(j => j >= 0))];
   const onEdge = i => cells[i].some(p => !isIn(p.t)), onSea = i => cells[i].some(p => isSea(p.t));
   const byC = [...city].sort((a, b) => dC(a) - dC(b));
-  const market = byC[0]; kind.set(market, "market");
+  // the wards painted by hand first: a cell takes the kind painted over a quarter of it or more
+  const painted = new Map(), PAINT = o.paint && o.paint.length === cols * rows ? o.paint : null;
+  if (PAINT) for (const i of city) { const b = bbox(cells[i]), n = {}; let all = 0;
+    for (let y = Math.max(0, Math.floor(b.y0)); y < Math.min(rows, b.y1); y += 2) for (let x = Math.max(0, Math.floor(b.x0)); x < Math.min(cols, b.x1); x += 2) if (pipXY(cells[i], x + 0.5, y + 0.5)) { all++; const v = PAINT[y * cols + x]; if (v) n[v] = (n[v] ?? 0) + 1; }
+    const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0], k = best && WARD_BRUSHES.find(w => w[0] === Number(best[0]));
+    if (k && best[1] >= all * 0.25) { painted.set(i, k[1]); kind.set(i, k[1]); } }
+  const has = k => [...painted.values()].includes(k);
+  const market = has("market") ? [...painted].filter(([, k]) => k === "market").map(([i]) => i).sort((a, b) => dC(a) - dC(b))[0] : byC.find(i => !kind.has(i)) ?? byC[0];
+  kind.set(market, "market");
   // the docks: every ward on the water; the castle: on the edge, away from the docks (on the highest ground, where there is a hill)
-  if (sea) for (const i of city) if (onSea(i)) kind.set(i, "docks");
+  if (sea) for (const i of city) if (onSea(i) && !painted.has(i) && i !== market) kind.set(i, "docks");
   const free = () => city.filter(i => !kind.has(i));
   const far = (i, from) => Math.hypot(cen(i).x - from.x, cen(i).y - from.y);
   const onCliff = i => cells[i].some(p => p.t === -2);
   // up on the high ground above the cliff, over the middle of the city, with a road climbing to it (in the mountains always, else most times)
   let hiCastle = null;
-  if (cliff && (climate === "mountain" || R() < 0.7)) { const foot = city.filter(onCliff).sort((a, b) => Math.hypot(cen(a).x - cx, cen(a).y - cy) - Math.hypot(cen(b).x - cx, cen(b).y - cy))[0];
+  if (cliff && !has("castle") && (climate === "mountain" || R() < 0.7)) { const foot = city.filter(onCliff).sort((a, b) => Math.hypot(cen(a).x - cx, cen(a).y - cy) - Math.hypot(cen(b).x - cx, cen(b).y - cy))[0];
     if (foot != null) { const C0 = cells[foot], ci = C0.findIndex(p => p.t === -2), A = C0[(ci + C0.length - 1) % C0.length], B = C0[ci]; // (the cliff side runs from A to B)
       const fx = (A.x + B.x) / 2, fy = (A.y + B.y) / 2, kx = fx - cliff.ux * 46, ky = fy - cliff.uy * 46, r = 24;
       if (kx > r + 8 && ky > r + 8 && kx < W - r - 8 && ky < H - r - 8 && !wet(kx, ky)) {
         const poly = Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * 6.283 + 0.39, rr = r * (0.85 + R() * 0.25); return { x: kx + Math.cos(a) * rr * 1.25, y: ky + Math.sin(a) * rr, t: "street" }; });
         hiCastle = { poly, foot, fx, fy, kx, ky }; } } }
-  const castle = hiCastle ? null : free().filter(onEdge).sort((a, b) => (cliff ? onCliff(b) - onCliff(a) : 0) || (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : R() - 0.5))[0];
+  const castle = has("castle") ? [...painted].find(([, k]) => k === "castle")[0] : hiCastle ? null : free().filter(onEdge).sort((a, b) => (cliff ? onCliff(b) - onCliff(a) : 0) || (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : R() - 0.5))[0];
   if (castle != null) kind.set(castle, "castle");
   if (hiCastle && !kind.has(hiCastle.foot)) kind.set(hiCastle.foot, "noble");
   const castleC = castle != null ? cen(castle) : hiCastle ? { x: hiCastle.fx, y: hiCastle.fy } : { x: cx, y: cy };
   // the rich round the castle; the temples by the market; the trades between the market and the docks or gates; the poor at the
   // edge by the docks; the dead and the fields at the edge, away from the market
   for (const j of castle != null ? nbs(castle) : hiCastle ? nbs(hiCastle.foot) : []) if (isIn(j) && !kind.has(j) && R() < 0.8) kind.set(j, "noble");
-  const tc = free().filter(i => nbs(market).includes(i)).sort(() => R() - 0.5)[0]; if (tc != null) kind.set(tc, "temple");
+  const tc = has("temple") ? null : free().filter(i => nbs(market).includes(i)).sort(() => R() - 0.5)[0]; if (tc != null) kind.set(tc, "temple");
   const edgeFree = () => free().filter(onEdge).sort((a, b) => far(b, castleC) - far(a, castleC));
-  const dead = edgeFree().filter(i => !onSea(i))[0]; if (dead != null) kind.set(dead, "dead");
-  const nf = city.length > 26 ? 2 : 1; for (const i of edgeFree().filter(i => far(i, cen(market)) > rx * 0.55).slice(0, nf)) kind.set(i, "fields");
+  const dead = has("dead") ? null : edgeFree().filter(i => !onSea(i))[0]; if (dead != null) kind.set(dead, "dead");
+  const nf = has("fields") ? 0 : city.length > 26 ? 2 : 1; for (const i of edgeFree().filter(i => far(i, cen(market)) > rx * 0.55).slice(0, nf)) kind.set(i, "fields");
   for (const i of free()) { const d = dC(i), dk = sea ? Math.min(...city.filter(j => kind.get(j) === "docks").map(j => Math.hypot(cen(j).x - cen(i).x, cen(j).y - cen(i).y)), 1e9) : 1e9;
     kind.set(i, dk < 70 ? (R() < 0.6 ? "poor" : "trades") : d < 0.45 ? (R() < 0.5 ? "trades" : "homes") : onEdge(i) ? (R() < 0.55 ? "poor" : "homes") : R() < 0.4 ? "trades" : "homes"); }
   // ---- a river: along the ward edges from the wall on one side to the wall (or the sea) on the other ----
@@ -240,6 +252,8 @@ export function makeCity(seed, o = {}, TB = null) {
   // ---- each ward cut into blocks ----
   const sideKind = (i, p, q) => eOf(vtx(p), vtx(q))?.kind ?? "wall";
   const blocks = [], plazas = [], greens = [], closes = [];
+  const streets = ["organic", "mixed", "grid"].includes(o.streets) ? o.streets : "mixed", crowd = CROWD[o.crowd] ?? CROWD.usual;
+  const gridDir = (() => { const a = (R() - 0.5) * 0.5; return { x: Math.cos(a), y: Math.sin(a) }; })();
   const tagOf = (i, C, a) => sideKind(i, C[a], C[(a + 1) % C.length]);
   const wardPoly = i => cells[i].map((p, a) => ({ x: p.x, y: p.y, t: tagOf(i, cells[i], a) }));
   // (a side on the wall: the wall's own width and the street inside it)
@@ -247,7 +261,7 @@ export function makeCity(seed, o = {}, TB = null) {
   const split = (P, amax, grid, dir, depth, out, BR) => {
     const A = Math.abs(area(P));
     if (A <= amax || depth > 12) { out.push(P); return; }
-    let d = grid ? dir : longWay(P); if (!grid) { const a = Math.atan2(d.y, d.x) + (BR() - 0.5) * 0.5; d = { x: Math.cos(a), y: Math.sin(a) }; }
+    let d = grid ? dir : longWay(P); if (!grid) { const a = Math.atan2(d.y, d.x) + (BR() - 0.5) * (streets === "organic" ? 0.9 : 0.5); d = { x: Math.cos(a), y: Math.sin(a) }; }
     const along = spanAlong(P, d.x, d.y), across = spanAlong(P, -d.y, d.x);
     if (grid && across > along * 1.6) d = { x: -d.y, y: d.x }; // (a ruled ward is cut both ways)
     const c = centroid(P), f = (BR() - 0.5) * 0.3 * spanAlong(P, d.x, d.y);
@@ -277,8 +291,10 @@ export function makeCity(seed, o = {}, TB = null) {
       const c = centroid(inner), q = inner.map(p => ({ x: c.x + (p.x - c.x) * 0.38, y: c.y + (p.y - c.y) * 0.38, t: "street" }));
       closes.push({ kind: "temple", ward: i, poly: q }); pieces = ringAround(inner, q, "street");
     }
-    const dir = longWay(inner), cut0 = [];
-    for (const pc of pieces) split(pc, spec.amax, !!spec.grid, dir, 0, cut0, BR);
+    // (street style: planned, every ward ruled one way across the whole city; winding, none; mixed, the trades wards ruled)
+    const ruled = streets === "grid" ? K !== "fields" : streets === "organic" ? false : !!spec.grid;
+    const dir = streets === "grid" ? gridDir : longWay(inner), cut0 = [];
+    for (const pc of pieces) split(pc, spec.amax * crowd.amax, ruled, dir, 0, cut0, BR);
     for (const b of cut0) { const bi = inset(b, t => (t === "plaza" ? 0 : half(t))); if (!bi) continue; const a = Math.abs(area(bi));
       if (a < 30) { if (K !== "fields") greens.push({ ward: i, poly: bi, kind: "yard" }); continue; }
       blocks.push({ ward: i, kind: K === "fields" && a > 400 ? "field" : K, poly: bi });
@@ -494,7 +510,7 @@ export function makeCity(seed, o = {}, TB = null) {
       const bb = bbox(B.poly); for (let k = 0; k < A / 40; k++) { const x = bb.x0 + HR() * (bb.x1 - bb.x0), y = bb.y0 + HR() * (bb.y1 - bb.y0); if (pipXY(B.poly, x, y) && !houses.some(q => q.bi === bi && sat({ x, y, ux: 1, uy: 0, w: 3, d: 3 }, q))) props.push({ x, y, k: "tree", r: 1.2 + HR() * 1.4 }); }
       return;
     }
-    const L = { ...(LOOK[B.kind] ?? LOOK.homes), kind: B.kind };
+    const L0 = LOOK[B.kind] ?? LOOK.homes, L = { ...L0, kind: B.kind, gap: crowd.gap < 0 ? L0.gap * 0.2 : L0.gap + crowd.gap, rings: Math.max(0, L0.rings + crowd.rings), inner: crowd.rings < 0 && L0.inner === "yard" ? "garden" : L0.inner };
     let P = B.poly, ring = 0;
     gardens.push({ poly: P, kind: L.inner });
     while (P && ring <= L.rings) { const d = rows1(P, L, HR, houses, bi); if (!d) break; P = inset(P, () => d + (ring === 0 ? 0.8 : 0.3)); ring++; if (P && Math.abs(area(P)) < 20) break; }
