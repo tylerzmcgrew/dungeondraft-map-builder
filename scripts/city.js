@@ -10,6 +10,7 @@
  * Units are squares of 5 feet, as in town.js. makeCity() only plans (no canvas: it runs in tests); paintCity() draws.
  */
 import { hash01, shuffled } from "./layout.js";
+import { tl } from "./text.js";
 
 export const GRAND = { cols: 560, rows: 420 };
 
@@ -18,17 +19,19 @@ export const GRAND = { cols: 560, rows: 420 };
 export const WARD_BRUSHES = [[11, "market", "#c9c3b4"], [12, "castle", "#8a8fa0"], [13, "temple", "#d8d0f0"], [14, "noble", "#e8c35a"], [15, "trades", "#c07a40"], [16, "docks", "#5a8aa8"], [17, "poor", "#8a5a3c"], [18, "homes", "#d08a6a"], [19, "dead", "#6a8a5a"], [20, "fields", "#a8c860"]];
 /** How crowded a grand city is: its blocks' size, the gaps between houses, how many rows deep the houses go. */
 const CROWD = { roomy: { amax: 0.8, gap: 0.18, rings: -1 }, usual: { amax: 1, gap: 0, rings: 0 }, packed: { amax: 1.3, gap: -1, rings: 2 } };
+const D = d => tl(`Map.Dir.${d}`, d); // North, Upper, First...
+const ROAD_NAMES = { Coast: "Coast Road", Salt: "Salt Road", Quarry: "Quarry Road", Hill: "Hill Road", River: "River Road", Mill: "Mill Road", Drovers: "Drovers' Road", Market: "Market Road", Pilgrims: "Pilgrims' Way", Old: "Old Road", Wool: "Wool Road", Forest: "Forest Road" };
 export const WARD_KINDS = {
-  market: { name: "Market Ward", amax: 950 },
-  castle: { name: "Castle Ward", amax: 1000 },
-  temple: { name: "Temple Ward", amax: 1000 },
-  noble: { name: "Noble Ward", amax: 1300 },
-  trades: { name: "Trades Ward", amax: 1200, grid: true },
-  docks: { name: "Dock Ward", amax: 1100 },
-  poor: { name: "Poor Ward", amax: 650 },
-  homes: { name: "Ward", amax: 1100 },
-  dead: { name: "Cemetery Ward" },
-  fields: { name: "Field Ward", amax: 2600 }
+  market: { name: "Market Ward", brush: "Market", amax: 950 },
+  castle: { name: "Castle Ward", brush: "Castle", amax: 1000 },
+  temple: { name: "Temple Ward", brush: "Temple", amax: 1000 },
+  noble: { name: "Noble Ward", brush: "Noble", amax: 1300 },
+  trades: { name: "Trades Ward", brush: "Trades", amax: 1200, grid: true },
+  docks: { name: "Dock Ward", brush: "Dock", amax: 1100 },
+  poor: { name: "Poor Ward", brush: "Poor", amax: 650 },
+  homes: { name: "Ward", brush: "Houses", amax: 1100 },
+  dead: { name: "Cemetery Ward", brush: "Cemetery" },
+  fields: { name: "Field Ward", brush: "Field", amax: 2600 }
 };
 
 function rng(seed) {
@@ -314,23 +317,23 @@ export function makeCity(seed, o = {}, TB = null) {
   }
   // the same name twice: told apart by where they are ("North Ward", "Poor Ward" and "South Poor Ward")
   const count = {}; for (const w of wards) count[w.name] = (count[w.name] ?? 0) + 1;
-  for (const w of wards) { if (w.kind === "homes") w.name = `${dirName(w.x, w.y)} Ward`; else if (count[w.name] > 1) w.name = `${dirName(w.x, w.y)} ${w.name}`; }
+  for (const w of wards) { if (w.kind === "homes") w.name = tl("Map.DirWard", "{dir} Ward", { dir: D(dirName(w.x, w.y)) }); else if (count[w.name] > 1) w.name = tl("Map.DirName", "{dir} {name}", { dir: D(dirName(w.x, w.y)), name: w.name }); }
   // still the same name (two in the same part of the city): named by where each lies from the others of that name
   const groups = {}; for (const w of wards) (groups[w.name] ??= []).push(w);
   for (const [nm, G] of Object.entries(groups)) { if (G.length < 2) continue; const base = WARD_KINDS[G[0].kind].name, mx = G.reduce((a, w) => a + w.x, 0) / G.length, my = G.reduce((a, w) => a + w.y, 0) / G.length;
     const wide = Math.max(...G.map(w => Math.abs(w.x - mx))) >= Math.max(...G.map(w => Math.abs(w.y - my)));
     const tags = G.length === 2 ? (wide ? ["West", "East"] : ["Upper", "Lower"]) : ["First", "Second", "Third", "Fourth", "Fifth"];
-    [...G].sort((a, b) => (wide ? a.x - b.x : a.y - b.y)).forEach((w, k) => { w.name = G[0].kind === "homes" ? `${tags[k]} ${nm}` : `${tags[k]} ${base}`; }); }
+    [...G].sort((a, b) => (wide ? a.x - b.x : a.y - b.y)).forEach((w, k) => { w.name = tl("Map.DirName", "{dir} {name}", { dir: D(tags[k]), name: G[0].kind === "homes" ? nm : base }); }); }
   const c2 = {}; for (const w of wards) c2[w.name] = (c2[w.name] ?? 0) + 1; const k2 = {};
-  for (const w of wards) if (c2[w.name] > 1) { k2[w.name] = (k2[w.name] ?? 0) + 1; if (k2[w.name] > 1) w.name = `${w.name} ${k2[w.name]}`; }
+  for (const w of wards) if (c2[w.name] > 1) { k2[w.name] = (k2[w.name] ?? 0) + 1; if (k2[w.name] > 1) w.name = tl("Map.Numbered", "{name} {n}", { name: w.name, n: k2[w.name] }); }
   // ---- the wall: every ward edge on the outside, towers at the corners, a gatehouse at each gate; roads out from the gates ----
   const wallSegs = [...E.values()].filter(e => e.kind === "wall").map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } }));
   const towers = walled ? wallV.filter(v => !gates.some(g => g.v === v)).map(v => ({ x: v.x, y: v.y, r: 3.2 })) : [];
   const roadsOut = gates.map(g => { const RR = rng(`${seed}:road:${g.dir}`), o = [{ x: g.v.x, y: g.v.y }]; let x = g.v.x, y = g.v.y, a = Math.atan2(g.v.y - cy, g.v.x - cx);
     for (let k = 0; k < 80 && x > -10 && y > -10 && x < W + 10 && y < H + 10; k++) { a += (RR() - 0.5) * 0.22; x += Math.cos(a) * 12; y += Math.sin(a) * 12; if (wet(x, y) || high(x, y)) break; o.push({ x, y }); } return { pts: o, w: 5, gate: g.dir }; });
   { // each road out named, from a list of plain names (a road's way, or what lies along it)
-    const NR = rng(`${seed}:roadnames`), pool = [...(sea ? ["Coast Road", "Salt Road"] : []), ...(cliff ? ["Quarry Road", "Hill Road"] : []), ...(river ? ["River Road", "Mill Road"] : []), "Drovers' Road", "Market Road", "Pilgrims' Way", "Old Road", "Wool Road", "Forest Road"]; pool.splice(0, pool.length, ...shuffled(pool, NR));
-    roadsOut.forEach((r, k) => { r.name = NR() < 0.45 || !pool.length ? `${r.gate} Road` : pool.pop(); }); }
+    const NR = rng(`${seed}:roadnames`), pool = [...(sea ? ["Coast", "Salt"] : []), ...(cliff ? ["Quarry", "Hill"] : []), ...(river ? ["River", "Mill"] : []), "Drovers", "Market", "Pilgrims", "Old", "Wool", "Forest"]; pool.splice(0, pool.length, ...shuffled(pool, NR));
+    roadsOut.forEach((r, k) => { r.name = NR() < 0.45 || !pool.length ? tl("Map.DirRoad", "{dir} Road", { dir: D(r.gate) }) : tl(`Map.Road.${pool.at(-1)}`, ROAD_NAMES[pool.pop()]); }); }
   // ---- outside: fields along the roads and round the wall, woods further out ----
   const fields = [], FR = rng(`${seed}:fields`);
   // the desert: an oasis outside the city when there is no other water; fields only near water there
@@ -426,13 +429,13 @@ export function makeCity(seed, o = {}, TB = null) {
       const L = pool(spec.type, best.rooms, spec.floors ?? TB.townMustOf(spec.type).floors); L.splice(L.indexOf(L.find(q => q.seed === c.seed)), 1);
       const roofStyle = ROOFS ? PR.pick(ROOFS) : spec.type === "temple" || spec.type === "keep" || spec.type === "manor" || spec.type === "townhall" ? "shingle" : PR.pick(["tile", "tile", "shingle", "shake"]);
       const b = { id: buildings.length, type: spec.type, label: spec.label ?? TB.TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: best.rooms, floors: spec.floors ?? TB.townMustOf(spec.type).floors,
-        basements: TB.cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle, x, y, w: c.w, h: c.h, ox: x - c.x0, oy: y - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want, important: true };
+        basements: TB.cellars(spec.type), ...(spec.tag ? { tag: spec.tag } : {}), seed: c.seed, mirror: c.mirror, roofStyle, x, y, w: c.w, h: c.h, ox: x - c.x0, oy: y - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want, important: true };
       buildings.push(b); return b;
     };
     // the castle's keep in its bailey, the great temple in its close
     for (const cl of closes) {
-      if (cl.kind === "castle") cl.b = fit({ type: "keep", label: "Castle keep", floors: 3 }, cl.poly, [3], centroid(cl.poly));
-      if (cl.kind === "temple") cl.b = fit({ type: "temple", label: "Great Temple", floors: 1 }, cl.poly, [3, 1], centroid(cl.poly));
+      if (cl.kind === "castle") cl.b = fit({ type: "keep", label: tl("Map.CastleKeep", "Castle keep"), tag: "keep", floors: 3 }, cl.poly, [3], centroid(cl.poly));
+      if (cl.kind === "temple") cl.b = fit({ type: "temple", label: tl("Map.GreatTemple", "Great Temple"), tag: "great", floors: 1 }, cl.poly, [3, 1], centroid(cl.poly));
     }
     // then what the city always has (the town builder's list), each where it belongs
     const plazaC = plazas.map(p => centroid(p.poly)), gateP = gates.map(g => ({ x: g.v.x, y: g.v.y })), avP = avenues.flat();
@@ -529,16 +532,16 @@ export function makeCity(seed, o = {}, TB = null) {
   // ---- names on the map ----
   for (const w of wards) for (let k = 0; k < 40 && wet(w.x, w.y); k++) { const d = Math.hypot(cx - w.x, cy - w.y) || 1; w.x += ((cx - w.x) / d) * 4; w.y += ((cy - w.y) / d) * 4; } // (a name on land, not out on the harbour)
   const places = wards.map(w => ({ x: w.x, y: w.y, text: w.name, kind: "ward" }));
-  for (const g of gates) places.push({ x: g.v.x, y: g.v.y, text: `${g.dir} Gate`, kind: "gate" });
-  for (const b of bridges) places.push({ x: b.x, y: b.y - 6, text: "Bridge", kind: "bridge" });
+  for (const g of gates) places.push({ x: g.v.x, y: g.v.y, text: tl("Map.CityGate", "{dir} Gate", { dir: D(g.dir) }), kind: "gate" });
+  for (const b of bridges) places.push({ x: b.x, y: b.y - 6, text: tl("Map.Bridge", "Bridge"), kind: "bridge" });
   for (const r of roadsOut) { const q = r.pts[Math.min(r.pts.length - 1, 4)]; if (r.pts.length > 3 && q.x > 20 && q.y > 8 && q.x < W - 20 && q.y < H - 8) places.push({ x: q.x, y: q.y, text: r.name, kind: "road" }); }
-  if (breakwater) places.push({ x: breakwater.light.x, y: breakwater.light.y + sea.side * 9, text: "Lighthouse", kind: "lighthouse" });
-  if (piers.length) { const px = piers.reduce((a, p) => a + p.x2, 0) / piers.length, py = piers.reduce((a, p) => a + p.y2, 0) / piers.length; places.push({ x: px, y: py + sea.side * 14, text: "The Harbour", kind: "harbour" }); }
-  for (const p of plazas) { const c = centroid(p.poly); places.push({ x: c.x, y: c.y + 6, text: "The Market", kind: "market" }); }
-  for (const c of closes) if (c.kind !== "dead" && !c.b) { const q = centroid(c.poly); places.push({ x: q.x, y: q.y + 4, text: c.kind === "castle" ? "Castle" : "Great Temple", kind: c.kind }); }
+  if (breakwater) places.push({ x: breakwater.light.x, y: breakwater.light.y + sea.side * 9, text: tl("Map.Lighthouse", "Lighthouse"), kind: "lighthouse" });
+  if (piers.length) { const px = piers.reduce((a, p) => a + p.x2, 0) / piers.length, py = piers.reduce((a, p) => a + p.y2, 0) / piers.length; places.push({ x: px, y: py + sea.side * 14, text: tl("Map.Harbour", "The Harbour"), kind: "harbour" }); }
+  for (const p of plazas) { const c = centroid(p.poly); places.push({ x: c.x, y: c.y + 6, text: tl("Map.TheMarket", "The Market"), kind: "market" }); }
+  for (const c of closes) if (c.kind !== "dead" && !c.b) { const q = centroid(c.poly); places.push({ x: q.x, y: q.y + 4, text: c.kind === "castle" ? tl("Map.Castle", "Castle") : tl("Map.GreatTemple", "Great Temple"), kind: c.kind }); }
   for (const b of buildings) places.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
   { const n = {}, k = {}; for (const p of places) if (p.kind === "building") n[p.text] = (n[p.text] ?? 0) + 1; // ("Inn 1", "Inn 2": each can be told apart)
-    for (const p of places) if (p.kind === "building" && n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = `${p.text} ${k[p.text]}`; } }
+    for (const p of places) if (p.kind === "building" && n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = tl("Map.Numbered", "{name} {n}", { name: p.text, n: k[p.text] }); } }
   // a ward's name above its square, castle or temple, so the two names do not sit on each other
   for (const w of wards) if (["market", "castle", "temple"].includes(w.kind)) { w.y -= 22; places.find(p => p.text === w.name).y = w.y; }
   const cityPolys = city.map(i => cells[i]);
@@ -629,8 +632,8 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
       for (let y = bb.y0 + 3; y < bb.y1; y += 3.2) for (let x = bb.x0 + 3; x < bb.x1; x += 2.6) { if (RR() < 0.025) { g.fillStyle = "#7a7c80"; g.fillRect(x - 1.4, y - 1, 2.8, 2.2); g.fillStyle = "#9a9ca0"; g.fillRect(x - 1.4, y - 1, 2.8, 0.7); } else if (RR() < 0.12) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.3); g.fill(); } else if (RR() < 0.8) { g.fillStyle = "#c9c4b8"; g.fillRect(x - 0.5, y - 0.35, 1, 0.7); } }
       g.restore(); continue; }
     if (c.kind === "castle") { roundPath(g, c.poly, 1); g.fillStyle = "#b4a688"; g.fill(); g.strokeStyle = "#86827a"; g.lineWidth = 2.4; g.stroke();
-      const q = centroid(c.poly); if (!(C.buildings ?? []).some(b => b.label === "Castle keep")) { g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); } for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
-    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); if (!(C.buildings ?? []).some(b => b.label === "Great Temple")) { const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); } }
+      const q = centroid(c.poly); if (!(C.buildings ?? []).some(b => b.tag === "keep")) { g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); } for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
+    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); if (!(C.buildings ?? []).some(b => b.tag === "great")) { const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); } }
   }
   paintHouses(g, C, P);
   for (const q of C.props ?? []) {

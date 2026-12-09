@@ -12,6 +12,7 @@
 import { makePlan, buildLayout, hash01, shuffled } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
 import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
+import { tl } from "./text.js";
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
@@ -641,7 +642,7 @@ export function makeTown(seed, o = {}) {
     const ROOFS = { desert: ["tile"], tropical: ["thatch", "thatch", "tile"], snow: ["shingle", "shake", "shake"], mountain: ["shingle", "shingle", "shake"], swamp: ["thatch", "shake"] }[climate];
     const roofStyle = ROOFS ? (spec.type === "temple" || spec.type === "keep" ? ROOFS[0] : R2.pick(ROOFS))
       : spec.type === "temple" || spec.type === "manor" || spec.type === "keep" ? "shingle" : wall ? R.pick(["tile", "tile", "tile", "shingle", "shingle", "shake", "thatch"]) : R.pick(["thatch", "thatch", "thatch", "shake", "shake", "tile"]);
-    const b = { id: buildings.length, type: spec.type, label: spec.label ?? TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle,
+    const b = { id: buildings.length, type: spec.type, label: spec.label ?? TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: spec.rooms, floors: spec.floors, basements: cellars(spec.type), ...(spec.tag ? { tag: spec.tag } : {}), seed: c.seed, mirror: c.mirror, roofStyle,
       x: bx, y: by, w: c.w, h: c.h, ox: bx - c.x0, oy: by - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want };
     buildings.push(b);
     return b;
@@ -795,7 +796,7 @@ export function makeTown(seed, o = {}) {
   }
   const wetNear = (x, y, d) => { for (let yy = y - d; yy <= y + d; yy += 2) for (let xx = x - d; xx <= x + d; xx += 2) if (at(xx, yy) === WATER) return true; return false; };
   if (big || (size === "village" && R2() < 0.4)) { // the tannery: downwind, by water if there is any
-    const tan = () => ({ type: "workshop", rooms: 4, floors: 1, label: "Tannery" });
+    const tan = () => ({ type: "workshop", rooms: 4, floors: 1, label: tl("Map.Tannery", "Tannery") });
     let done = false;
     for (const needWet of [true, false]) { if (done) break;
       zone = (x, y) => { const d = dIn(x, y); return d < -Math.max(3, lenOut - 2) && d > -(lenOut + 22) && (!needWet || wetNear(x, y, 10)); };
@@ -853,14 +854,14 @@ export function makeTown(seed, o = {}) {
       monastery = { x: x0, y: y0, w: mw, h: mh, gate, front: best.want };
       // the chapel against the far wall, facing the gate; the dormitory and a workshop along the sides, facing in
       // (best.want is the way a door on the gate's side faces; the chapel, at the far end, faces the other way: toward the gate)
-      yardPut({ type: "temple", rooms: 3, floors: 1, label: "Chapel" }, I, { S: "N", N: "S", E: "W", W: "E" }[best.want]);
+      yardPut({ type: "temple", rooms: 3, floors: 1, label: tl("Map.Chapel", "Chapel"), tag: "chapel" }, I, { S: "N", N: "S", E: "W", W: "E" }[best.want]);
       const sides = dy ? ["E", "W"] : ["S", "N"];
-      yardPut({ type: "manor", rooms: 4, floors: 2, label: "Dormitory" }, I, sides[0]) ?? yardPut({ type: "cottage", rooms: 4, floors: 2, label: "Dormitory" }, I, sides[0]);
+      yardPut({ type: "manor", rooms: 4, floors: 2, label: tl("Map.Dormitory", "Dormitory") }, I, sides[0]) ?? yardPut({ type: "cottage", rooms: 4, floors: 2, label: tl("Map.Dormitory", "Dormitory") }, I, sides[0]);
       yardPut({ type: "workshop", rooms: 3, floors: 1 }, I, sides[1]);
     }
   }
   // graves round each temple in the town: the yard behind it
-  for (const b of buildings) if (b.type === "temple" && b.label !== "Chapel") for (const y of yards) if (y.of === b.id) y.kind = "graves";
+  for (const b of buildings) if (b.type === "temple" && b.tag !== "chapel") for (const y of yards) if (y.of === b.id) y.kind = "graves";
   if (monastery) { const M = monastery; let gy = null; // and a corner of the close
     for (const [x, y] of [[M.x + 2, M.y + 2], [M.x + M.w - 9, M.y + 2], [M.x + 2, M.y + M.h - 8], [M.x + M.w - 9, M.y + M.h - 8]]) {
       let ok = true; for (let yy = y; yy < y + 6 && ok; yy++) for (let xx = x; xx < x + 7 && ok; xx++) if (at(xx, yy) !== BAILEY || (xx >= M.gate.x - 2 && xx < M.gate.x + M.gate.w + 2 && Math.abs(yy - M.gate.y) < 5)) ok = false;
@@ -911,21 +912,21 @@ export function makeTown(seed, o = {}) {
 function townPlaces({ squares, castle, wall, river, sea, buildings, ponds = [], spans = [], extras = [], monastery = null, guilds = [] }) {
   const out = [];
   for (const b of buildings) if (b.type !== "cottage") out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
-  for (const q of squares) out.push({ x: q.x + q.w / 2, y: q.y + q.h / 2, text: q.kind === "green" ? "Village green" : "Market", kind: q.kind });
-  if (castle) out.push({ x: castle.x + castle.w / 2, y: castle.y + (castle.front === "S" ? castle.h * 0.8 : castle.h * 0.2), text: "Castle", kind: "castle" });
-  if (wall) for (const g of wall.gates) out.push({ x: g.cx, y: g.cy, text: `${g.dir} gate`, kind: "gate" });
-  for (const b of river?.bridges ?? []) out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: "Bridge", kind: "bridge" });
-  if (sea) out.push({ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y + sea.quay.h / 2, text: "Quay", kind: "quay" });
-  for (const e of extras) out.push({ x: e.x, y: e.y + 3, text: e.kind === "windmill" ? "Windmill" : "Gallows", kind: e.kind });
-  if (monastery) out.push({ x: monastery.x + monastery.w / 2, y: monastery.y + 3, text: "Monastery", kind: "monastery" });
-  for (const g of guilds) out.push({ x: g.x, y: g.y, text: { smithy: "Smiths' Street", workshop: "Craftsmen's Street", alchemist: "Apothecaries' Lane" }[g.trade], kind: "street" });
-  for (const p of ponds) if (p.kind !== "marsh") out.push({ x: p.x, y: p.y, text: p.kind === "oasis" ? "Oasis" : "Lake", kind: "lake" });
+  for (const q of squares) out.push({ x: q.x + q.w / 2, y: q.y + q.h / 2, text: q.kind === "green" ? tl("Map.Green", "Village green") : tl("Map.Market", "Market"), kind: q.kind });
+  if (castle) out.push({ x: castle.x + castle.w / 2, y: castle.y + (castle.front === "S" ? castle.h * 0.8 : castle.h * 0.2), text: tl("Map.Castle", "Castle"), kind: "castle" });
+  if (wall) for (const g of wall.gates) out.push({ x: g.cx, y: g.cy, text: tl("Map.TownGate", "{dir} gate", { dir: tl(`Map.Dir.${g.dir}`, g.dir) }), kind: "gate" });
+  for (const b of river?.bridges ?? []) out.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: tl("Map.Bridge", "Bridge"), kind: "bridge" });
+  if (sea) out.push({ x: sea.quay.x + sea.quay.w / 2, y: sea.quay.y + sea.quay.h / 2, text: tl("Map.Quay", "Quay"), kind: "quay" });
+  for (const e of extras) out.push({ x: e.x, y: e.y + 3, text: e.kind === "windmill" ? tl("Map.Windmill", "Windmill") : tl("Map.Gallows", "Gallows"), kind: e.kind });
+  if (monastery) out.push({ x: monastery.x + monastery.w / 2, y: monastery.y + 3, text: tl("Map.Monastery", "Monastery"), kind: "monastery" });
+  for (const g of guilds) out.push({ x: g.x, y: g.y, text: tl(`Map.Street.${g.trade}`, { smithy: "Smiths' Street", workshop: "Craftsmen's Street", alchemist: "Apothecaries' Lane" }[g.trade]), kind: "street" });
+  for (const p of ponds) if (p.kind !== "marsh") out.push({ x: p.x, y: p.y, text: p.kind === "oasis" ? tl("Map.Oasis", "Oasis") : tl("Map.Lake", "Lake"), kind: "lake" });
   const named = []; // (one name for a bridge that is in pieces, and for bridges side by side)
   for (const b of [...spans].sort((p, q) => q.w * q.h - p.w * p.h)) { const x = b.x + b.w / 2, y = b.y + b.h / 2;
-    if (b.w * b.h < 12 || named.some(n => Math.hypot(n.x - x, n.y - y) < 16)) continue; named.push({ x, y }); out.push({ x, y, text: "Bridge", kind: "bridge" }); }
+    if (b.w * b.h < 12 || named.some(n => Math.hypot(n.x - x, n.y - y) < 16)) continue; named.push({ x, y }); out.push({ x, y, text: tl("Map.Bridge", "Bridge"), kind: "bridge" }); }
   // the same name twice gets a number ("Inn 1", "Inn 2"), so each can be told apart and renamed
   const n = {}, k = {}; for (const p of out) n[p.text] = (n[p.text] ?? 0) + 1;
-  for (const p of out) if (n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = `${p.text} ${k[p.text]}`; }
+  for (const p of out) if (n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = tl("Map.Numbered", "{name} {n}", { name: p.text, n: k[p.text] }); }
   return out;
 }
 

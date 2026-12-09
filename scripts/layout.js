@@ -15,6 +15,7 @@ export function rng(seed) {
   return next;
 }
 
+import { tl } from "./text.js";
 import { furnishRoom, roomFits, autoPurpose, PURPOSES, PURPOSE_SETS, ROLES, CUSTOM, cleanRoom, registerRooms, stairTypeFor } from "./rooms.js";
 import { STAIRS, stairGeometry } from "./stairs.js";
 import { pointInPoly, distToPoly, rayHit, nearestOnPoly, centroid, cellTouched, shapePoly, segDist, r2 } from "./geom.js";
@@ -152,17 +153,17 @@ const TYPE_OF_SET = { tavern: "inn", library: "manor", barracks: "keep", dungeon
  */
 export function cleanKit(raw) {
   const problems = [], id = String(raw?.id ?? "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 20);
-  if (!id) return { kit: null, problems: ["The kit has no id."] };
+  if (!id) return { kit: null, problems: [tl("Ai.KitNoId", "The kit has no id.")] };
   const rooms = {}, roles = {};
   for (const [k, d] of Object.entries(raw.roles ?? {})) if (/^[a-z][a-zA-Z0-9]{1,19}$/.test(k) && d) roles[k] = { name: String(d.name ?? k).slice(0, 40), words: Array.isArray(d.words) ? d.words.map(String).slice(0, 6) : [k], ...(d.clear ? { clear: Number(d.clear) || 0.8 } : {}) };
   for (const [rid, d] of Object.entries(raw.rooms ?? {})) { const r = cleanRoom(rid, d); problems.push(...r.problems); if (r.room) rooms[rid] = r.room; }
   const known = n => !!rooms[n] || (PURPOSES[n] && !CUSTOM.rooms.has(n)) || CUSTOM.rooms.has(n);
   const noStairwell = list => (Array.isArray(list) ? list : []).filter(e => (Array.isArray(e) ? e[0] : e) !== "stairwell"); // the module places the stairwell itself
-  const prog = list => (Array.isArray(list) ? list : []).slice(0, 20).map(e => Array.isArray(e) ? e : [e]).filter(([n, w]) => { const ok = known(n) && (w === undefined || /^(front|back|any|near:[a-zA-Z0-9]+)$/.test(w)); if (!ok) problems.push(`The building plan names a room that does not exist: "${n}".`); return ok; }).map(([n, w, big]) => big ? [n, w ?? "any", 1] : [n, w ?? "any"]);
+  const prog = list => (Array.isArray(list) ? list : []).slice(0, 20).map(e => Array.isArray(e) ? e : [e]).filter(([n, w]) => { const ok = known(n) && (w === undefined || /^(front|back|any|near:[a-zA-Z0-9]+)$/.test(w)); if (!ok) problems.push(tl("Ai.NoSuchRoom", "The building plan names a room that does not exist: \"{room}\".", { room: n })); return ok; }).map(([n, w, big]) => big ? [n, w ?? "any", 1] : [n, w ?? "any"]);
   const bd = raw.building ?? {}, ground = prog(noStairwell(bd.ground)), upper = prog(noStairwell(bd.upper));
   const fill = list => noStairwell(list).filter(known).slice(0, 12);
   // a kit made by hand may use only the room types there are already, as long as it says which rooms the building has
-  if (!Object.keys(rooms).length && !ground.length) return { kit: null, problems: [...problems, "None of the new room types were usable."] };
+  if (!Object.keys(rooms).length && !ground.length) return { kit: null, problems: [...problems, tl("Ai.NoRoomTypesUsable", "None of the new room types were usable.")] };
   const own = Object.keys(rooms).length ? Object.keys(rooms) : [...new Set(ground.map(e => e[0]))];
   const kit = { id, name: String(raw.name ?? id).slice(0, 40), roles, rooms, building: { ground: ground.length ? ground : own.map(n => [n, "any"]), upper, fillers: fill(bd.fillers).length ? fill(bd.fillers) : own, upfill: fill(bd.upfill) }, ...(raw.hand ? { hand: true } : {}) };
   return { kit, problems };

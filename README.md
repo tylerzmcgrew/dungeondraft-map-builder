@@ -101,6 +101,12 @@ A walled city on a river, from the Town and City Builder, and a desert town on a
 
 ![A desert town on a bay](docs/town-desert.jpg)
 
+## Translations
+
+All the module's text is in [`lang/en.json`](lang/en.json). To translate it, copy that file (for example to `lang/de.json`), translate the text on the right of each line (keep the words in `{braces}` and any `<b>` tags as they are), and open a pull request or an issue with the file.
+
+The names it writes on maps (wards, gates, roads, the kinds of building, room names in the GM notes) come from the same file, so a map is labelled in the language of the GM who makes it. The bundle sent to an AI under Design with AI stays in English, and so do the names of the module's own stair pictures.
+
 ## Support
 
 Open an issue at <https://github.com/tylerzmcgrew/dungeondraft-map-builder/issues> with your Foundry version, active modules and any console (F12) errors.

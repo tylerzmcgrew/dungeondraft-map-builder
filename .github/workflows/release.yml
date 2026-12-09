@@ -30,7 +30,7 @@ jobs:
           cat module.json
 
       - name: Build dungeondraft-map-builder.zip
-        run: zip -r dungeondraft-map-builder.zip module.json scripts styles assets README.md LICENSE CHANGELOG.md
+        run: zip -r dungeondraft-map-builder.zip module.json scripts styles assets lang README.md LICENSE CHANGELOG.md
 
       - name: Upload release assets
         uses: softprops/action-gh-release@v2

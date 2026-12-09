@@ -17,6 +17,7 @@
 - Fixed: a cave level under a building now and then had a passage pinched shut where it left a cave (about 1 in 150).
 - Fixed: the path out to a monastery's gate could run through a house outside the town.
 - `tools/check.mjs` checks dungeons, buildings, towns and grand cities offline (sealed rooms, stray walls, doors onto streets, buildings on their own ground); GitHub runs it on every push.
+- All the text is now in a language file (`lang/en.json`), so Map Builder can be translated: the windows, messages, room notes, and the names it writes on maps (wards, gates, roads, the kinds of building). Names on a map are in the language of the GM who makes it. Nothing looks different in English, and maps are the same as before for the same seed.
 
 ## 0.41.0
 - Towns are no longer square. Choose a shape, or let the size choose one: a crossroads (an oval town where two roads meet), a long street, houses round a big green, a planned grid, a ring town (rings of streets round the market, with streets out to the wall like the spokes of a wheel), or a hilltop with the castle on the hill and the market below it. The town wall follows the shape of the town.

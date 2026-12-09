@@ -4,6 +4,7 @@
  * 2. You paste it into an AI, which answers with a small JSON file.
  * 3. applyAnswer() checks every name in that answer against your real assets and turns it into a theme and a starting point.
  */
+import { tl } from "./text.js";
 import { BUILDING_TYPES, SLOT_KINDS, cleanKit, registerKit } from "./layout.js";
 import { PURPOSES, ROLES } from "./rooms.js";
 import { ROOF_STYLES } from "./bake.js";
@@ -173,19 +174,19 @@ function looseJSON(src) {
     out += c;
   }
   out = out.replace(/,(\s*[}\]])/g, "$1");
-  try { return JSON.parse(out); } catch (e) { throw new Error(`The AI's answer is not valid JSON (${e.message}). Ask it to send the JSON again.`); }
+  try { return JSON.parse(out); } catch (e) { throw new Error(tl("Ai.NotValidJson", "The AI's answer is not valid JSON ({error}). Ask it to send the JSON again.", { error: e.message })); }
 }
 
 /** Find the JSON object in whatever the AI wrote (code fences, chatter before and after). */
 export function parseAnswer(text) {
-  const t = String(text ?? ""); const start = t.indexOf("{"); if (start < 0) throw new Error("There is no JSON in that text.");
+  const t = String(text ?? ""); const start = t.indexOf("{"); if (start < 0) throw new Error(tl("Ai.NoJson", "There is no JSON in that text."));
   let depth = 0, inStr = false, esc = false;
   for (let i = start; i < t.length; i++) {
     const c = t[i];
     if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
-    if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { const o = looseJSON(t.slice(start, i + 1)); if (o.format !== FORMAT) throw new Error(`This is not a ${FORMAT} answer (its "format" is ${o.format ? `"${o.format}"` : "missing"}). Paste the whole answer, or ask the AI to follow the answer format in the bundle.`); return o; }
+    if (c === '"') inStr = true; else if (c === "{") depth++; else if (c === "}" && --depth === 0) { const o = looseJSON(t.slice(start, i + 1)); if (o.format !== FORMAT) throw new Error(tl("Ai.WrongFormat", "This is not a {want} answer (its \"format\" is {got}). Paste the whole answer, or ask the AI to follow the answer format in the bundle.", { want: FORMAT, got: o.format ? `"${o.format}"` : tl("Ai.Missing2", "missing") })); return o; }
   }
-  throw new Error("The JSON in that text is cut off. Ask the AI to continue and paste the whole answer.");
+  throw new Error(tl("Ai.CutOff", "The JSON in that text is cut off. Ask the AI to continue and paste the whole answer."));
 }
 
 const tokens = s => new Set(norm(s).split(" ").filter(Boolean));
@@ -206,33 +207,33 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
   const kitRes = ans.kit ? cleanKit(ans.kit) : null;
   if (kitRes?.kit) registerKit(kitRes.kit);
   const find = matcher(items), report = { exact: 0, close: [], missing: [], dropped: [], notes: [] };
-  const get = (name, cats, where) => { const r = find(String(name ?? ""), cats); if (!r) { report.missing.push(`${where}: "${name}"`); return null; } if (r.how === "close") report.close.push(`${where}: "${name}" became "${r.item.name}"`); else report.exact++; return r.item; };
-  if (kitRes) { report.notes.push(...kitRes.problems); if (kitRes.kit) report.notes.push(`New room types: ${Object.values(kitRes.kit.rooms).map(r => r.name).join(", ")}.`); }
+  const get = (name, cats, where) => { const r = find(String(name ?? ""), cats); if (!r) { report.missing.push(`${where}: "${name}"`); return null; } if (r.how === "close") report.close.push(tl("Ai.Became", "{where}: \"{name}\" became \"{found}\"", { where, name, found: r.item.name })); else report.exact++; return r.item; };
+  if (kitRes) { report.notes.push(...kitRes.problems); if (kitRes.kit) report.notes.push(tl("Ai.NewRoomTypes", "New room types: {names}.", { names: Object.values(kitRes.kit.rooms).map(r => r.name).join(", ") })); }
   const look = {};
   for (const [key, cat, as] of [["floor", "patterns", "room"], ["corridor", "patterns", "corridor"], ["wall", "walls", "wall"]]) { const n = ans.look?.[key]; if (n) { const it = get(n, [cat], `look ${key}`); if (it) look[as] = toPayload(it); } }
   if (!look.corridor && look.room) look.corridor = look.room;
   const assigns = [];
   for (const [kind, names] of Object.entries(ans.kinds ?? {})) {
-    if (!SLOT_KINDS[kind]) { report.notes.push(`Unknown kind "${kind}" was skipped.`); continue; }
+    if (!SLOT_KINDS[kind]) { report.notes.push(tl("Ai.UnknownKind", "Unknown kind \"{kind}\" was skipped.", { kind })); continue; }
     let found = (Array.isArray(names) ? names : []).slice(0, 8).map(n => get(n, ["objects"], kind)).filter(Boolean);
     const ranked = found.filter(i => profileOf(profiles, i.packSlug).rank >= minRank);
-    if (ranked.length < found.length) report.dropped.push(`${kind}: ${found.length - ranked.length} asset(s) from packs ranked below ${minRank}`);
+    if (ranked.length < found.length) report.dropped.push(tl("Ai.RankedBelow", "{kind}: {n} asset(s) from packs ranked below {rank}", { kind, n: found.length - ranked.length, rank: minRank }));
     found = ranked.length ? ranked : found;
     const top = Math.max(0, ...found.map(i => profileOf(profiles, i.packSlug).rank));
     const keep = found.filter(i => profileOf(profiles, i.packSlug).rank >= top - 1); // do not mix the best art with the worst
-    if (keep.length < found.length && keep.length) report.dropped.push(`${kind}: ${found.length - keep.length} asset(s) from a much lower-ranked pack`);
+    if (keep.length < found.length && keep.length) report.dropped.push(tl("Ai.LowerRanked", "{kind}: {n} asset(s) from a much lower-ranked pack", { kind, n: found.length - keep.length }));
     const use = keep.length ? keep : found;
     if (use.length) assigns.push({ kind, chance: DEFAULT_CHANCE[kind] ?? 0.8, assets: use.map(toPayload) });
   }
   const b = ans.building ?? {}, size = SIZE_MAP[b.size] ?? SIZE_MAP.medium;
-  const fix = (what, v, used) => { if (v !== undefined && v !== null && String(v) !== String(used)) report.notes.push(`${what} "${v}" is not possible, so it is ${used}.`); };
+  const fix = (what, v, used) => { if (v !== undefined && v !== null && String(v) !== String(used)) report.notes.push(tl("Ai.NotPossible", "{what} \"{value}\" is not possible, so it is {used}.", { what: tl(`Ai.Field.${what.replace(/ /g, "")}`, what), value: v, used })); };
   const ROOF_ALIAS = { slate: "shingle", shingles: "shingle", clay: "tile", tiles: "tile", wood: "shake", wooden: "shake", shakes: "shake" };
   if (b.roofStyle && !ROOF_STYLES[b.roofStyle] && ROOF_ALIAS[String(b.roofStyle).toLowerCase()]) b.roofStyle = ROOF_ALIAS[String(b.roofStyle).toLowerCase()];
   if (typeof b.windows === "string" && ["none", "few", "some", "many"].includes(b.windows.trim().toLowerCase())) b.windows = b.windows.trim().toLowerCase();
   const layout = ["house", "building", "dungeon"].includes(b.layout) ? b.layout : "house";
   const type = kitRes?.kit ? kitRes.kit.id : BUILDING_TYPES[b.buildingType] ? b.buildingType : "auto";
   const clamp = (v, lo, hi, d) => Math.max(lo, Math.min(hi, Math.round(Number(v)) || d));
-  const name = String(ans.name ?? "AI theme").slice(0, 60);
+  const name = String(ans.name ?? tl("Ai.DefaultName", "AI theme")).slice(0, 60);
   const opts = { layout, buildingType: layout === "dungeon" ? "auto" : type, ...size, floors: layout === "dungeon" ? 1 : clamp(b.floors, 1, 12, 1), basements: clamp(b.basements, 0, 10, 0), basementType: b.underneath === "cave" ? "cave" : "dungeon", roof: layout !== "dungeon" && !!b.roof, footprint: layout === "house" && (String(b.footprint ?? "").toLowerCase() === "round" || (b.footprint == null && (type === "tower" || /tower|spire|lighthouse|minaret/i.test(`${type} ${kitRes?.kit?.name ?? ""}`)))) ? "round" : "auto", windows: layout === "dungeon" ? "none" : ["none", "few", "some", "many"].includes(b.windows) ? b.windows : "some", roofStyle: ROOF_STYLES[b.roofStyle] ? b.roofStyle : "shingle", levels: {} };
   fix("Size", b.size, SIZE_MAP[b.size] ? b.size : "medium"); fix("Layout", b.layout, layout);
   if (!kitRes?.kit && layout !== "dungeon") fix("Building type", b.buildingType, type);
@@ -243,15 +244,15 @@ export function applyAnswer(ans, items, profiles = {}, { minRank = 1 } = {}) {
   if (opts.basements) opts.levels[-1] = { layout: opts.basementType === "cave" ? "cave" : "dungeon", type: "dungeon" };
   const theme = { name, assigns, look, doorOpts: { locked: 15, secret: 5, hallSecret: null }, ...(kitRes?.kit ? { kit: kitRes.kit } : {}) };
   const has = Object.keys(ans.kinds ?? {}).filter(k => assigns.some(a => a.kind === k)).slice(0, 6).map(k => SLOT_KINDS[k]);
-  const start = { id: "u:" + name, name, text: String(ans.description ?? "Designed with AI from your own assets.").slice(0, 160), opts, preset: "u:" + name, belowTheme: "dungeon", ai: true, has };
-  if (!assigns.length && !Object.keys(look).length) report.notes.push("None of the names in that answer match your assets, so nothing was imported. Check that you pasted the list from the same packs.");
+  const start = { id: "u:" + name, name, text: String(ans.description ?? tl("Ai.DefaultText", "Designed with AI from your own assets.")).slice(0, 160), opts, preset: "u:" + name, belowTheme: "dungeon", ai: true, has };
+  if (!assigns.length && !Object.keys(look).length) report.notes.push(tl("Ai.NothingMatched", "None of the names in that answer match your assets, so nothing was imported. Check that you pasted the list from the same packs."));
   return { theme, start, report };
 }
 
 export function reportText(r) {
-  const parts = [`${r.exact} names matched exactly.`];
-  if (r.close.length) parts.push(`Matched by closest name (check these): ${r.close.slice(0, 6).join("; ")}${r.close.length > 6 ? "…" : ""}`);
-  if (r.missing.length) parts.push(`Not found and left out: ${r.missing.slice(0, 6).join("; ")}${r.missing.length > 6 ? ` (+${r.missing.length - 6} more)` : ""}`);
-  if (r.dropped.length) parts.push(`Left out because of pack ranks: ${r.dropped.join("; ")}`);
+  const parts = [tl("Ai.Exact", "{n} names matched exactly.", { n: r.exact })];
+  if (r.close.length) parts.push(tl("Ai.Closest", "Matched by closest name (check these): {list}", { list: r.close.slice(0, 6).join("; ") + (r.close.length > 6 ? "…" : "") }));
+  if (r.missing.length) parts.push(r.missing.length > 6 ? tl("Ai.MissingMore", "Not found and left out: {list} (+{more} more)", { list: r.missing.slice(0, 6).join("; "), more: r.missing.length - 6 }) : tl("Ai.Missing", "Not found and left out: {list}", { list: r.missing.join("; ") }));
+  if (r.dropped.length) parts.push(tl("Ai.Dropped", "Left out because of pack ranks: {list}", { list: r.dropped.join("; ") }));
   return [...parts, ...r.notes].join("\n");
 }
