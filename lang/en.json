@@ -263,7 +263,16 @@
       "TownGate": "{dir} gate",
       "Windmill": "Windmill",
       "Watermill": "Watermill",
-      "Farmhouse": "Farmhouse"
+      "Farmhouse": "Farmhouse",
+      "Ship": {
+        "Deck": "Deck",
+        "MainDeck": "Main deck",
+        "Castles": "Castle decks",
+        "Quarterdeck": "Quarterdeck and forecastle",
+        "Hold": "Hold",
+        "GunDeck": "Gun deck",
+        "LowerDeck": "Lower deck"
+      }
     },
     "Notes": {
       "AnotherRoom": "another room",
@@ -403,6 +412,90 @@
       "weaver": {
         "Name": "Weaver's workshop",
         "Story": "Cloth is made here: looms by the light, a work table for cutting, shelves of thread and bundles ready to sell."
+      },
+      "longdeck": {
+        "Name": "Longship deck",
+        "Story": "One open deck: the rowers' sea chests along both sides, the mast amidships, the steering oar at the stern."
+      },
+      "waist": {
+        "Name": "Waist",
+        "Story": "The open deck amidships: the mainmast, the cargo hatch, the capstan to raise the anchor, barrels and coils of rope along the bulwarks."
+      },
+      "gunwaist": {
+        "Name": "Gun deck (open)",
+        "Story": "The open waist of a warship: guns run out on both sides, the mainmast and the capstan, gratings over the hatches."
+      },
+      "quarterdeck": {
+        "Name": "Quarterdeck",
+        "Story": "The raised deck aft, the officers' place: the ship's wheel, the mizzen mast, a gun on each side, a lantern at the stern."
+      },
+      "poop": {
+        "Name": "Sterncastle",
+        "Story": "The raised deck over the master's cabin, where the helmsman stands at the tiller with a view over the cargo."
+      },
+      "foretop": {
+        "Name": "Forecastle deck",
+        "Story": "The raised deck at the bow: the lookout's place, the foremast, coils of rope for the anchor."
+      },
+      "greatcabin": {
+        "Name": "Great cabin",
+        "Story": "The captain's cabin across the stern, under the quarterdeck: a table for his officers, his desk and charts, his cot and sea chest."
+      },
+      "mastercabin": {
+        "Name": "Master's cabin",
+        "Story": "The master's cabin in the sterncastle: a cot, a sea chest, a table with his charts, a lamp."
+      },
+      "steerage": {
+        "Name": "Steerage",
+        "Story": "Under the quarterdeck, forward of the great cabin: the chart table, the compass, the ladder up to the quarterdeck."
+      },
+      "cabins": {
+        "Name": "Officer's cabin",
+        "Story": "A small cabin for an officer, partitioned off the deck: a cot, a sea chest, a stool and a lamp."
+      },
+      "wardroom": {
+        "Name": "Wardroom",
+        "Story": "The officers' mess aft on the gun deck: a long table, their chairs, a cabinet of plate and bottles."
+      },
+      "forepeak": {
+        "Name": "Forecastle",
+        "Story": "Under the forecastle at the bow: the bosun's stores, spare sails and rope, where the crew shelter in foul weather."
+      },
+      "galley": {
+        "Name": "Galley",
+        "Story": "The ship's kitchen under the forecastle: the cook's brick firehearth and kettle, a chopping block, water casks and the day's food."
+      },
+      "berth": {
+        "Name": "Crew berth",
+        "Story": "Where the crew sleep, in hammocks slung from the beams in rows, their sea chests below, a mess table between the watches."
+      },
+      "gundeck": {
+        "Name": "Gun deck",
+        "Story": "The guns run out on both sides, their crews slinging hammocks between them and eating at tables hung between the guns."
+      },
+      "bosun": {
+        "Name": "Bosun's store",
+        "Story": "Rope, canvas, tar and tools for mending the rigging and the sails."
+      },
+      "hold": {
+        "Name": "Hold",
+        "Story": "The cargo, stowed tight on both sides of a gangway down the middle: crates, casks of water and wine, sacks of grain."
+      },
+      "breadroom": {
+        "Name": "Bread room",
+        "Story": "Ship's biscuit kept dry in sacks and bins, and the other stores the purser keeps under lock."
+      },
+      "cabletier": {
+        "Name": "Cable tier",
+        "Story": "Forward in the hold, where the great anchor cables lie coiled down, with spare rope and the bosun's stores."
+      },
+      "magazine": {
+        "Name": "Powder room",
+        "Story": "The magazine, low and aft, below the waterline: kegs of powder in racks, no flame allowed (it is lit through a window from the next room)."
+      },
+      "brig": {
+        "Name": "Brig",
+        "Story": "Where prisoners are kept in irons: a cage, a bench, a bucket."
       }
     },
     "Recipe": {
@@ -491,6 +584,36 @@
         "Has4": "Many floors",
         "Name": "Wizard tower",
         "Text": "A tall round tower: a study, library, workroom and bedroom stacked upward, with a ritual room at the top."
+      },
+      "longship": {
+        "Name": "Longship",
+        "Text": "A raider's longship: one open deck, the rowers' sea chests along both sides, a mast amidships.",
+        "Has0": "One open deck",
+        "Has1": "Rowers' chests along both sides",
+        "Has2": "Mast amidships"
+      },
+      "cog": {
+        "Name": "Cog",
+        "Text": "A one-masted trading ship: a cabin under the sterncastle, the open waist, a hold and galley below.",
+        "Has0": "Master's cabin under the sterncastle",
+        "Has1": "Open waist and cargo hatch",
+        "Has2": "Hold and galley below"
+      },
+      "carrack": {
+        "Name": "Carrack",
+        "Text": "A three-masted merchant ship: the great cabin aft, the galley forward, the crew's hammocks below and a deep hold.",
+        "Has0": "Great cabin and steerage",
+        "Has1": "Galley under the forecastle",
+        "Has2": "Crew berth and officers' cabins",
+        "Has3": "Cargo hold"
+      },
+      "galleon": {
+        "Name": "Galleon",
+        "Text": "A warship: guns along both sides on two decks, the great cabin and wardroom aft, the powder room and brig deep in the hold.",
+        "Has0": "Quarterdeck with the wheel",
+        "Has1": "Guns on two decks",
+        "Has2": "Wardroom and great cabin",
+        "Has3": "Powder room, brig and hold"
       }
     },
     "Role": {
@@ -554,7 +677,14 @@
       "wardrobe": "Wardrobes",
       "water": "Wells & fountains",
       "winerack": "Wine racks",
-      "workbench": "Workbenches"
+      "workbench": "Workbenches",
+      "mast": "Masts",
+      "cannon": "Cannons",
+      "hammock": "Hammocks",
+      "helm": "Ship's wheels",
+      "capstan": "Capstans",
+      "grating": "Hatch gratings",
+      "rope": "Rope coils"
     },
     "RoofStyle": {
       "shake": "Wooden shakes",
@@ -637,7 +767,14 @@
       "wardrobe": "Wardrobes",
       "water": "Wells & fountains",
       "winerack": "Wine racks",
-      "workbench": "Workbenches"
+      "workbench": "Workbenches",
+      "mast": "Masts",
+      "cannon": "Cannons",
+      "hammock": "Hammocks",
+      "helm": "Ship's wheels",
+      "capstan": "Capstans",
+      "grating": "Hatch gratings",
+      "rope": "Rope coils"
     },
     "StairType": {
       "auto": "Suit the building",
@@ -656,7 +793,8 @@
       "library": "Library",
       "storage": "Storage",
       "tavern": "Tavern",
-      "temple": "Temple"
+      "temple": "Temple",
+      "ship": "Ship"
     },
     "TownMust": {
       "alchemist": "Apothecary",
@@ -1397,7 +1535,10 @@
       "MarketDay": "Market day",
       "MarketDayHint": "Stalls with striped awnings and a crowd on the market (a fair round a village green), people and carts along the main road.",
       "Night": "Night",
-      "NightHint": "Moonlight over the whole map, lit windows, the inns' doors bright, lanterns on the market and at the gates, the harbour light."
+      "NightHint": "Moonlight over the whole map, lit windows, the inns' doors bright, lanterns on the market and at the gates, the harbour light.",
+      "ShipSize": "Pick the ship: each kind comes with its own decks.",
+      "Ship": "Ship",
+      "ShipDecks": "{n} decks"
     },
     "Ward": {
       "castle": {

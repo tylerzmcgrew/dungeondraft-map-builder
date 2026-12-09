@@ -37,9 +37,9 @@ const escapeRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const family = name => norm(name).replace(/(\s+([a-z]|clr))+$/, "");
 
 /** Up to `per` different objects that match a word, taken evenly from the matches so they differ. */
-export function findAssets(items, word, per = 2) {
-  const rx = new RegExp(`(^|\\s)${escapeRx(norm(word))}`);
-  const objs = items.filter(i => i.category === "objects");
+export function findAssets(items, word, per = 2, not = []) {
+  const rx = new RegExp(`(^|\\s)${escapeRx(norm(word))}`), bad = not.map(norm);
+  const objs = items.filter(i => i.category === "objects" && !bad.some(n => norm(i.name).includes(n))); // (names a word must not bring in: cannonballs for "cannon")
   let hits = objs.filter(i => rx.test(norm(i.name)));
   if (!hits.length) hits = objs.filter(i => rx.test(norm([...(i.tags ?? []), ...(i.folders ?? [])].join(" "))));
   const seen = new Set(), uniq = [];
@@ -73,7 +73,7 @@ export function resolveBuiltin(preset, items, { perWord = 2 } = {}) {
   // furniture for room purposes: found by the same words in every theme (a theme may list its own under `roles`)
   for (const [role, def] of Object.entries(ROLES)) {
     const assets = [], seen = new Set();
-    for (const w of preset.roles?.[role] ?? def.words) for (const f of findAssets(items, w, perWord)) if (!seen.has(f.src)) { seen.add(f.src); assets.push(toPayload(f)); }
+    for (const w of preset.roles?.[role] ?? def.words) for (const f of findAssets(items, w, perWord, def.not)) if (!seen.has(f.src)) { seen.add(f.src); assets.push(toPayload(f)); }
     if (assets.length) assigns.push({ room: "*", kind: role, assets, chance: 1 });
   }
   return { assigns, missing };
@@ -105,6 +105,9 @@ export const THEMES = [
   { id: "cave", name: "Cave", floor: "Cave floor", corridor: "Cave floor", wall: "Rock wall", kinds: {
     wall: ["stalagmite", "boulder", "crystals", "ore rock", "moss"], corner: ["stalagmite cluster", "stalagmite group", "cobweb", "plant mushrooms", "boulder"], centre: ["stalagmite group", "stalagmite cluster", "crystals", "campfire", "treasure pile", "puddle"],
     scatter: ["rubble", "bones", "skull", "puddle", "moss", "plant mushrooms", "crystals purple"], corridor: ["rubble", "stalagmite spire", "torch", "puddle"], stairs: ["cave entrance"] } },
+  { id: "ship", name: "Ship", floor: "Ship deck", corridor: "Ship deck", wall: "Wood wall", roles: { light: ["floor lantern"], decor: ["bucket", "rope coil", "bottles"] }, kinds: {
+    wall: ["barrel", "crate", "rope coil", "chest"], corner: ["barrel", "crate", "sack"], centre: ["table rectangle"],
+    scatter: ["rope coil", "bucket", "barrel"], corridor: ["floor lantern"], stairs: ["ladder hatch", "hatch down", "ladder up"] } },
   { id: "temple", name: "Temple", floor: "Stone tiles", corridor: "Stone tiles", wall: "Stone wall", roles: { decor: ["potted", "urn", "candle"] }, kinds: {
     wall: ["urn", "candle", "potted"], corner: ["pillar", "urn"], centre: ["altar", "rug"],
     scatter: ["candle", "bench"], corridor: ["torch", "pillar"], stairs: ["stairs up", "stairs down", "stairs wide"] } }

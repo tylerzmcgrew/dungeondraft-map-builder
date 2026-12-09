@@ -15,6 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
+import { shipDeckName } from "./ship.js";
 import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
 import { paintMarket, paintNight, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
@@ -145,7 +146,7 @@ export function mountBuilder(root, ctx) {
       el("label", { class: "ddmb-num" }, eff === "house" || eff === "building" ? loc("Ui.KindOfBuilding") : loc("Ui.KindOfRooms"), el("select", { onchange: e => setLevelCfg(f, { type: e.target.value }) }, ...types.map(([k, v]) => el("option", { value: k, selected: cur === k }, v)))),
       baseControls(f, c));
   }
-  const levelName = k => (k < 0 ? (k === -1 ? loc("Ui.Basement") : loc("Ui.Basement2", { n: -k })) : k === 0 ? loc("Ui.GroundFloor") : loc("Ui.Floor", { n: k + 1 }));
+  const levelName = k => S.opts.layout === "ship" ? shipDeckName(S.opts, k) : (k < 0 ? (k === -1 ? loc("Ui.Basement") : loc("Ui.Basement2", { n: -k })) : k === 0 ? loc("Ui.GroundFloor") : loc("Ui.Floor", { n: k + 1 }));
   /** Base this level on another one, so the two fit together: its outline, its rooms and walls, the place of its stairs. */
   function baseControls(f, c) {
     const others = []; for (let k = -(S.opts.basements ?? 0); k < (S.opts.floors ?? 1); k++) if (k !== f) others.push(k);
@@ -1820,7 +1821,9 @@ export function mountBuilder(root, ctx) {
   /** Make a new building of this kind: its settings, its rooms (through the building type) and the look of every level. */
   async function applyRecipe(r) {
     S.opts = { ...S.opts, ...RECIPE_RESET, ...r.opts, levels: { ...(r.opts.levels ?? {}) } };
-    S.levelState = {}; S.preset = ""; S.recipe = r.id; S.step = 1; save();
+    S.levelState = {}; S.preset = ""; S.recipe = r.id; S.step = 1;
+    const dflt = [loc("Ui.GeneratedDungeon"), ...RECIPES.map(x => x.name)]; if (dflt.includes(S.name)) S.name = r.opts?.layout === "ship" ? r.name : loc("Ui.GeneratedDungeon"); // a ship is named after its kind (a name the user typed stays)
+    save();
     regenerate(false);
     if (r.theme && !r.mine) { S.preset = "t:" + r.theme; await applyPreset(); }
     else if (r.mine && r.preset) { S.preset = r.preset; await applyPreset(); }
@@ -1884,6 +1887,7 @@ export function mountBuilder(root, ctx) {
             el("p", {}, sel.text),
             sel.has ? el("div", { class: "wz-chips" }, ...sel.has.map(h => el("span", { class: "wz-chip" }, h))) : null,
             el("div", { class: "wz-facts" }, ...(() => { const o = { ...RECIPE_RESET, ...sel.opts }, lay = o.layout === "dungeon" ? "dungeon" : "building";
+              if (o.layout === "ship") return [loc("Ui.ShipDecks", { n: (o.floors ?? 1) + (o.basements ?? 0) })].map(x => el("span", {}, x));
               return [`${o.rooms} rooms`, lay === "building" ? loc(o.floors > 1 ? "Ui.FloorsMany" : "Ui.FloorsOne", { n: o.floors }) : null, o.basements ? loc(o.basements > 1 ? "Ui.LevelsUnderMany" : "Ui.LevelsUnderOne", { n: o.basements }) : null, o.roof ? loc("Ui.RoofTag") : null].filter(Boolean).map(x => el("span", {}, x)); })()),
             sel.mine && sel.hand && sel.kit ? el("button", { type: "button", class: "wz-small", onclick: () => { S.hand = handFrom(sel); S.handMsg = ""; drawLeft(); } }, el("i", { class: "fa-solid fa-pen" }), ` ${loc("Ui.ChangeItsRooms")}`) : null,
             sel.mine ? el("button", { type: "button", class: "wz-small", onclick: () => deleteStart(sel) }, el("i", { class: "fa-solid fa-trash" }), ` ${loc("Ui.DeleteThisStartingPoint")}`) : null)
@@ -1892,6 +1896,12 @@ export function mountBuilder(root, ctx) {
   };
   const stepSize = () => {
     const lay = S.opts.layout, building = lay === "house" || lay === "building", under = S.opts.basements ?? 0;
+    if (lay === "ship") { // a ship's size is its kind: the decks come with it
+      const ships = RECIPES.filter(r => r.opts?.layout === "ship");
+      return [wzHead(loc("Ui.SizeAndLevels")), wzSub(loc("Ui.ShipSize")), levelTabs(),
+        el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.Ship")),
+          el("div", { class: "wz-tiles" }, ...ships.map(r => tile(r.name, loc("Ui.ShipDecks", { n: (r.opts.floors ?? 1) + (r.opts.basements ?? 0) }), S.opts.ship === r.opts.ship, async () => { if (S.opts.ship !== r.opts.ship) await applyRecipe(r); drawLeft(); }, r.icon))))];
+    }
     return [
       wzHead(loc("Ui.SizeAndLevels")),
       wzSub(loc("Ui.HowBigIsItAnd")),
@@ -1934,8 +1944,8 @@ export function mountBuilder(root, ctx) {
       wzSub(loc("Ui.CheckTheSummaryNameThe")),
       el("div", { class: "wz-summary" },
         row(r?.icon ?? "fa-house", r?.name ?? loc("Ui.YourBuilding"), loc("Ui.RoomsOnThisLevel", { roomsCount: S.L.rooms.length })),
-        row("fa-layer-group", loc(fl > 1 ? "Ui.FloorsAboveMany" : "Ui.FloorsAboveOne", { n: fl }), bs ? loc(bs > 1 ? "Ui.LevelsUnderMany" : "Ui.LevelsUnderOne", { n: bs }) : loc("Ui.NoLevelsUnderneath")),
-        row("fa-house-chimney", S.opts.roof ? `${ROOF_STYLES[S.opts.roofStyle ?? "shingle"]} roof` : loc("Ui.NoRoof"), S.opts.roof ? loc("Ui.AddedAsItsOwnLevel") : ""),
+        S.opts.layout === "ship" ? row("fa-layer-group", loc("Ui.ShipDecks", { n: fl + bs }), Array.from({ length: fl + bs }, (_, i) => levelName(fl - 1 - i)).join(", ")) : row("fa-layer-group", loc(fl > 1 ? "Ui.FloorsAboveMany" : "Ui.FloorsAboveOne", { n: fl }), bs ? loc(bs > 1 ? "Ui.LevelsUnderMany" : "Ui.LevelsUnderOne", { n: bs }) : loc("Ui.NoLevelsUnderneath")),
+        S.opts.layout === "ship" ? null : row("fa-house-chimney", S.opts.roof ? `${ROOF_STYLES[S.opts.roofStyle ?? "shingle"]} roof` : loc("Ui.NoRoof"), S.opts.roof ? loc("Ui.AddedAsItsOwnLevel") : ""),
         S.opts.layout === "house" || S.opts.layout === "building" ? row("fa-window-maximize", (S.opts.windows ?? "none") === "none" ? loc("Ui.NoWindows") : `${WINDOW_LEVELS[S.opts.windows]} windows`, (S.opts.windows ?? "none") === "none" ? "" : loc("Ui.InTheOutsideWallsAbove")) : null),
       ...extras("wz-check"),
       el("label", { class: "wz-field" }, loc("Ui.SceneName"), el("input", { type: "text", value: S.name, onchange: e => { S.name = e.target.value || loc("Ui.GeneratedDungeon"); } })),

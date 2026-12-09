@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+- **Ships**: four new starting points, Longship, Cog, Carrack and Galleon, laid out like the real ships. Each deck is a level of one scene, named as a deck (the quarterdeck and forecastle, the main deck, the gun deck, the hold), and the ship lies on open water.
+  - **Longship**: one open deck, the rowers' sea chests along both sides, the mast amidships.
+  - **Cog**: the master's cabin under the sterncastle with the helm above it, the open waist with its cargo hatch and capstan, the forepeak, and below them the hold and a galley.
+  - **Carrack**: the great cabin and steerage aft under the quarterdeck, the waist, the galley under the forecastle; below, the officers' cabins, the crew's hammocks and the bosun's store; at the bottom the bread room, the hold and the cable tier.
+  - **Galleon**: guns along both sides on the main deck and the gun deck, the ship's wheel on the quarterdeck, the great cabin and the wardroom aft, and deep in the hull the powder room, the brig, the hold and the cable tier.
+- Ladders go down through hatches, each one under the hatch above it, and the masts stand through every deck. The hull curves to the bow and the stern, and the rooms fill its shape.
+- In Simple mode a ship's Size step picks the ship (each kind comes with its own decks), and the scene is named after it.
+- New art of the module's own, drawn for ships: a mast, a cannon on its carriage, a hammock, a ship's wheel, a capstan, a hatch grating and deck planking, with a **Ship** theme that uses them. Your own packs are used too when they have these.
+- Fixed: some words could bring in the wrong art from a pack ("cannon" brought in cannonballs). A room's furniture can now leave out names like these.
+- `tools/check.mjs` checks ships too: every deck's rooms furnished and joined, every ladder under a hatch.
+
 ## 0.42.0
 - New size in the Town and City Builder: **Grand city**, for a city that should feel huge (about 2800 by 2100 feet, four times a City). It is laid out in wards, each with its own kind and a big name on the map: the Market Ward round a great square, the Castle Ward with the castle in its walled bailey, the Temple Ward round the great temple, noble, trades and poor wards, a Dock Ward on the water, the Cemetery Ward, and field wards inside the wall. Wide avenues run from each gate to the market (and down to the docks), streets along the edges of the wards, lanes and alleys between the blocks; the blocks are odd-shaped, with rounded corners. A river runs between the wards with several bridges; the wall follows the edge of the city, with towers and a gatehouse at each gate, and roads and fields outside.
 - Grand cities are full: every block is lined with houses side by side, their fronts to the street, about a thousand roofs in a city, each with its own colour, light and shade and a chimney or two (flat roofs in the desert). Poor wards are packed tight, the trades and docks have work yards with crates, barrels and timber behind, the noble ward has a few great houses on lawns with trees, the market square is full of stalls round a well, and the cemetery has tombs among its graves.

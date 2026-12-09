@@ -3,13 +3,14 @@
  * Offline checks for the generators: dungeons, buildings and towns. Runs in plain Node (no Foundry, no canvas).
  *
  *     node tools/check.mjs            all of it
- *     node tools/check.mjs towns      one part: dungeons | buildings | towns | grand
+ *     node tools/check.mjs towns      one part: dungeons | buildings | ships | towns | grand
  *
  * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
  */
 import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TYPES } from "../scripts/layout.js";
 import { makeTown, townBuildingLayouts, townDefaults, townWalls, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
 import { makeCity } from "../scripts/city.js";
+import { RECIPES } from "../scripts/recipes.js";
 
 const only = process.argv[2];
 const fails = [];
@@ -53,6 +54,33 @@ if (!only || only === "buildings") {
 }
 
 // ---- towns: every size, shape and water, and the climates and land ----
+// ---- ships: every deck, its rooms furnished and joined, the hatches one above another ----
+if (!only || only === "ships") {
+  console.log("Ships");
+  for (const r of RECIPES.filter(x => x.opts?.layout === "ship")) {
+    const N = 20, fl = r.opts.floors ?? 1, bs = r.opts.basements ?? 0; let errs = 0, stray = 0, sealed = 0, bare = 0, unmatched = 0, missing = 0;
+    for (let i = 0; i < N; i++) {
+      try {
+        const seed = `chk-${r.id}-${i}`, decks = {};
+        for (let f = -bs; f < fl; f++) { const o = { ...r.opts, floor: f }; decks[f] = buildLayout(makePlan(seed, o), o, seed); }
+        for (let f = -bs; f < fl; f++) {
+          const L = decks[f]; if (strayWalls(L).length) stray++;
+          if (f <= 0 && floodProblems(L).lost.length) sealed++; // (the castles above the main deck are apart, joined by their ladders)
+          bare += L.rooms.filter(q => q.purposeUsed === "general").length;
+          const at = (D, dir) => (D?.slots ?? []).filter(q => q.kind === "stairs" && q.dir === dir).map(q => `${Math.round(q.ax ?? q.x)},${Math.round(q.ay ?? q.y)}`);
+          for (const k of at(L, "up")) if (!at(decks[f + 1], "down").includes(k)) unmatched++;
+          const roles = new Set(L.slots.map(q => q.kind));
+          if (f === 0 && r.id !== "longship" && !roles.has("grating")) missing++;
+          if (f === fl - 1 && fl > 1 && !roles.has("helm")) missing++;
+        }
+      } catch (e) { errs++; if (errs === 1) console.log("   ", e.stack?.split("\n").slice(0, 3).join(" | ")); }
+    }
+    console.log(`  ${r.name}`);
+    limit(`${r.id}: errors`, errs, 0); limit(`${r.id}: decks with a stray wall`, stray, 0); limit(`${r.id}: decks with a sealed room`, sealed, 0);
+    limit(`${r.id}: rooms left unfurnished`, bare, 0); limit(`${r.id}: ladders with no hatch above`, unmatched, 0); limit(`${r.id}: decks missing the wheel or the cargo hatch`, missing, 0);
+  }
+}
+
 if (!only || only === "towns") {
   console.log("Towns");
   const ROAD = 1, SQUARE = 2, HOUSE = 4, BAILEY = 7;

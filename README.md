@@ -26,10 +26,12 @@ As the GM, open it from the **Map Builder** button in the Scenes tab, or from th
 
 Four steps, with the preview on the right:
 
-1. **Start.** Pick a starting point: Tavern, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon or Cave system. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed under **My starting points**, each with a trash button to delete it.
+1. **Start.** Pick a starting point: Tavern, Cottage, Manor, Smithy, Alchemist's shop, Temple, Keep, Wizard tower, Dungeon, Deep dungeon, Cave system, or a ship: Longship, Cog, Carrack or Galleon. Each one lists the rooms it will have. **Design with AI…** at the top makes one from your own packs (see below), and your own saved starting points are listed under **My starting points**, each with a trash button to delete it.
 2. **Size.** Size, floors above ground (up to 12), levels underneath (up to 10) and windows (none, few, some or many).
 3. **Look.** Theme and roof. Press **New building** until you like it.
 4. **Build.** Choose whether to add lights and GM notes, then build.
+
+**Ships** are built deck by deck, each deck a level of one scene on open water: the castles and quarterdeck above, the main deck, the decks below down to the hold. Ladders go down through hatches and the masts stand through every deck. A ship's Size step picks the kind of ship instead of a size.
 
 **Fine-tune it in Advanced** moves the same building into Advanced mode without losing anything.
 
@@ -92,7 +94,7 @@ Pack profiles (quality rank, top-down or angled, drawn-in shadows, style group, 
 
 ## Included art
 
-The module ships a small set of original floors, wall strips, doors and objects ("Map Builder Basics", in `assets/`, MIT license). They show up in every picker next to your own packs and need no pack file. The built-in themes use them.
+The module ships a small set of original floors, wall strips, doors and objects (ship props and deck planking among them) ("Map Builder Basics", in `assets/`, MIT license). They show up in every picker next to your own packs and need no pack file. The built-in themes use them.
 
 ## Screenshots
 

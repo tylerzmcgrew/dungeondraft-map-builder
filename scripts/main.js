@@ -6,6 +6,7 @@ import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 import { bakeTown, townWalls } from "./town.js";
+import { shipDeckName, paintWater } from "./ship.js";
 import { t as loc } from "./text.js";
 import { localizeTables } from "./i18n.js";
 
@@ -240,6 +241,7 @@ async function buildScene(S, quiet = false, target = null) {
     });
     // make sure Foundry kept the size we asked for (anything outside the scene rectangle is not drawn)
     const want = { width: L.cols * cellPx, height: L.rows * cellPx };
+    SHIP_OPTS = S.opts.layout === "ship" ? S.opts : null; await shipWater(scene, S, L.cols, L.rows, cellPx);
     if (scene.width !== want.width || scene.height !== want.height) await scene.update({ ...want, padding: 0 });
     if (scene.width !== want.width || scene.height !== want.height) {
       console.warn("Map Builder: scene size", scene.width, scene.height, "wanted", want);
@@ -285,6 +287,7 @@ async function buildScene(S, quiet = false, target = null) {
  * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
  */
 async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], night = false, market = false }) {
+  SHIP_OPTS = null;
   const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
   const c = full ? Math.min(cellPx, Math.floor(16000 / Math.max(R.w, R.h))) : Math.max(10, Math.min(32, Math.floor(6000 / Math.max(R.w, R.h))));
@@ -368,7 +371,22 @@ async function makeJournal(scene, name, groups) {
 }
 
 const STORY = 10; // height of one level in scene units
-const levelLabel = f => (f < 0 ? (f === -1 ? loc("App.Basement") : loc("App.Basement2", { n: -f })) : f === 0 ? loc("App.GroundFloor") : loc("App.Floor", { n: f + 1 }));
+let SHIP_OPTS = null; // a ship being built: its levels are its decks
+/** a ship's scene: open water all round it (the scene's background, under every deck) */
+async function shipWater(scene, S, cols, rows, cellPx) {
+  if (S.opts.layout !== "ship") return;
+  try {
+    const k = Math.min(1, 6000 / Math.max(cols, rows) / cellPx), cv = paintWater(Math.round(cols * cellPx * k), Math.round(rows * cellPx * k), cellPx * k, S.seed.length * 131 + 7);
+    const dir = `worlds/${game.world.id}/dungeon-builder`, path = `${dir}/${(S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "ship").toLowerCase()}-${S.seed}-water-${Date.now().toString(36)}.webp`;
+    await api().ensureDir?.(dir); await api().uploadTo(path, await canvasToBlob(cv, "image/webp"), "image/webp");
+    const lv = scene.levels?.contents ?? [...(scene.levels ?? [])]; // (Foundry 14 keeps the background on each level)
+    // only the lowest of the levels seen together gets it: a level drawn above another covers it with its background
+    const low = l => !lv.some(o => o !== l && [...(l.visibility?.levels ?? [])].includes(o.id) && (o.elevation?.bottom ?? 0) < (l.elevation?.bottom ?? 0));
+    if (lv.length) await scene.updateEmbeddedDocuments("Level", lv.map(l => ({ _id: l.id, "background.color": "#24506a", ...(low(l) ? { "background.src": path } : {}) })));
+    else await scene.update({ "background.src": path, backgroundColor: "#24506a" });
+  } catch (e) { console.warn("Map Builder: could not paint the water round the ship", e); }
+}
+const levelLabel = f => SHIP_OPTS ? shipDeckName(SHIP_OPTS, f) : (f < 0 ? (f === -1 ? loc("App.Basement") : loc("App.Basement2", { n: -f })) : f === 0 ? loc("App.GroundFloor") : loc("App.Floor", { n: f + 1 }));
 
 /** A building with several levels as ONE scene using Foundry's own Scene Levels: every floor, basement and the roof is a level; stairs are Change Level regions. */
 /** A scene that moves everything made on it by dx, dy pixels: a building built into a bigger scene (a town) at its own spot. */
@@ -386,6 +404,7 @@ function offsetScene(scene, dx, dy) {
 
 /** into (a building built in place in a town): { scene, proxy (offsetScene), cellPx, levelFor(f) -> { id, bottom }, allIds } */
 async function buildLevels(S, into = null) {
+  SHIP_OPTS = S.opts.layout === "ship" ? S.opts : null;
   const floors = S.opts.floors ?? 1, below = into ? 0 : S.opts.basements ?? 0, roof = into ? true : !!S.opts.roof, cur = S.opts.floor ?? 0;
   const states = { ...(S.levelState ?? {}), [cur]: { assigns: S.assigns, look: S.look, preset: S.preset, doorOpts: S.doorOpts } };
   const lv = [], linkId = foundry.utils.randomID(); S = { ...S, linkId };
@@ -410,6 +429,7 @@ async function buildLevels(S, into = null) {
   scene = await getDocumentClass("Scene").create({ name: S.name, width: SC * cellPx, height: SR * cellPx, padding: 0, backgroundColor: "#0b0b0e", grid: { size: cellPx, distance: 5, units: "ft" }, tokenVision: true, levels, initialLevel: ground.id });
   if (scene.width !== SC * cellPx || scene.height !== SR * cellPx) await scene.update({ width: SC * cellPx, height: SR * cellPx, padding: 0 });
   if (!scene.levels?.size && !scene.levels?.length) ui.notifications.warn(loc("App.ThisFoundryDidNotKeep"));
+  await shipWater(scene, S, SC, SR, cellPx);
   }
   for (const l of lv) for (const sl of l.S2.L.slots ?? []) sl.skip = false;
   // chimneys: the stack of every fireplace, forge, stove and oven runs up through the floors above it to the roof, so each of those floors shows the

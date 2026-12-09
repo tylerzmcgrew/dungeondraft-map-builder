@@ -19,6 +19,7 @@ import { tl } from "./text.js";
 import { furnishRoom, roomFits, autoPurpose, PURPOSES, PURPOSE_SETS, ROLES, CUSTOM, cleanRoom, registerRooms, stairTypeFor } from "./rooms.js";
 import { STAIRS, stairGeometry } from "./stairs.js";
 import { pointInPoly, distToPoly, rayHit, nearestOnPoly, centroid, cellTouched, shapePoly, segDist, r2 } from "./geom.js";
+import { makeShipPlan } from "./ship.js";
 
 export const DEFAULTS = { cols: 40, rows: 30, rooms: 8, minRoom: 4, maxRoom: 9, corridor: 1, loops: 0.2, stairs: 2, shapes: "mixed", hall: "mixed", purposeSet: "mixed", layout: "dungeon", footprint: "auto", floors: 1, floor: 0, basements: 0, basementType: "dungeon", buildingType: "auto" };
 
@@ -577,6 +578,7 @@ function stackDirs(o) {
 
 export function levelOpts(opts) {
   const o = { ...DEFAULTS, ...opts }, f = o.floor | 0;
+  if (o.layout === "ship") return { ...o, _own: false, stairs: 0 }; // every deck of a ship is part of the ship (its ladders are placed by its rooms)
   if (f === 0) return o;
   const c = o.levels?.[f] ?? {};
   let kind = c.layout ?? (f < 0 ? (o.basementType === "cave" ? "cave" : "dungeon") : "same");
@@ -607,7 +609,7 @@ const ANCHOR_CACHE = new Map();
 export function stairAnchors(seed, opts = {}) {
   opts = opts._raw ?? opts;
   const o = levelOpts(opts), f = o.floor | 0;
-  if (f === 0) return [];
+  if (f === 0 || o.layout === "ship") return []; // (a ship's ladders are placed in the same spot on both decks they join)
   const b = baseOf(opts, f); if (b && !b.stairs) return [];
   const nf = b ? b.from : f - Math.sign(f); if (Math.abs(f - nf) !== 1) return [];
   const key = JSON.stringify([seed, { ...opts, floor: nf }, f]);
@@ -761,6 +763,7 @@ function makePlanRaw(seed, opts = {}) {
   const { cols, rows } = o;
   if (o.layout === "building") return makeBuildingPlan(seed, o, R);
   if (o.layout === "house") return makeHousePlan(seed, o, R);
+  if (o.layout === "ship") return makeShipPlan(seed, o); // a ship: every deck is planned from the hull, so they line up
 
   // 1. rooms: random rectangles that keep a 3 cell gap from each other
   const rooms = [];
@@ -942,7 +945,27 @@ export function buildLayout(plan, opts = {}, seed = "x") {
     }
   }
   L.plainLinks = [...choice].filter(([, v]) => v === "plain").map(([k]) => k);
+  if (plan.house === "ship") shipWalls(L);
   return L;
+}
+
+/**
+ * A ship's bulkheads: where a cabin at the curve of the hull meets the room beside it, the cabin's outline runs straight across the
+ * bulkhead and over its door. Cut every wall where a door is, and keep only one of two walls on the same line (each room has its own).
+ */
+function shipWalls(L) {
+  const seg = w => w.x1 === w.x2 ? { v: true, at: w.x1, a: Math.min(w.y1, w.y2), b: Math.max(w.y1, w.y2) } : w.y1 === w.y2 ? { v: false, at: w.y1, a: Math.min(w.x1, w.x2), b: Math.max(w.x1, w.x2) } : null;
+  const gaps = (L.doors ?? []).filter(d => !d.exit && !d.rooms?.includes(-1)).map(seg).filter(Boolean), out = [], seen = []; // (the way aboard keeps its wall, as a house's front door does)
+  for (const w of L.walls) {
+    const s = seg(w); if (!s) { out.push(w); continue; }
+    let parts = [[s.a, s.b]];
+    for (const g of gaps) if (g.v === s.v && Math.abs(g.at - s.at) < 1e-6) parts = parts.flatMap(([a, b]) => (g.b <= a + 1e-6 || g.a >= b - 1e-6 ? [[a, b]] : [[a, g.a], [g.b, b]].filter(([p, q]) => q - p > 1e-6)));
+    for (const [a, b] of parts) { // (a stretch another room's wall already covers is left out)
+      const pieces = [[a, b]].flatMap(([p, q]) => { let left = [[p, q]]; for (const o of seen) if (o.v === s.v && Math.abs(o.at - s.at) < 1e-6) left = left.flatMap(([u, v]) => (o.b <= u + 1e-6 || o.a >= v - 1e-6 ? [[u, v]] : [[u, o.a], [o.b, v]].filter(([m, n]) => n - m > 1e-6))); return left; });
+      for (const [p, q] of pieces) { out.push(s.v ? { ...w, x1: s.at, x2: s.at, y1: p, y2: q } : { ...w, y1: s.at, y2: s.at, x1: p, x2: q }); seen.push({ v: s.v, at: s.at, a: p, b: q }); }
+    }
+  }
+  L.walls = out;
 }
 
 function buildLayoutRaw(plan, opts = {}, seed = "x") {
@@ -1674,8 +1697,10 @@ function caveUnion(L, seed, rings, o) {
 }
 
 /** The biggest axis-aligned rectangle of whole squares that fits inside a shaped room. */
+// the points of a square that must be inside a shaped room; a ship's hull runs exactly along the edge of its outer squares, so there they are taken a hair inside
+const CELL_PTS = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]], CELL_PTS_IN = [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98], [0.5, 0.5]];
 function inscribedRect(r) {
-  const inside = (x, y) => [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
+  const P = r.ship ? CELL_PTS_IN : CELL_PTS, inside = (x, y) => P.every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
   const g = []; for (let y = 0; y < r.h; y++) { g.push([]); for (let x = 0; x < r.w; x++) g[y].push(inside(r.x + x, r.y + y)); }
   let best = null;
   for (let y0 = 0; y0 < r.h; y0++) for (let x0 = 0; x0 < r.w; x0++) for (let y1 = y0; y1 < r.h; y1++) for (let x1 = x0; x1 < r.w; x1++) {
@@ -1822,7 +1847,7 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
     {
       // a shaped room is furnished inside the biggest plain rectangle that fits in it
       const box = !r.poly ? ownBox(r) : r.shape === "cave" ? null : inscribedRect(r);
-      const cellIn = (x, y) => !r.poly || [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
+      const cellIn = (x, y) => !r.poly || (r.ship ? CELL_PTS_IN : CELL_PTS).every(([a, b]) => pointInPoly(r.poly, x + a, y + b));
       // the side of the room its outside door is on (the front door of a shop, an inn's common room...), if it has one
       const entryOf = R => { for (const d of doors) if (d.exit && d.rooms && (d.dir === "h" || d.dir === "v")) { const k = d.rooms.indexOf(R.id); if (k >= 0) return d.dir === "h" ? (k ? "N" : "S") : (k ? "W" : "E"); } return null; };
       const ownsFoot = q => { if (!q.fit || q.kind === "light") return true; const t = Math.round(((q.rot || 0) % 180 + 180) % 180) === 90, w = t ? q.fit.h : q.fit.w, h = t ? q.fit.w : q.fit.h;
@@ -1833,7 +1858,7 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
       if (box && pu !== "general" && roomFits(fitBox.w, fitBox.h, pu)) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt, entry: entryOf(r) })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt, entry: entryOf(r), ship: r.ship })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
         if (r.shape === "round") roundOut(r, box, startIdx);
       }
     }
