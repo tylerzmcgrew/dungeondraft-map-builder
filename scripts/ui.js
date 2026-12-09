@@ -7,7 +7,7 @@
  *   storage            optional { get, set }
  * }
  */
-import { ROOF_STYLES } from "./bake.js";
+import { ROOF_STYLES, bakeRoof } from "./bake.js";
 import { PURPOSES, PURPOSE_SETS, STAIR_TYPES } from "./rooms.js";
 import { registerKit, cleanKit, makePlan, buildLayout, baseOf, doorKey, rollDoor, rollDoors, LEVEL_LAYOUTS, SLOT_KINDS, ROLE_KINDS, hash01, ROOM_SHAPES, HALL_STYLES, FOOTPRINTS, BUILDING_TYPES, CUSTOM_SHAPE, CUSTOM_HALL, WINDOW_LEVELS, ownBox, wallKey, moveWall } from "./layout.js";
 import { slotFill, placeSlot, slotSize, setPackProfiles, pxPerSquareOf } from "./build.js";
@@ -17,7 +17,7 @@ import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
 import { shipDeckName } from "./ship.js";
 import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
-import { paintMarket, paintNight, paintTownRelief, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
+import { paintMarket, paintNight, paintTownRelief, bakeTown, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 import { t as loc } from "./text.js";
 
@@ -929,6 +929,25 @@ export function mountBuilder(root, ctx) {
   }
   const cursorFor = h => (!h ? "crosshair" : h.move ? "move" : ((h.l || h.rr) && (h.t || h.b)) ? ((h.l && h.t) || (h.rr && h.b) ? "nwse-resize" : "nesw-resize") : (h.l || h.rr) ? "ew-resize" : "ns-resize");
 
+  // zooming in: the mouse wheel zooms in and out where it points; a drag with the right (or middle) button moves the map about
+  const zoomLimits = () => (S.town ? [1, 8] : [0.5, 4]);
+  canvas.addEventListener("wheel", ev => {
+    if (S.oedit?.sel || (!S.town && focusing())) return; // (turning an object, or zoomed on a room already)
+    ev.preventDefault();
+    const [lo, hi] = zoomLimits(), old = S.zoom ?? 1, z = Math.min(hi, Math.max(lo, old * (ev.deltaY < 0 ? 1.2 : 1 / 1.2))); if (z === old) return;
+    const r = canvas.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    S.zoom = z; draw();
+    const r2 = canvas.getBoundingClientRect(); right.scrollLeft += r2.left + fx * r2.width - ev.clientX; right.scrollTop += r2.top + fy * r2.height - ev.clientY;
+  }, { passive: false });
+  let pan = null;
+  right.addEventListener("pointerdown", ev => { if (ev.button !== 1 && ev.button !== 2) return; ev.preventDefault();
+    pan = { x: ev.clientX, y: ev.clientY, sl: right.scrollLeft, st: right.scrollTop }; right.setPointerCapture(ev.pointerId); right.style.cursor = "grabbing"; }, true);
+  right.addEventListener("pointermove", ev => { if (!pan) return; ev.stopPropagation(); right.scrollLeft = pan.sl - (ev.clientX - pan.x); right.scrollTop = pan.st - (ev.clientY - pan.y); }, true);
+  const endPan = ev => { if (!pan) return; pan = null; right.style.cursor = ""; try { right.releasePointerCapture(ev.pointerId); } catch {} };
+  right.addEventListener("pointerup", endPan, true); right.addEventListener("pointercancel", endPan, true);
+  canvas.addEventListener("contextmenu", ev => ev.preventDefault());
+  right.addEventListener("scroll", () => { if (S.town && (S.zoom ?? 1) >= CLOSE_ZOOM) closeLookSoon(); });
+
   canvas.addEventListener("pointerdown", ev => {
     if (ev.button !== 0) return;
     if (S.town) return townDown(ev);
@@ -1445,6 +1464,24 @@ export function mountBuilder(root, ctx) {
   const townReset = () => { const t = S.town; t.picked = new Set(); t.part = null; townMake(); drawLeft(); draw(); };
   const inPart = (b, R) => !!R && b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R.h && b.y + b.h > R.y;
   const ROOF_PREVIEW = { shingle: "#5c6474", tile: "#a8523a", thatch: "#b8995a", shake: "#705438" };
+  // a close look: zoomed in on a town, the part in view is shown as the map will be painted (roofs, roads, trees), not as blocks
+  const CLOSE_ZOOM = 2;
+  let close = null, closeTimer = 0;
+  const closeView = (T, cell) => { // the squares in view, with a margin
+    const rc = canvas.getBoundingClientRect(), rr = right.getBoundingClientRect(), m = 0.25;
+    const x0 = Math.max(0, (rr.left - rc.left) / cell), y0 = Math.max(0, (rr.top - rc.top) / cell), x1 = Math.min(T.cols, (rr.right - rc.left) / cell), y1 = Math.min(T.rows, (rr.bottom - rc.top) / cell);
+    const w = x1 - x0, h = y1 - y0; if (w <= 0 || h <= 0) return null;
+    const X0 = Math.max(0, Math.floor(x0 - w * m)), Y0 = Math.max(0, Math.floor(y0 - h * m)); return { x: X0, y: Y0, w: Math.min(T.cols, Math.ceil(x1 + w * m)) - X0, h: Math.min(T.rows, Math.ceil(y1 + h * m)) - Y0, in: { x0, y0, x1, y1 } };
+  };
+  function closeLookSoon() { clearTimeout(closeTimer); closeTimer = setTimeout(() => {
+    const t = S.town, T = t?.T; if (!T || T.grand || (S.zoom ?? 1) < CLOSE_ZOOM) return;
+    const cell = S.cell, V = closeView(T, cell); if (!V) return;
+    const px = Math.min(48, Math.round(cell * (window.devicePixelRatio || 1)));
+    if (close && close.T === T && close.px === px && V.in.x0 >= close.R.x && V.in.y0 >= close.R.y && V.in.x1 <= close.R.x + close.R.w && V.in.y1 <= close.R.y + close.R.h) return;
+    try { const img = bakeTown(T, { cellPx: px, R: V, bakeRoof }); close = { T, px, R: V, img }; draw(); } // (market day and night go on top, as for the blocks)
+    catch (e) { console.warn("Map Builder: could not paint the close look", e); }
+  }, 180); }
+
   function drawTown() {
     const t = S.town, T = t.T; if (!T) return;
     const box = right.getBoundingClientRect();
@@ -1496,8 +1533,12 @@ export function mountBuilder(root, ctx) {
       g.fillStyle = "#4f5462"; for (const gt of T.wall?.gates ?? []) if (gt.roof) g.fillRect(gt.roof.x, gt.roof.y, gt.roof.w, gt.roof.h);
       for (const tw of [...(T.wall?.towers ?? []), ...(T.wall?.gates ?? []).flatMap(gt => gt.towers ?? []), ...(T.castle?.towers ?? [])]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(tw.x, tw.y, tw.r, 0, 6.3); g.fill(); } }
     for (const e of T.extras ?? []) if (e.w) { g.fillStyle = e.kind === "barn" ? "#a98a52" : "#5c6474"; g.fillRect(e.rx, e.ry, e.w, e.h); } // a barn, the watermill
+    const closeUp = !T.grand && (S.zoom ?? 1) >= CLOSE_ZOOM; // (zoomed in: the painted map over the blocks, once it is ready)
+    if (closeUp) { if (close?.T === T) g.drawImage(close.img, close.R.x, close.R.y, close.R.w, close.R.h); closeLookSoon(); }
+    const painted = closeUp && close?.T === T;
     for (const b of T.buildings) {
-      const on = t.picked.has(b.id);
+      const on = t.picked.has(b.id); if (painted && !on && b.id !== t.hover) continue;
+      if (painted && !on) { g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); continue; }
       g.fillStyle = on ? "#e8c35a" : T.climate === "snow" ? "#d9dee2" : ROOF_PREVIEW[b.roofStyle] ?? "#8a5a40";
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02);
       if (on || b.id === t.hover) { g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.8)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }

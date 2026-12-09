@@ -14,6 +14,7 @@
 - Sails over the open decks: a yard and its sail at every mast, bellied forward, the fighting top, the bowsprit, shrouds and stays; they fade when a token goes under them. A longship has its red and white striped sail.
 - The ship sits in the water: its shadow under the hull, white water along its sides and a bow wave, on a tile that moves with the ship.
 - Mountains and hills look like land, not see-through circles: the ground is shaded from a real height map, lit from the top left. In the mountains the hills rise to bare rock and snow-capped crags out in the country, easing down to gentle slopes where the town is built (no houses on peaks). A grand city's high ground climbs from a broken cliff face, with fallen rock at its foot, through pine slopes and rock to snow on the far heights; no ploughed fields high up.
+- Zoom in on the map: turn the mouse wheel over the preview to zoom where it points, and drag with the right (or middle) button to move about, in the Map Builder and the Town and City Builder. Zoomed in on a town (2× and closer), the part in view is shown as it will be painted, roofs, roads, trees and all, instead of coloured blocks.
 - `tools/check.mjs` checks ships too: every deck's rooms furnished and joined, every ladder under a hatch.
 
 ## 0.42.0

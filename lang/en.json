@@ -1531,7 +1531,7 @@
       "YourPacks": "Your packs",
       "Yours": "{n} (yours)",
       "ZoomInOnThisRoom": "Zoom in on this room and move, turn, add or remove its objects",
-      "ZoomInScrollToMove": "Zoom in (scroll to move around)",
+      "ZoomInScrollToMove": "Zoom in. Or turn the mouse wheel over the map to zoom where it points, and drag with the right button to move about. Zoomed in on a town, you see it as it will be painted.",
       "ZoomOut": "Zoom out",
       "HowTheMapLooks": "How the map looks",
       "MarketDay": "Market day",
