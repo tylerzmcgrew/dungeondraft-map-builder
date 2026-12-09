@@ -328,9 +328,10 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
   // the GM renames one by double-clicking it, or hides it. (A building with its own scene already has a pin with its name.)
   const pinned = new Set(links.map(l => l.id)), fsz = full ? 30 : Math.max(16, Math.round(c * 1.8)); // (on the whole town: about two squares high, to read when the map fits the screen)
   const labels = (T.places ?? []).filter(p => !(p.kind === "building" && pinned.has(p.id))).map(p => {
-    const w = Math.round(p.text.length * fsz * 0.56 + fsz), h = Math.round(fsz * 1.6), x = Math.round((p.x - R.x) * c - w / 2), y = Math.round((p.y - R.y) * c - h / 2);
+    const fz = p.kind === "ward" ? fsz * 2.4 : fsz; // (a ward of a grand city: a big name, as on a city map)
+    const w = Math.round(p.text.length * fz * 0.56 + fz), h = Math.round(fz * 1.6), x = Math.round((p.x - R.x) * c - w / 2), y = Math.round((p.y - R.y) * c - h / 2);
     return { x, y, shape: { type: "r", width: w, height: h }, fillType: 1, fillColor: p.kind === "gate" ? "#282c38" : "#141414", fillAlpha: 0.78, strokeWidth: 2, strokeColor: "#ffffff", strokeAlpha: 0.35,
-      text: p.text, fontSize: fsz, textColor: "#ffffff", textAlpha: 1, fontFamily: "Signika", interface: false, flags: { [MOD]: { part: "town", place: p.kind } } };
+      ...(p.kind === "ward" ? { fillType: 0, strokeWidth: 0 } : {}), text: p.kind === "ward" ? p.text.toUpperCase() : p.text, fontSize: fz, textColor: p.kind === "ward" ? "#fff6e0" : "#ffffff", textAlpha: 1, fontFamily: "Signika", interface: false, flags: { [MOD]: { part: "town", place: p.kind } } };
   }).filter(d => d.x + d.shape.width > 0 && d.y + d.shape.height > 0 && d.x < W && d.y < H);
   if (labels.length) try { await scene.createEmbeddedDocuments("Drawing", labels.map(d => (ids.length ? { ...d, levels: ids, elevation: 0 } : d))); }
     catch (e) { console.warn("Map Builder: could not name the places of the town", e); }

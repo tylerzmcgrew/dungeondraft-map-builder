@@ -15,6 +15,7 @@ import { buildBundle, parseAnswer, applyAnswer, reportText, PACK_DEFAULT, profil
 import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from "./geom.js";
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
+import { paintCity } from "./city.js";
 import { makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 
@@ -1447,6 +1448,7 @@ export function mountBuilder(root, ctx) {
     const g = canvas.getContext("2d"); g.setTransform(dpr * cell, 0, 0, dpr * cell, 0, 0); // drawn in squares
     const px = 1 / cell;
     const P = TOWN_PAL[T.climate] ?? TOWN_PAL.temperate;
+    if (T.grand) { paintCity(g, T, P, { labels: t.labels !== false, px }); status.textContent = `Grand city: ${T.wards.length} wards, ${T.cols * 5}×${T.rows * 5} feet.`; return; }
     g.fillStyle = P.prev; g.fillRect(0, 0, T.cols, T.rows);
     for (const m of T.mounds ?? []) { const gr = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r); gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.2)"); g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.3); g.fill(); }
     for (const f of T.fields) { g.fillStyle = P.crops[f.crop][1]; g.fillRect(f.x, f.y, f.w, f.h); }
@@ -1563,6 +1565,7 @@ export function mountBuilder(root, ctx) {
       el("button", { type: "button", title: "Zoom out", onclick: () => { S.zoom = Math.max(1, (S.zoom ?? 1) / 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-minus" })),
       el("button", { type: "button", title: "Show the whole town", onclick: () => { S.zoom = 1; draw(); } }, "Fit"),
       el("button", { type: "button", title: "Zoom in (scroll to move around)", onclick: () => { S.zoom = Math.min(6, (S.zoom ?? 1) * 1.5); draw(); } }, el("i", { class: "fa-solid fa-magnifying-glass-plus" })));
+    if (T.grand) { hud.replaceChildren(el("div", { class: "ddmb-hudrow" }, el("span", { class: "ddmb-hudnote" }, "A grand city: its wards, avenues, market, castle and wall. Zoom in to look round; build it from step 3."), zoom)); return; }
     const body = {
       pick: () => [
         steps("Click a building on the map to build it with its rooms inside (it turns gold). Click it again to leave it a roof only.",
@@ -1621,7 +1624,7 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-subheader" }, "Choose its size, shape, wall, water, climate and land. Press New town until you like the map on the right."),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Size"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SIZES).map(([k, v]) => tile(v.name, v.text, t.size === k, () => { if (t.size !== k) t.paint = null; t.size = k; townReset(); })))),
-      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Shape"),
+      T.grand ? null : el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Shape"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_SHAPES).map(([k, [a, b]]) => tile(a, b, t.shape === k, () => { t.shape = k; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
@@ -1631,10 +1634,10 @@ export function mountBuilder(root, ctx) {
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_CLIMATES).map(([v, [a, b]]) => tile(a, b, t.climate === v, () => { t.climate = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "The land round it (any of them)"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_LAND).map(([v, [a, b]]) => tile(a, b, t.land.includes(v), () => { t.land = t.land.includes(v) ? t.land.filter(k => k !== v) : [...t.land, v]; townReset(); })))),
-      townMustPanel(),
+      T.grand ? null : townMustPanel(),
       el("label", { class: "ddmb-inline" }, el("input", { type: "checkbox", checked: t.labels !== false, onchange: e => { t.labels = e.target.checked; townSave(); draw(); } }), " Show the names of places on the map"),
       el("button", { type: "button", class: "wz-big", onclick: () => { t.seed = randomSeed(); townReset(); } }, el("i", { class: "fa-solid fa-dice" }), " New town"),
-      el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`)
+      T.grand ? el("div", { class: "ddmb-hint" }, `${T.wards.length} wards: ${T.wards.map(w => w.name).join(", ")}.`) : el("div", { class: "ddmb-hint" }, `${T.buildings.length} buildings: ${kinds.map(([n, v]) => `${n} ${v.toLowerCase()}${n > 1 && !/s$/.test(v) ? "s" : ""}`).join(", ")}.`)
     ];
   };
   // the buildings every town made here has, and how many of each: any kind of building, your own kinds too
@@ -1656,6 +1659,7 @@ export function mountBuilder(root, ctx) {
   };
   const townStepChange = () => {
     const t = S.town, T = t.T, picked = T.buildings.filter(b => t.picked.has(b.id));
+    if (T.grand) return [wzHead("Change it on the map"), el("div", { class: "wz-subheader" }, "A grand city cannot be changed on the map yet: picking buildings, painting wards and building a part at full size come next. Press New town on the first step for another city.")];
     const state = { pick: picked.length ? `${picked.length} picked` : "none picked", paint: t.paint ? "some painted" : "nothing painted", part: t.part ? `${t.part.w}×${t.part.h} squares marked` : "none marked" };
     return [
       wzHead("Change it on the map"),
@@ -1677,7 +1681,7 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "The whole town, from above"),
         el("div", { class: "ddmb-hint ddmb-townhint" }, picked.length ? `One scene of the whole town to look at, with the ${picked.length} picked building${picked.length === 1 ? "" : "s"} built as scenes of their own and pinned on it.` : "One scene of the whole town to look at. No buildings are picked, so none get their rooms."),
         el("button", { type: "button", class: "wz-big", onclick: () => townBuild(false) }, el("i", { class: "fa-solid fa-map" }), " Build the town map")),
-      el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "A part to play in, at full size"),
+      T.grand ? null : el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "A part to play in, at full size"),
         t.part ? el("div", { class: "ddmb-hint ddmb-townhint" }, `${t.part.w}×${t.part.h} squares (${t.part.w * 5}×${t.part.h * 5} feet) with ${inside.length} building${inside.length === 1 ? "" : "s"}. Walls and doors on every building; ${pin ? `the ${pin} picked one${pin === 1 ? " is" : "s are"} built in place, to walk in at the door.` : "pick buildings in it to walk into them."}`)
           : el("div", { class: "ddmb-hint ddmb-townhint" }, "No part is marked yet. Mark one first."),
         t.part ? el("button", { type: "button", class: "wz-big", onclick: () => townBuild(true) }, el("i", { class: "fa-solid fa-person-walking" }), " Build the part")

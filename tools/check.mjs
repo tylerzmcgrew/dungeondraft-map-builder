@@ -3,12 +3,13 @@
  * Offline checks for the generators: dungeons, buildings and towns. Runs in plain Node (no Foundry, no canvas).
  *
  *     node tools/check.mjs            all of it
- *     node tools/check.mjs towns      one part: dungeons | buildings | towns
+ *     node tools/check.mjs towns      one part: dungeons | buildings | towns | grand
  *
  * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
  */
 import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TYPES } from "../scripts/layout.js";
 import { makeTown, townBuildingLayouts, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
+import { makeCity } from "../scripts/city.js";
 
 const only = process.argv[2];
 const fails = [];
@@ -56,7 +57,7 @@ if (!only || only === "towns") {
   console.log("Towns");
   const ROAD = 1, SQUARE = 2, HOUSE = 4, BAILEY = 7;
   const cases = [];
-  for (const size of Object.keys(TOWN_SIZES)) for (const shape of Object.keys(TOWN_SHAPES).filter(s => s !== "auto")) for (const water of ["none", "river", "coast"]) cases.push({ size, shape, water });
+  for (const size of Object.keys(TOWN_SIZES).filter(k => !TOWN_SIZES[k].grand)) for (const shape of Object.keys(TOWN_SHAPES).filter(s => s !== "auto")) for (const water of ["none", "river", "coast"]) cases.push({ size, shape, water });
   for (const climate of Object.keys(TOWN_CLIMATES)) cases.push({ size: "town", climate, water: ["lake", "bay", "island", "river", "none", "coast"][cases.length % 6], land: ["woods", "hills", "cliffs", "marsh"] });
   let towns = 0, errs = 0, buildings = 0, noDoor = 0, offGround = 0, missing = 0, wanted = 0;
   for (const c of cases) {
@@ -82,6 +83,20 @@ if (!only || only === "towns") {
   console.log(`  ${towns} towns, ${buildings} buildings`);
   limit("errors", errs, 0); limit("buildings not on their own ground", offGround, 0); limit("buildings with no door onto a street", pct(noDoor, buildings), 1, "%");
   limit("important buildings that did not fit", pct(missing, wanted), 5, "%");
+}
+
+// ---- grand cities: every ward has blocks (or is a close of its own), names told apart, gates in the wall ----
+if (!only || only === "towns" || only === "grand") {
+  console.log("Grand cities");
+  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0;
+  for (const water of ["none", "river", "coast", "bay"]) for (let i = 0; i < 15; i++) { n++;
+    try { const C = makeCity(`chk-grand-${water}-${i}`, { water }), names = C.wards.map(w => w.name);
+      if (new Set(names).size !== names.length) same++;
+      for (const w of C.wards) if (w.kind !== "dead" && !C.blocks.some(b => w.cells.includes(b.ward)) && !C.closes.some(c => w.cells.includes(c.ward))) empty++;
+      if (C.walled && !C.wall.gates.length) noGate++; }
+    catch (e) { errs++; if (errs === 1) console.log(`  error (${water} ${i}): ${e.message}`); } }
+  console.log(`  ${n} cities`);
+  limit("errors", errs, 0); limit("wards with nothing in them", empty, 0); limit("cities with two wards of one name", same, 0); limit("walled cities with no gate", noGate, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");

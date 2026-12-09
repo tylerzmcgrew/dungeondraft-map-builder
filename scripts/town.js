@@ -11,12 +11,14 @@
  */
 import { makePlan, buildLayout, hash01 } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
+import { makeCity, paintCity, GRAND } from "./city.js";
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
   village: { name: "Village", cols: 136, rows: 100, text: "a crossroads with a green" },
   town: { name: "Town", cols: 216, rows: 164, text: "a market street, lanes and a wall" },
-  city: { name: "City", cols: 284, rows: 216, text: "a big market, many streets, a wall" }
+  city: { name: "City", cols: 284, rows: 216, text: "a big market, many streets, a wall" },
+  grand: { name: "Grand city", cols: GRAND.cols, rows: GRAND.rows, text: "many wards, avenues, a great market", grand: true }
 };
 export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep",
   townhall: "Town hall", office: "Mayor's house", storehouse: "Storehouse", guardhouse: "Guardhouse", stables: "Stables" };
@@ -80,7 +82,7 @@ function pickShape(size, R, o) {
 }
 /** What a town has when nobody says: a temple (a hamlet usually), inns by size, a town hall in a town or city, a guardhouse at the gates of a walled one. */
 export function townDefaults(size, walled) {
-  const big = size === "town" || size === "city";
+  const big = size === "town" || size === "city" || size === "grand";
   return { temple: size === "city" ? 2 : 1, inn: { hamlet: 0, village: 1, town: 2, city: 4 }[size] ?? 1, townhall: big ? 1 : 0, office: size === "city" ? 1 : 0,
     storehouse: big ? 1 : 0, guardhouse: walled ? (size === "city" ? 4 : 2) : 0, stables: big ? 1 : 0 };
 }
@@ -144,6 +146,7 @@ function facing(c, want) {
  * Returns { seed, size, cols, rows, grid, roads, squares, buildings, yards, wall, fields, trees }.
  */
 export function makeTown(seed, o = {}) {
+  if (o.size === "grand") return makeCity(seed, o); // (a city of wards, laid out as shapes: city.js)
   const size = TOWN_SIZES[o.size] ? o.size : "village", Z = TOWN_SIZES[size], R = rng(`${seed}:town`);
   const cols = Z.cols, rows = Z.rows, G = new Uint8Array(cols * rows), at = (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? OUT : G[y * cols + x]);
   const fillR = (r, v) => { for (let y = Math.max(0, r.y); y < Math.min(rows, r.y + r.h); y++) for (let x = Math.max(0, r.x); x < Math.min(cols, r.x + r.w); x++) G[y * cols + x] = v; };
@@ -985,6 +988,8 @@ export const TOWN_PAL = {
  */
 export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set() } = {}) {
   R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
+  if (T.grand) { const W = Math.round(R.w * cellPx), H = Math.round(R.h * cellPx), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false }); return cv; }
   const c = cellPx, W = Math.round(R.w * c), H = Math.round(R.h * c);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d"), rnd = rng(`${T.seed}:paint`);

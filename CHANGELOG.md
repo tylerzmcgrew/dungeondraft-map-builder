@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- New size in the Town and City Builder: **Grand city**, for a city that should feel huge (about 2800 by 2100 feet, four times a City). It is laid out in wards, each with its own kind and a big name on the map: the Market Ward round a great square, the Castle Ward with the castle in its walled bailey, the Temple Ward round the great temple, noble, trades and poor wards, a Dock Ward on the water, the City of the Dead, and field wards inside the wall. Wide avenues run from each gate to the market (and down to the docks), streets along the edges of the wards, lanes and alleys between the blocks; the blocks are odd-shaped, with rounded corners. A river runs between the wards with several bridges; the wall follows the edge of the city, with towers and a gatehouse at each gate, and roads and fields outside. (First stage: the blocks are not yet filled with houses, and a grand city cannot yet be changed on the map or built a part at a time.)
 - Fixed: a dungeon with round rooms sometimes had a room sealed off, or its floor ran out past the walls, when two hallways met a round room at the same spot (about 6 in 100 such dungeons). Any hallway that seals a room, leaks or leaves a wall across a floor is now laid another way.
 - Fixed: a cave level under a building now and then had a passage pinched shut where it left a cave (about 1 in 150).
 - Fixed: the path out to a monastery's gate could run through a house outside the town.
