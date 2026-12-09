@@ -18,7 +18,7 @@ export const TOWN_SIZES = {
   village: { name: "Village", cols: 136, rows: 100, text: "a crossroads with a green" },
   town: { name: "Town", cols: 216, rows: 164, text: "a market street, lanes and a wall" },
   city: { name: "City", cols: 284, rows: 216, text: "a big market, many streets, a wall" },
-  grand: { name: "Grand city", cols: GRAND.cols, rows: GRAND.rows, text: "many wards, avenues, a great market", grand: true }
+  grand: { name: "Grand city", cols: GRAND.cols, rows: GRAND.rows, text: "many wards, a great market, a harbour on the sea", grand: true }
 };
 export const TOWN_TYPES = { cottage: "House", inn: "Inn", smithy: "Smithy", alchemist: "Apothecary", workshop: "Workshop", temple: "Temple", manor: "Manor", keep: "Keep",
   townhall: "Town hall", office: "Mayor's house", storehouse: "Storehouse", guardhouse: "Guardhouse", stables: "Stables" };

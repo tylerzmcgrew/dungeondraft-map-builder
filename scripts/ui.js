@@ -1623,6 +1623,8 @@ export function mountBuilder(root, ctx) {
         el("button", { type: "button", disabled: t.step === 0, onclick: () => go(t.step - 1) }, "Back"),
         t.step < 2 ? el("button", { type: "button", class: "wz-next", onclick: () => go(t.step + 1) }, "Next") : null)));
   }
+  // (what the water means in a grand city: a harbour on the coast or the bay)
+  const GRAND_WATER = { coast: ["Coast", "a harbour: docks, piers, ships, a lighthouse"], bay: ["Bay", "the city round a harbour bay, a lighthouse"] };
   const townStepLayout = () => {
     const t = S.town, T = t.T;
     const count = k => T.buildings.filter(b => b.type === k).length, kinds = Object.entries(TOWN_TYPES).map(([k, v]) => [count(k), v]).filter(([n]) => n);
@@ -1636,7 +1638,7 @@ export function mountBuilder(root, ctx) {
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Town wall"),
         el("div", { class: "wz-tiles" }, ...[["auto", "As fits", "a town or city has one"], [true, "Wall", "with gates and towers"], [false, "No wall", null]].map(([v, a, b]) => tile(a, b, t.walls === v, () => { t.walls = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Water"),
-        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_WATERS).map(([v, [a, b]]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
+        el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_WATERS).filter(([v]) => !(T.grand && (v === "lake" || v === "island"))).map(([v, [a, b]]) => T.grand && GRAND_WATER[v] ? [v, GRAND_WATER[v]] : [v, [a, b]]).map(([v, [a, b]]) => tile(a, b, t.water === v, () => { t.water = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "Climate"),
         el("div", { class: "wz-tiles" }, ...Object.entries(TOWN_CLIMATES).map(([v, [a, b]]) => tile(a, b, t.climate === v, () => { t.climate = v; townReset(); })))),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, "The land round it (any of them)"),

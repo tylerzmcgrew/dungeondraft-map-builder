@@ -84,7 +84,7 @@ function longWay(P) { let best = 0, d = { x: 1, y: 0 }; for (let i = 0; i < P.le
 function spanAlong(P, dx, dy) { let lo = 1e9, hi = -1e9; for (const p of P) { const v = p.x * dx + p.y * dy; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo; }
 
 /** How wide what lies along a side is, in squares; half of it is taken from the block on each side. */
-const ROAD_W = { avenue: 9, street: 4.2, lane: 2.2, alley: 1.3, wall: 3, ring: 3.4, quay: 5, river: 18, edge: 0, plaza: 2.2 }; // (a river: 10 squares of water and a street along each bank)
+const ROAD_W = { avenue: 9, street: 4.2, lane: 2.2, alley: 1.3, wall: 3, ring: 3.4, quay: 5, river: 18, edge: 0, plaza: 2.2, cliff: 8 }; // (a river: 10 squares of water and a street along each bank)
 const half = t => (t == null ? 0 : typeof t === "number" ? ROAD_W.street / 2 : (ROAD_W[t] ?? 0) / 2);
 
 /**
@@ -97,20 +97,28 @@ export function makeCity(seed, o = {}, TB = null) {
   // ---- the sea: along one side (the south or north), its shore a gentle wave; a bay bites deeper into the land ----
   let sea = null;
   if (water === "coast" || water === "bay") {
-    const sd = R() < 0.5 ? 1 : -1, base = sd > 0 ? H * 0.74 : H * 0.26, P = R.int(160, 260), ph = R() * 6.28, A = R.int(8, 18);
-    const bx = W * (0.35 + R() * 0.3), bw = W * 0.22, bd = water === "bay" ? H * 0.16 : 0;
+    const sd = R() < 0.5 ? 1 : -1, base = water === "bay" ? (sd > 0 ? H * 0.8 : H * 0.2) : sd > 0 ? H * 0.74 : H * 0.26, P = R.int(160, 260), ph = R() * 6.28, A = R.int(8, 18);
+    const bx = W * (0.35 + R() * 0.3), bw = W * 0.2, bd = water === "bay" ? H * 0.13 : 0;
     const line = x => base + sd * A * Math.sin((x * 6.283) / P + ph) - sd * bd * Math.exp(-(((x - bx) / bw) ** 2));
     sea = { side: sd, line, pts: Array.from({ length: Math.ceil(W / 4) + 1 }, (_, i) => ({ x: i * 4, y: line(i * 4) })) };
   }
-  const wet = (x, y) => !!sea && (sea.side > 0 ? y > sea.line(x) : y < sea.line(x));
+  const wet = (x, y) => !!sea && (sea.poly ? pipXY(sea.poly, x, y) : sea.side > 0 ? y > sea.line(x) : y < sea.line(x));
+  // ---- the land: a cliff along one side (the side away from the sea), with high ground above it; the city stops at its foot ----
+  const land = new Set(o.land ?? []), climate = o.climate ?? "temperate";
+  if (climate === "mountain") land.add("cliffs");
+  let cliff = null;
+  if (land.has("cliffs")) { const th = sea ? (sea.side > 0 ? Math.PI / 2 : -Math.PI / 2) + (R() - 0.5) * 0.2 : R.pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]) + (R() - 0.5) * 0.2;
+    const ux = Math.cos(th), uy = Math.sin(th), dist = Math.abs(ux) > 0.7 ? W * 0.3 : H * 0.28, px0 = W / 2 - ux * dist, py0 = H / 2 - uy * dist;
+    cliff = { ux, uy, c: ux * px0 + uy * py0, x0: px0, y0: py0 }; } // (u: from the cliff toward the city; above it: u·p < c)
+  const high = (x, y) => !!cliff && cliff.ux * x + cliff.uy * y < cliff.c;
   // ---- the outline the city grew to: an oval that bulges and dips, pushed down to the shore if there is one ----
-  const cx = W / 2 + (R() - 0.5) * W * 0.06, cy0 = H / 2 + (R() - 0.5) * H * 0.06, cy = sea ? cy0 + sea.side * H * 0.06 : cy0;
+  const cx = W / 2 + (R() - 0.5) * W * 0.06 + (cliff && !sea ? cliff.ux * W * 0.05 : 0), cy0 = H / 2 + (R() - 0.5) * H * 0.06, cy = sea ? cy0 + sea.side * H * 0.06 : cy0 + (cliff ? cliff.uy * H * 0.05 : 0);
   const rx = W * 0.4, ry = H * (sea ? 0.36 : 0.38), harm = [2, 3, 4, 5].map(k => ({ k, a: (R() * 0.16) / (0.6 + k * 0.4), ph: R() * 6.283 }));
   const inBlob = (x, y) => { const dx = (x - cx) / rx, dy = (y - cy) / ry, t = Math.atan2(dy, dx), f = 1 + harm.reduce((a, h) => a + h.a * Math.cos(h.k * t + h.ph), 0); return Math.hypot(dx, dy) < f; };
   // ---- points the wards grow round: closer together inside the city, scattered outside (they only bound it) ----
   const pts = [], minIn = 54, minOut = 96;
   for (let k = 0; k < 6000 && pts.length < 400; k++) {
-    const x = 4 + R() * (W - 8), y = 4 + R() * (H - 8), inside = inBlob(x, y) && !wet(x, y), m = inside ? minIn : minOut;
+    const x = 4 + R() * (W - 8), y = 4 + R() * (H - 8), inside = inBlob(x, y) && !wet(x, y) && !high(x, y), m = inside ? minIn : minOut;
     if (pts.some(p => Math.hypot(p.x - x, p.y - y) < (p.in && inside ? minIn : Math.max(m, p.in ? minIn : minOut) * 0.8))) continue;
     pts.push({ x, y, in: inside, sea: wet(x, y) });
   }
@@ -121,7 +129,10 @@ export function makeCity(seed, o = {}, TB = null) {
   const cellsOf = () => pts.map((p, i) => { let C = box; for (let j = 0; j < pts.length && C.length; j++) { if (j === i) continue; const q = pts[j], nx = q.x - p.x, ny = q.y - p.y; C = clip(C, nx, ny, (nx * (p.x + q.x) + ny * (p.y + q.y)) / 2, j); } return C; });
   let cells = cellsOf();
   // the city's points moved twice to the middle of their cells, so the wards come out evenly sized
-  for (let it = 0; it < 2; it++) { pts.forEach((p, i) => { if (p.in && cells[i].length) { const c = centroid(cells[i]); if (inBlob(c.x, c.y) && !wet(c.x, c.y)) { p.x = c.x; p.y = c.y; } } }); cells = cellsOf(); }
+  for (let it = 0; it < 2; it++) { pts.forEach((p, i) => { if (p.in && cells[i].length) { const c = centroid(cells[i]); if (inBlob(c.x, c.y) && !wet(c.x, c.y) && !high(c.x, c.y)) { p.x = c.x; p.y = c.y; } } }); cells = cellsOf(); }
+  // the wards at the cliff end at its foot (that side is tagged -2: the cliff)
+  if (cliff) cells = cells.map((C, i) => (pts[i].in && C.length ? clip(C, -cliff.ux, -cliff.uy, -cliff.c, -2) : C));
+  pts.forEach((p, i) => { if (p.in && Math.abs(area(cells[i])) < 400) p.in = false; });
   // a ward must lie on the map, away from its edge (only its water side may run off it)
   pts.forEach((p, i) => { if (p.in && cells[i].some(q => !wet(q.x, q.y) && (q.x < 14 || q.y < 14 || q.x > W - 14 || q.y > H - 14))) p.in = false; });
   const isIn = i => i >= 0 && pts[i].in, isSea = i => i >= 0 && pts[i].sea;
@@ -132,7 +143,20 @@ export function makeCity(seed, o = {}, TB = null) {
   cells.forEach((C, i) => { if (!isIn(i) || !C.length) return; city.push(i);
     for (let a = 0; a < C.length; a++) { const p = vtx(C[a]), q = vtx(C[(a + 1) % C.length]); if (p === q) continue; p.nb.add(q.k); q.nb.add(p.k);
       const ek = p.k < q.k ? `${p.k}|${q.k}` : `${q.k}|${p.k}`; if (!E.has(ek)) E.set(ek, { a: p, b: q, cells: [] }); E.get(ek).cells.push({ i, j: C[a].t }); } });
-  for (const e of E.values()) { const j = e.cells[0].j; e.kind = e.cells.length > 1 ? "street" : isSea(j) ? "quay" : "wall"; e.len = Math.hypot(e.a.x - e.b.x, e.a.y - e.b.y); }
+  for (const e of E.values()) { const j = e.cells[0].j; e.kind = e.cells.length > 1 ? "street" : j === -2 ? "cliff" : isSea(j) ? "quay" : "wall"; e.len = Math.hypot(e.a.x - e.b.x, e.a.y - e.b.y); }
+  // the shore follows the quays where the city meets the sea: no strip of land before them, no houses out over the water
+  if (sea) { const qs = [...E.values()].filter(e => e.kind === "quay"), adj = new Map();
+    for (const e of qs) for (const v of [e.a, e.b]) { if (!adj.has(v.k)) adj.set(v.k, []); adj.get(v.k).push(e); }
+    const used = new Set(), chains = [];
+    for (const [k, l] of adj) { if (l.length !== 1 || used.has(l[0])) continue; const ch = [V.get(k)]; let v = V.get(k), e = l[0];
+      while (e && !used.has(e)) { used.add(e); v = e.a === v ? e.b : e.a; ch.push(v); e = (adj.get(v.k) ?? []).find(f => !used.has(f)); }
+      chains.push(ch[0].x <= ch[ch.length - 1].x ? ch : ch.reverse()); }
+    chains.sort((a, b) => a[0].x - b[0].x);
+    let shore = [{ x: -300, y: sea.line(-300) }, ...sea.pts, { x: W + 300, y: sea.line(W + 300) }];
+    for (const ch of chains) { const xa = ch[0].x, xb = ch[ch.length - 1].x; if (xb - xa < 4) continue;
+      shore = [...shore.filter(p => p.x < xa), ...ch.map(v => ({ x: v.x, y: v.y })), ...shore.filter(p => p.x > xb)]; }
+    const far = sea.side > 0 ? H + 400 : -400;
+    sea.pts = shore; sea.poly = [...shore, { x: W + 300, y: far }, { x: -300, y: far }]; }
   const eOf = (p, q) => E.get(p.k < q.k ? `${p.k}|${q.k}` : `${q.k}|${p.k}`);
   const path = (from, goal, cost) => { // the cheapest way along the ward edges from a corner to any corner in goal (a Set of keys)
     const dist = new Map([[from.k, 0]]), prev = new Map(), open = [from.k], done = new Set();
@@ -152,12 +176,22 @@ export function makeCity(seed, o = {}, TB = null) {
   if (sea) for (const i of city) if (onSea(i)) kind.set(i, "docks");
   const free = () => city.filter(i => !kind.has(i));
   const far = (i, from) => Math.hypot(cen(i).x - from.x, cen(i).y - from.y);
-  const castle = free().filter(onEdge).sort((a, b) => (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : R() - 0.5))[0];
+  const onCliff = i => cells[i].some(p => p.t === -2);
+  // up on the high ground above the cliff, over the middle of the city, with a road climbing to it (in the mountains always, else most times)
+  let hiCastle = null;
+  if (cliff && (climate === "mountain" || R() < 0.7)) { const foot = city.filter(onCliff).sort((a, b) => Math.hypot(cen(a).x - cx, cen(a).y - cy) - Math.hypot(cen(b).x - cx, cen(b).y - cy))[0];
+    if (foot != null) { const C0 = cells[foot], ci = C0.findIndex(p => p.t === -2), A = C0[(ci + C0.length - 1) % C0.length], B = C0[ci]; // (the cliff side runs from A to B)
+      const fx = (A.x + B.x) / 2, fy = (A.y + B.y) / 2, kx = fx - cliff.ux * 46, ky = fy - cliff.uy * 46, r = 24;
+      if (kx > r + 8 && ky > r + 8 && kx < W - r - 8 && ky < H - r - 8 && !wet(kx, ky)) {
+        const poly = Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * 6.283 + 0.39, rr = r * (0.85 + R() * 0.25); return { x: kx + Math.cos(a) * rr * 1.25, y: ky + Math.sin(a) * rr, t: "street" }; });
+        hiCastle = { poly, foot, fx, fy, kx, ky }; } } }
+  const castle = hiCastle ? null : free().filter(onEdge).sort((a, b) => (cliff ? onCliff(b) - onCliff(a) : 0) || (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : R() - 0.5))[0];
   if (castle != null) kind.set(castle, "castle");
-  const castleC = castle != null ? cen(castle) : { x: cx, y: cy };
+  if (hiCastle && !kind.has(hiCastle.foot)) kind.set(hiCastle.foot, "noble");
+  const castleC = castle != null ? cen(castle) : hiCastle ? { x: hiCastle.fx, y: hiCastle.fy } : { x: cx, y: cy };
   // the rich round the castle; the temples by the market; the trades between the market and the docks or gates; the poor at the
   // edge by the docks; the dead and the fields at the edge, away from the market
-  for (const j of castle != null ? nbs(castle) : []) if (isIn(j) && !kind.has(j) && R() < 0.8) kind.set(j, "noble");
+  for (const j of castle != null ? nbs(castle) : hiCastle ? nbs(hiCastle.foot) : []) if (isIn(j) && !kind.has(j) && R() < 0.8) kind.set(j, "noble");
   const tc = free().filter(i => nbs(market).includes(i)).sort(() => R() - 0.5)[0]; if (tc != null) kind.set(tc, "temple");
   const edgeFree = () => free().filter(onEdge).sort((a, b) => far(b, castleC) - far(a, castleC));
   const dead = edgeFree().filter(i => !onSea(i))[0]; if (dead != null) kind.set(dead, "dead");
@@ -180,16 +214,19 @@ export function makeCity(seed, o = {}, TB = null) {
   }
   // ---- the gates: where the main roads come in, one toward each side of the land (not the sea) ----
   const gates = [], onRiver = v => [...v.nb].some(nk => eOf(v, V.get(nk)).kind === "river");
-  if (walled) for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-    const v = wallV.filter(v => !isSeaCorner(v) && !onRiver(v)).sort((p, q) => Math.abs(angDiff(ang(p), a)) - Math.abs(angDiff(ang(q), a)))[0];
-    if (v && Math.abs(angDiff(ang(v), a)) < 0.6 && !gates.some(g => g.v === v)) gates.push({ v, a, dir: { 0: "East", [Math.PI / 2]: "South", [Math.PI]: "West", [-Math.PI / 2]: "North" }[a] });
+  // (the four main ways first, then the ways between them where the wall is long enough to want another gate)
+  const DIRS = [[0, "East"], [Math.PI / 2, "South"], [Math.PI, "West"], [-Math.PI / 2, "North"], [Math.PI / 4, "Southeast"], [3 * Math.PI / 4, "Southwest"], [-3 * Math.PI / 4, "Northwest"], [-Math.PI / 4, "Northeast"]];
+  if (walled) for (const [a, dir] of DIRS) {
+    if (gates.length >= (city.length > 30 ? 6 : 5)) break;
+    const v = wallV.filter(v => !isSeaCorner(v) && !onRiver(v) && !high(v.x - (cliff?.ux ?? 0) * 30, v.y - (cliff?.uy ?? 0) * 30)).sort((p, q) => Math.abs(angDiff(ang(p), a)) - Math.abs(angDiff(ang(q), a)))[0];
+    if (v && Math.abs(angDiff(ang(v), a)) < (dir.length > 5 ? 0.35 : 0.6) && !gates.some(g => g.v === v || Math.hypot(g.v.x - v.x, g.v.y - v.y) < 110)) gates.push({ v, a, dir });
   }
   function isSeaCorner(v) { return [...v.nb].some(nk => eOf(v, V.get(nk)).kind === "quay") || wet(v.x, v.y); }
   function angDiff(p, q) { let d = p - q; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
   // ---- the avenues: from each gate to the market, the cheapest way along the ward edges (not along the wall or the river) ----
   // (an avenue crosses the river by a bridge, over the middle of one stretch of it; it may not run along the river or the wall)
   const mk = new Set(cells[market].map(p => vtx(p).k)), avenues = [], bridges = [];
-  const avCost = e => (e.kind === "wall" || e.kind === "quay" ? Infinity : e.kind === "river" ? e.len * 2 + 60 : e.len * (e.kind === "avenue" ? 0.6 : 1));
+  const avCost = e => (e.kind === "wall" || e.kind === "quay" || e.kind === "cliff" ? Infinity : e.kind === "river" ? e.len * 2 + 60 : e.len * (e.kind === "avenue" ? 0.6 : 1));
   const lay = P => { for (let k = 0; k + 1 < P.length; k++) { const e = eOf(P[k], P[k + 1]);
     if (e.kind === "river") { if (!bridges.some(b => b.e === e)) bridges.push({ e, x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2, a: Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x) + Math.PI / 2 }); }
     else e.kind = "avenue"; } avenues.push(P); };
@@ -247,6 +284,10 @@ export function makeCity(seed, o = {}, TB = null) {
       blocks.push({ ward: i, kind: K === "fields" && a > 400 ? "field" : K, poly: bi });
     }
   }
+  if (hiCastle) { closes.push({ kind: "castle", ward: -1, poly: hiCastle.poly, high: true }); // (and the road up to it: back and forth up the cliff)
+    const { fx, fy, kx, ky } = hiCastle, tx = -cliff.uy, ty = cliff.ux, P = [{ x: fx, y: fy }];
+    for (let k = 1; k <= 4; k++) { const d = (k / 4) * 46 - (k === 4 ? 20 : 0), sw = k === 4 ? 0 : (k % 2 ? 1 : -1) * 9; P.push({ x: fx - cliff.ux * d + tx * sw, y: fy - cliff.uy * d + ty * sw }); }
+    hiCastle.ramp = P; }
   // ---- the wards, each a group of cells of one kind side by side, with one name ----
   const wards = [], seenW = new Set(), dirName = (x, y) => { const a = Math.atan2((y - cy) / ry, (x - cx) / rx);
     return Math.abs(a) < 0.5 ? "East" : Math.abs(a) > 2.6 ? "West" : a > 0 ? (a < 1.1 ? "Southeast" : a > 2.0 ? "Southwest" : "South") : a > -1.1 ? "Northeast" : a < -2.0 ? "Northwest" : "North"; };
@@ -270,15 +311,59 @@ export function makeCity(seed, o = {}, TB = null) {
   const wallSegs = [...E.values()].filter(e => e.kind === "wall").map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } }));
   const towers = walled ? wallV.filter(v => !gates.some(g => g.v === v)).map(v => ({ x: v.x, y: v.y, r: 3.2 })) : [];
   const roadsOut = gates.map(g => { const RR = rng(`${seed}:road:${g.dir}`), o = [{ x: g.v.x, y: g.v.y }]; let x = g.v.x, y = g.v.y, a = Math.atan2(g.v.y - cy, g.v.x - cx);
-    for (let k = 0; k < 80 && x > -10 && y > -10 && x < W + 10 && y < H + 10; k++) { a += (RR() - 0.5) * 0.22; x += Math.cos(a) * 12; y += Math.sin(a) * 12; if (wet(x, y)) break; o.push({ x, y }); } return { pts: o, w: 5 }; });
+    for (let k = 0; k < 80 && x > -10 && y > -10 && x < W + 10 && y < H + 10; k++) { a += (RR() - 0.5) * 0.22; x += Math.cos(a) * 12; y += Math.sin(a) * 12; if (wet(x, y) || high(x, y)) break; o.push({ x, y }); } return { pts: o, w: 5, gate: g.dir }; });
+  { // each road out named, from a list of plain names (a road's way, or what lies along it)
+    const NR = rng(`${seed}:roadnames`), pool = [...(sea ? ["Coast Road", "Salt Road"] : []), ...(cliff ? ["Quarry Road", "Hill Road"] : []), ...(river ? ["River Road", "Mill Road"] : []), "Drovers' Road", "Market Road", "Pilgrims' Way", "Old Road", "Wool Road", "Forest Road"].sort(() => NR() - 0.5);
+    roadsOut.forEach((r, k) => { r.name = NR() < 0.45 || !pool.length ? `${r.gate} Road` : pool.pop(); }); }
   // ---- outside: fields along the roads and round the wall, woods further out ----
   const fields = [], FR = rng(`${seed}:fields`);
+  // the desert: an oasis outside the city when there is no other water; fields only near water there
+  const oasis = climate === "desert" && !sea && water === "none" ? (() => { for (let k = 0; k < 60; k++) { const a = R() * 6.283, x = cx + Math.cos(a) * rx * 1.35, y = cy + Math.sin(a) * ry * 1.35; if (x > 30 && y > 30 && x < W - 30 && y < H - 30 && !high(x, y)) return { x, y, r: 16 + R() * 8 }; } return null; })() : null;
+  const nearWater = (x, y) => (sea && Math.abs(y - sea.line(x)) < 70) || (river && river.pts.some(p => Math.hypot(p.x - x, p.y - y) < 60)) || (oasis && Math.hypot(oasis.x - x, oasis.y - y) < oasis.r + 55);
+  const woods = land.has("woods");
   cells.forEach((C, i) => { if (isIn(i) || isSea(i) || !C.length || pts[i].far) return;
     const touch = nbs(i).some(isIn), c = centroid(C), road = roadsOut.some(r => r.pts.some(p => Math.hypot(p.x - c.x, p.y - c.y) < 60));
+    if (climate === "desert" && !nearWater(c.x, c.y)) return;
+    if (woods && !touch && FR() < 0.7) return;
+    if ((land.has("marsh") || climate === "swamp") && FR() < 0.55) return;
     if (!(touch && FR() < 0.75) && !(road && FR() < 0.6)) return; const inner = inset(C.map(p => ({ ...p, t: "lane" })), half); if (!inner) return;
     const parts = []; split(inner, 900, false, longWay(inner), 0, parts, FR);
-    for (const f of parts) { const fi = inset(f, () => 0.8); if (fi && !fi.some(p => wet(p.x, p.y))) fields.push({ poly: fi, crop: FR.int(0, 3) }); } });
-  const trees = []; for (let k = 0; k < 900; k++) { const x = R() * W, y = R() * H; if (inBlob(x, y) || wet(x, y)) continue; if (fields.some(f => pipXY(f.poly, x, y))) continue; if (roadsOut.some(r => r.pts.some(p => Math.hypot(p.x - x, p.y - y) < 6))) continue; trees.push({ x, y, r: 2 + R() * 2.5 }); }
+    for (const f of parts) { const fi = inset(f, () => 0.8); if (fi && !fi.some(p => wet(p.x, p.y) || high(p.x, p.y) !== high(c.x, c.y)) && !(oasis && fi.some(p => Math.hypot(p.x - oasis.x, p.y - oasis.y) < oasis.r + 3))) fields.push({ poly: fi, crop: FR.int(0, 3) }); } });
+  // ponds and reeds in a marsh or swamp; hills; trees (palms by the water in the desert, pines in the snow and mountains)
+  const pools = [], mounds = [];
+  if (land.has("marsh") || climate === "swamp") for (let k = 0; k < 80 && pools.length < 22; k++) { const x = R() * W, y = R() * H, r = 5 + R() * 10; if (inBlob(x, y) || wet(x, y) || high(x, y) || fields.some(f => pipXY(f.poly, x, y))) continue; if (Math.hypot((x - cx) / rx, (y - cy) / ry) < 1.15) continue;
+    pools.push({ x, y, pts: Array.from({ length: 12 }, (_, j) => { const a = (j / 12) * 6.283, rr = r * (0.7 + R() * 0.5); return { x: x + Math.cos(a) * rr * 1.3, y: y + Math.sin(a) * rr }; }) }); }
+  if (land.has("hills") || climate === "mountain") for (let k = 0; k < 14; k++) mounds.push({ x: R() * W, y: R() * H, r: 40 + R() * 70 });
+  const treeK = climate === "desert" ? "palm" : climate === "snow" || climate === "mountain" ? "pine" : climate === "tropical" ? "palm" : climate === "swamp" ? "willow" : "oak";
+  const trees = []; for (let k = 0; k < (woods ? 3200 : 900); k++) { const x = R() * W, y = R() * H; if (inBlob(x, y) || wet(x, y)) continue;
+    if (climate === "desert" && !nearWater(x, y) && R() < 0.9) continue; if (oasis && Math.hypot(oasis.x - x, oasis.y - y) < oasis.r + 1) continue; if (pools.some(q => Math.hypot(q.x - x, q.y - y) < 14)) continue;
+    if (woods && Math.hypot((x - cx) / rx, (y - cy) / ry) < 1.25 && R() < 0.7) continue; if (hiCastle && Math.hypot(x - hiCastle.kx, y - hiCastle.ky) < 40) continue; if (fields.some(f => pipXY(f.poly, x, y))) continue; if (roadsOut.some(r => r.pts.some(p => Math.hypot(p.x - x, p.y - y) < 6))) continue; trees.push({ x, y, r: 2 + R() * 2.5, k: treeK }); }
+  if (oasis) for (let k = 0; k < 14; k++) { const a = R() * 6.283, d = oasis.r + 2 + R() * 6; trees.push({ x: oasis.x + Math.cos(a) * d * 1.2, y: oasis.y + Math.sin(a) * d, r: 2.4 + R(), k: "palm" }); }
+  // ---- the harbour: a sea wall along the quays, piers out from them with ships beside, ships at anchor, a breakwater with a lighthouse ----
+  const piers = [], ships = [], HB = rng(`${seed}:harbour`), quays = [...E.values()].filter(e => e.kind === "quay");
+  let breakwater = null;
+  const wetAll = (x, y, ux, uy, L, w) => [0.15, 0.5, 0.85, 1].every(f => [-1, 1].every(s => wet(x + ux * L * f - uy * w * s, y + uy * L * f + ux * w * s)));
+  for (const e of quays) { const i = e.cells[0].i, c = cen(i), mx = (e.a.x + e.b.x) / 2, my = (e.a.y + e.b.y) / 2, tx = (e.b.x - e.a.x) / e.len, ty = (e.b.y - e.a.y) / e.len;
+    let nx = -ty, ny = tx; if (nx * (mx - c.x) + ny * (my - c.y) < 0) { nx = -nx; ny = -ny; }
+    for (let t = 6; t < e.len - 5; t += 13 + HB() * 4) { const x = e.a.x + tx * t, y = e.a.y + ty * t, L = 14 + HB() * 12;
+      // (from the quay out to deep water: past any strip of shore between)
+      let s0 = 0; while (s0 < 30 && !wet(x + nx * s0, y + ny * s0)) s0 += 1; if (s0 >= 30) continue;
+      if (!wetAll(x + nx * s0, y + ny * s0, nx, ny, L, 2)) continue;
+      piers.push({ x1: x, y1: y, x2: x + nx * (s0 + L), y2: y + ny * (s0 + L), w: 2.6 });
+      for (const sd of [-1, 1]) if (HB() < 0.55) { const len = Math.min(L * 0.8, 8 + HB() * 7), bw = len * 0.3, f = s0 + L * (0.35 + HB() * 0.4), sx = x + nx * f + tx * sd * (1.3 + bw / 2 + 0.4), sy = y + ny * f + ty * sd * (1.3 + bw / 2 + 0.4);
+        if (wet(sx + nx * len / 2, sy + ny * len / 2) && wet(sx - nx * len / 2, sy - ny * len / 2)) ships.push({ x: sx, y: sy, a: Math.atan2(ny, nx), len, w: bw, c: HB.int(0, 3), sail: HB() < 0.3 }); } } }
+  if (sea && quays.length) {
+    // ships at anchor out in the harbour
+    const qx = quays.flatMap(e => [e.a.x, e.b.x]), x0 = Math.min(...qx), x1 = Math.max(...qx);
+    for (let k = 0; k < 60 && ships.length < piers.length + 9; k++) { const x = x0 + HB() * (x1 - x0), y = sea.line(x) + sea.side * (40 + HB() * 60), a = HB() * 6.283, len = 12 + HB() * 8;
+      if (!wet(x + Math.cos(a) * len * 0.6, y + Math.sin(a) * len * 0.6) || !wet(x - Math.cos(a) * len * 0.6, y - Math.sin(a) * len * 0.6) || y < 4 || y > H - 4) continue;
+      if ([...ships, ...piers.map(p => ({ x: p.x2, y: p.y2 }))].some(q => Math.hypot(q.x - x, q.y - y) < 22)) continue;
+      ships.push({ x, y, a, len, w: len * 0.3, c: HB.int(0, 3), sail: HB() < 0.6 }); }
+    // the breakwater: from the end of the quays out to sea, then along the shore across the harbour mouth; the lighthouse at its end
+    for (const end of HB() < 0.5 ? [x0, x1] : [x1, x0]) { const sx = end, sy = sea.line(sx), dir = end === x0 ? 1 : -1, P = [{ x: sx, y: sy }];
+      let x = sx, y = sy, ok = true; for (let k = 0; k < 4; k++) { y += sea.side * 9; P.push({ x, y }); }
+      for (let k = 0; k < 7; k++) { x += dir * 9; y += sea.side * 2; if (!wet(x, y) || x < 6 || x > W - 6 || y < 6 || y > H - 6) { ok = k > 2; break; } P.push({ x, y }); }
+      if (ok && P.slice(2).every(q => wet(q.x, q.y))) { breakwater = { pts: P, light: P[P.length - 1] }; break; } } }
   // ---- where things are, square by square: 0 outside the city, 1 a street or square, 2 a block, 3 a close (castle, temple, cemetery) ----
   const K = new Uint8Array(cols * rows), blockAt = new Int32Array(cols * rows).fill(-1);
   const raster = (P, f) => { const b = bbox(P); for (let y = Math.max(0, Math.floor(b.y0)); y < Math.min(rows, Math.ceil(b.y1)); y++) for (let x = Math.max(0, Math.floor(b.x0)); x < Math.min(cols, Math.ceil(b.x1)); x++) if (pipXY(P, x + 0.5, y + 0.5)) f(y * cols + x); };
@@ -426,9 +511,13 @@ export function makeCity(seed, o = {}, TB = null) {
       if (!pipXY(p.poly, x, y) || Math.hypot(x - c.x, y - c.y) < 5 || props.some(q => q.k === "stall" && Math.hypot(q.x - x, q.y - y) < 2.6)) continue;
       props.push({ x, y, k: "stall", c: SR.int(0, 5), a: SR() < 0.5 ? 0 : 1.5708 }); } }
   // ---- names on the map ----
+  for (const w of wards) for (let k = 0; k < 40 && wet(w.x, w.y); k++) { const d = Math.hypot(cx - w.x, cy - w.y) || 1; w.x += ((cx - w.x) / d) * 4; w.y += ((cy - w.y) / d) * 4; } // (a name on land, not out on the harbour)
   const places = wards.map(w => ({ x: w.x, y: w.y, text: w.name, kind: "ward" }));
   for (const g of gates) places.push({ x: g.v.x, y: g.v.y, text: `${g.dir} Gate`, kind: "gate" });
   for (const b of bridges) places.push({ x: b.x, y: b.y - 6, text: "Bridge", kind: "bridge" });
+  for (const r of roadsOut) { const q = r.pts[Math.min(r.pts.length - 1, 4)]; if (r.pts.length > 3 && q.x > 20 && q.y > 8 && q.x < W - 20 && q.y < H - 8) places.push({ x: q.x, y: q.y, text: r.name, kind: "road" }); }
+  if (breakwater) places.push({ x: breakwater.light.x, y: breakwater.light.y + sea.side * 9, text: "Lighthouse", kind: "lighthouse" });
+  if (piers.length) { const px = piers.reduce((a, p) => a + p.x2, 0) / piers.length, py = piers.reduce((a, p) => a + p.y2, 0) / piers.length; places.push({ x: px, y: py + sea.side * 14, text: "The Harbour", kind: "harbour" }); }
   for (const p of plazas) { const c = centroid(p.poly); places.push({ x: c.x, y: c.y + 6, text: "The Market", kind: "market" }); }
   for (const c of closes) if (c.kind !== "dead" && !c.b) { const q = centroid(c.poly); places.push({ x: q.x, y: q.y + 4, text: c.kind === "castle" ? "Castle" : "Great Temple", kind: c.kind }); }
   for (const b of buildings) places.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
@@ -440,7 +529,7 @@ export function makeCity(seed, o = {}, TB = null) {
   return { grand: true, seed: String(seed), size: "grand", cols, rows, climate: o.climate ?? "temperate", water, walled,
     sea, river, cityPolys, blocks, plazas, greens, closes, wards, wall: walled ? { segs: wallSegs, towers, gates: gates.map(g => ({ x: g.v.x, y: g.v.y, dir: g.dir, a: Math.atan2(g.v.y - cy, g.v.x - cx) })) } : null,
     roadsOut, fields, trees, places, bridges: bridges.map(({ x, y, a }) => ({ x, y, a })), avenues: avenues.map(P => P.map(v => ({ x: v.x, y: v.y }))),
-    houses, props, gardens,
+    houses, props, gardens, cliff: cliff ? { ...cliff } : null, ramp: hiCastle?.ramp ?? null, pools, mounds, oasis, piers, ships, breakwater, quays: quays.map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } })),
     // (what the town builder looks for in a town's plan)
     buildings, missing, yards: [], roads: [], squares: [], extras: [], grid: new Uint8Array(cols * rows) };
 }
@@ -476,6 +565,16 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   g.fillStyle = P.ground; g.fillRect(0, 0, C.cols, C.rows);
   const R = rng(`${C.seed}:paint`);
   for (let k = 0; k < C.cols * C.rows / 60; k++) { g.fillStyle = P.speck[k % P.speck.length]; g.fillRect(R() * C.cols, R() * C.rows, 1 + R() * 2, 1 + R() * 2); }
+  // hills, lit from the top left; the high ground above the cliff, rockier; pools and reeds; the oasis
+  for (const m of C.mounds ?? []) { const gr = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r); gr.addColorStop(0, "rgba(255,240,190,.16)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.14)"); g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.3); g.fill(); }
+  const cl = C.cliff, mtn = C.climate === "mountain";
+  if (cl) { const up = clip([{ x: -5, y: -5 }, { x: C.cols + 5, y: -5 }, { x: C.cols + 5, y: C.rows + 5 }, { x: -5, y: C.rows + 5 }], cl.ux, cl.uy, cl.c, -1);
+    polyPath(g, up); g.fillStyle = mtn ? "rgba(120,112,98,.55)" : "rgba(60,50,30,.16)"; g.fill();
+    const RK = rng(`${C.seed}:rocks`), bb = bbox(up); for (let k = 0; k < (bb.x1 - bb.x0) * (bb.y1 - bb.y0) / (mtn ? 90 : 260); k++) { const x = bb.x0 + RK() * (bb.x1 - bb.x0), y = bb.y0 + RK() * (bb.y1 - bb.y0); if (cl.ux * x + cl.uy * y > cl.c - 4) continue;
+      const r = 0.8 + RK() * 2.2; g.fillStyle = "rgba(0,0,0,.2)"; g.beginPath(); g.arc(x + 0.4, y + 0.4, r, 0, 6.3); g.fill(); g.fillStyle = RK() < 0.5 ? "#8e897e" : "#9d978a"; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); } }
+  for (const q of C.pools ?? []) { polyPath(g, q.pts); g.fillStyle = "#4d6a5e"; g.fill(); g.strokeStyle = "#6f8a4a"; g.lineWidth = 0.6; const c = centroid(q.pts);
+    for (const p of q.pts) { g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + (p.x - c.x) * 0.12, p.y + (p.y - c.y) * 0.12 - 1.4); g.stroke(); } }
+  if (C.oasis) { const o = C.oasis; g.fillStyle = "#6f8a4a"; g.beginPath(); g.ellipse(o.x, o.y, o.r * 1.45, o.r * 1.2, 0, 0, 6.3); g.fill(); g.fillStyle = "#3f7a8a"; g.beginPath(); g.ellipse(o.x, o.y, o.r * 1.2, o.r, 0, 0, 6.3); g.fill(); }
   // fields, the sea, the roads out, the river outside
   for (const f of C.fields) { const cr = P.crops[f.crop]; polyPath(g, f.poly); g.fillStyle = cr[0]; g.fill(); g.strokeStyle = cr[1]; g.lineWidth = 0.5; g.save(); g.clip();
     const c = centroid(f.poly), d = longWay(f.poly); g.beginPath(); for (let t = -80; t < 80; t += 2.2) { g.moveTo(c.x + d.x * -120 - d.y * t, c.y + d.y * -120 + d.x * t); g.lineTo(c.x + d.x * 120 - d.y * t, c.y + d.y * 120 + d.x * t); } g.stroke(); g.restore();
@@ -486,11 +585,20 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   g.lineCap = "round"; g.lineJoin = "round";
   for (const r of C.roadsOut) { linePath(g, r.pts); g.strokeStyle = P.road; g.lineWidth = r.w; g.stroke(); }
   if (C.river) { linePath(g, C.river.pts); g.strokeStyle = P.road; g.lineWidth = C.river.w + 3; g.stroke(); linePath(g, C.river.pts); g.strokeStyle = blue; g.lineWidth = C.river.w; g.stroke(); }
-  for (const t of C.trees) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(t.x, t.y, t.r, 0, 6.3); g.fill(); }
+  for (const t of C.trees) paintTree(g, t, P);
   // the city: all of it cobbles first (what is not a block is a street), then the river and quays, then the blocks
   g.fillStyle = P.road; for (const c of C.cityPolys) { polyPath(g, c); g.fill(); g.strokeStyle = P.road; g.lineWidth = 0.6; g.stroke(); }
   if (C.river) { linePath(g, C.river.inner ?? C.river.pts); g.strokeStyle = "#8d877c"; g.lineWidth = C.river.w + 1.4; g.stroke(); linePath(g, C.river.inner ?? C.river.pts); g.strokeStyle = blue; g.lineWidth = C.river.w - 1; g.stroke();
     for (const b of C.bridges ?? []) { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = "#8d877c"; g.fillRect(-C.river.w / 2 - 3, -3, C.river.w + 6, 6); g.fillStyle = P.road; g.fillRect(-C.river.w / 2 - 3, -2.2, C.river.w + 6, 4.4); g.restore(); } }
+  // the harbour: the sea wall along the quays, the breakwater and its lighthouse, the piers, the ships
+  if (C.quays?.length) { g.strokeStyle = "#7d776c"; g.lineWidth = 2.6; g.lineCap = "round"; for (const q of C.quays) { g.beginPath(); g.moveTo(q.a.x, q.a.y); g.lineTo(q.b.x, q.b.y); g.stroke(); } }
+  if (C.breakwater) { const B = C.breakwater; linePath(g, B.pts); g.strokeStyle = "#6e6a62"; g.lineWidth = 5; g.stroke(); linePath(g, B.pts); g.strokeStyle = "#8d877c"; g.lineWidth = 3.4; g.stroke();
+    const L = B.light; g.fillStyle = "rgba(0,0,0,.3)"; g.beginPath(); g.arc(L.x + 0.6, L.y + 0.6, 4.2, 0, 6.3); g.fill(); g.fillStyle = "#d8d4ca"; g.beginPath(); g.arc(L.x, L.y, 4, 0, 6.3); g.fill();
+    g.fillStyle = "#a8523a"; g.beginPath(); g.arc(L.x, L.y, 2.3, 0, 6.3); g.fill(); g.fillStyle = "#ffe9a0"; g.beginPath(); g.arc(L.x, L.y, 1, 0, 6.3); g.fill(); }
+  for (const q of C.piers ?? []) { const a = Math.atan2(q.y2 - q.y1, q.x2 - q.x1), L = Math.hypot(q.x2 - q.x1, q.y2 - q.y1); g.save(); g.translate(q.x1, q.y1); g.rotate(a);
+    g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(0.4, -q.w / 2 + 0.5, L, q.w); g.fillStyle = "#8a6a44"; g.fillRect(0, -q.w / 2, L, q.w); g.strokeStyle = "#6a4e30"; g.lineWidth = 0.12;
+    g.beginPath(); for (let t = 0.6; t < L; t += 0.6) { g.moveTo(t, -q.w / 2); g.lineTo(t, q.w / 2); } g.stroke(); g.fillStyle = "#4e3a24"; for (let t = 1; t < L; t += 4) for (const s2 of [-1, 1]) { g.beginPath(); g.arc(t, s2 * q.w / 2, 0.35, 0, 6.3); g.fill(); } g.restore(); }
+  for (const sh of C.ships ?? []) paintShip(g, sh);
   for (const p of C.plazas) { roundPath(g, p.poly, 3); g.fillStyle = "#a49d90"; g.fill(); }
   for (const q of C.greens) { roundPath(g, q.poly, 1.5); g.fillStyle = P.lawn; g.fill(); }
   // the blocks: the ground behind the houses (yards, gardens, work yards, the lawns of the great houses), then the houses' roofs
@@ -499,6 +607,15 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   for (const gd of C.gardens ?? []) { roundPath(g, gd.poly, 1.6); g.fillStyle = GROUND[gd.kind] ?? P.yard; g.fill(); if (gd.kind === "park") { g.strokeStyle = P.hedge; g.lineWidth = 0.9; g.stroke(); } }
   if (!C.gardens) for (const b of C.blocks) if (b.kind !== "field") { roundPath(g, b.poly, 1.6); g.fillStyle = BLOCK_TINT[b.kind] ?? BLOCK_TINT.homes; g.fill(); }
   for (const q of C.props ?? []) if (q.k === "tree") { g.fillStyle = "rgba(0,0,0,.18)"; g.beginPath(); g.arc(q.x + 0.4, q.y + 0.5, q.r, 0, 6.3); g.fill(); g.fillStyle = q.r > 1.8 ? "#3f6331" : "#4c7334"; g.beginPath(); g.arc(q.x, q.y, q.r, 0, 6.3); g.fill(); }
+  for (const c of C.closes) {
+    if (c.kind === "dead") { roundPath(g, c.poly, 2); g.fillStyle = P.green; g.fill(); g.strokeStyle = "#8a857a"; g.lineWidth = 1.6; g.stroke();
+      g.save(); roundPath(g, c.poly, 2); g.clip(); const RR = rng(`${C.seed}:graves`), bb = bbox(c.poly);
+      for (let y = bb.y0 + 3; y < bb.y1; y += 3.2) for (let x = bb.x0 + 3; x < bb.x1; x += 2.6) { if (RR() < 0.025) { g.fillStyle = "#7a7c80"; g.fillRect(x - 1.4, y - 1, 2.8, 2.2); g.fillStyle = "#9a9ca0"; g.fillRect(x - 1.4, y - 1, 2.8, 0.7); } else if (RR() < 0.12) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.3); g.fill(); } else if (RR() < 0.8) { g.fillStyle = "#c9c4b8"; g.fillRect(x - 0.5, y - 0.35, 1, 0.7); } }
+      g.restore(); continue; }
+    if (c.kind === "castle") { roundPath(g, c.poly, 1); g.fillStyle = "#b4a688"; g.fill(); g.strokeStyle = "#86827a"; g.lineWidth = 2.4; g.stroke();
+      const q = centroid(c.poly); if (!(C.buildings ?? []).some(b => b.label === "Castle keep")) { g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); } for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
+    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); if (!(C.buildings ?? []).some(b => b.label === "Great Temple")) { const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); } }
+  }
   paintHouses(g, C, P);
   for (const q of C.props ?? []) {
     if (q.k === "crate") { g.save(); g.translate(q.x, q.y); g.rotate(q.a); g.fillStyle = "#9a7444"; g.fillRect(-0.55, -0.55, 1.1, 1.1); g.strokeStyle = "#5a4024"; g.lineWidth = 0.12; g.strokeRect(-0.55, -0.55, 1.1, 1.1); g.restore(); }
@@ -510,15 +627,14 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   // the real buildings (they can be built with their rooms): in the preview a plain roof; the map built paints their own roofs over it
   if (!realRoofs) for (const b of C.buildings ?? []) { g.fillStyle = b.roofStyle === "tile" ? "#a8523a" : b.roofStyle === "thatch" ? "#b8995a" : b.roofStyle === "shake" ? "#705438" : "#5c6474";
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.03, 1.03); }
-  for (const c of C.closes) {
-    if (c.kind === "dead") { roundPath(g, c.poly, 2); g.fillStyle = P.green; g.fill(); g.strokeStyle = "#8a857a"; g.lineWidth = 1.6; g.stroke();
-      g.save(); roundPath(g, c.poly, 2); g.clip(); const RR = rng(`${C.seed}:graves`), bb = bbox(c.poly);
-      for (let y = bb.y0 + 3; y < bb.y1; y += 3.2) for (let x = bb.x0 + 3; x < bb.x1; x += 2.6) { if (RR() < 0.025) { g.fillStyle = "#7a7c80"; g.fillRect(x - 1.4, y - 1, 2.8, 2.2); g.fillStyle = "#9a9ca0"; g.fillRect(x - 1.4, y - 1, 2.8, 0.7); } else if (RR() < 0.12) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.3); g.fill(); } else if (RR() < 0.8) { g.fillStyle = "#c9c4b8"; g.fillRect(x - 0.5, y - 0.35, 1, 0.7); } }
-      g.restore(); continue; }
-    if (c.kind === "castle") { roundPath(g, c.poly, 1); g.fillStyle = "#b4a688"; g.fill(); g.strokeStyle = "#86827a"; g.lineWidth = 2.4; g.stroke();
-      const q = centroid(c.poly); if (!(C.buildings ?? []).some(b => b.label === "Castle keep")) { g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); } for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
-    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); if (!(C.buildings ?? []).some(b => b.label === "Great Temple")) { const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); } }
-  }
+  // the cliff: its face of rock along the foot of the high ground, the road climbing it to the castle
+  if (cl) { const tx = -cl.uy, ty = cl.ux, RF = rng(`${C.seed}:cliff`), at = k => ({ x: cl.x0 + tx * k, y: cl.y0 + ty * k });
+    g.lineCap = "butt"; g.beginPath(); const A = at(-900), B = at(900); g.moveTo(A.x + cl.ux * 7, A.y + cl.uy * 7); g.lineTo(B.x + cl.ux * 7, B.y + cl.uy * 7); g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = 4; g.stroke();
+    g.beginPath(); g.moveTo(A.x + cl.ux * 2.5, A.y + cl.uy * 2.5); g.lineTo(B.x + cl.ux * 2.5, B.y + cl.uy * 2.5); g.strokeStyle = "#5d574e"; g.lineWidth = 6; g.stroke();
+    g.lineWidth = 0.5; for (let k = -900; k < 900; k += 1.3) { const q = at(k); if (q.x < -5 || q.y < -5 || q.x > C.cols + 5 || q.y > C.rows + 5) continue; const l = 1.5 + RF() * 4, j = (RF() - 0.5) * 1.2;
+      g.strokeStyle = RF() < 0.5 ? "#7d776c" : "#948d80"; g.beginPath(); g.moveTo(q.x - cl.ux * 0.3, q.y - cl.uy * 0.3); g.lineTo(q.x + cl.ux * l + tx * j, q.y + cl.uy * l + ty * j); g.stroke(); }
+    g.lineCap = "round"; }
+  if (C.ramp) { linePath(g, C.ramp); g.strokeStyle = "#6e6a62"; g.lineWidth = 6; g.stroke(); linePath(g, C.ramp); g.strokeStyle = P.road; g.lineWidth = 4.4; g.stroke(); }
   // the wall, its towers and gates
   if (C.wall) { g.strokeStyle = "#86827a"; g.lineWidth = 3; g.lineCap = "round"; for (const s of C.wall.segs) { g.beginPath(); g.moveTo(s.a.x, s.a.y); g.lineTo(s.b.x, s.b.y); g.stroke(); }
     for (const t of C.wall.towers) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(t.x, t.y, t.r, 0, 6.3); g.fill(); }
@@ -552,6 +668,29 @@ export function cityWalls(C, R) {
     if (Math.hypot(q.x - p.x, q.y - p.y) > 0.5) seg(p, q);
   }
   return out;
+}
+
+/** A tree from above: a round crown (an oak), a pine's star, a palm's fronds, a willow's soft crown. */
+function paintTree(g, t, P) {
+  const k = t.k ?? "oak";
+  g.fillStyle = "rgba(0,0,0,.2)"; g.beginPath(); g.arc(t.x + t.r * 0.25, t.y + t.r * 0.3, t.r * (k === "palm" ? 0.7 : 1), 0, 6.3); g.fill();
+  if (k === "pine") { g.fillStyle = P.snow ? "#3a5244" : "#2f4a2c"; g.beginPath(); for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283, r = i % 2 ? t.r * 0.55 : t.r; i ? g.lineTo(t.x + Math.cos(a) * r, t.y + Math.sin(a) * r) : g.moveTo(t.x + r, t.y); } g.closePath(); g.fill();
+    if (P.snow) { g.fillStyle = "rgba(240,244,248,.7)"; g.beginPath(); g.arc(t.x - t.r * 0.2, t.y - t.r * 0.2, t.r * 0.4, 0, 6.3); g.fill(); } return; }
+  if (k === "palm") { g.strokeStyle = "#5f9440"; g.lineWidth = t.r * 0.28; g.lineCap = "round"; g.beginPath(); for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.283 + t.x; g.moveTo(t.x, t.y); g.lineTo(t.x + Math.cos(a) * t.r, t.y + Math.sin(a) * t.r); } g.stroke(); g.fillStyle = "#6e5a38"; g.beginPath(); g.arc(t.x, t.y, t.r * 0.16, 0, 6.3); g.fill(); return; }
+  g.fillStyle = k === "willow" ? "#56703a" : "#3a5e2e"; g.beginPath(); g.arc(t.x, t.y, t.r, 0, 6.3); g.fill();
+  g.fillStyle = "rgba(255,250,200,.12)"; g.beginPath(); g.arc(t.x - t.r * 0.3, t.y - t.r * 0.3, t.r * 0.5, 0, 6.3); g.fill();
+}
+/** A ship from above: a pointed hull, its deck, a mast or two; under sail, the sails across it. */
+function paintShip(g, s) {
+  const L = s.len / 2, w = s.w / 2, hull = ["#6a4a2e", "#5a3e26", "#7a5636", "#4e3a2a"][s.c];
+  g.save(); g.translate(s.x, s.y); g.rotate(s.a);
+  const shape = () => { g.beginPath(); g.moveTo(L, 0); g.quadraticCurveTo(L * 0.5, -w * 1.05, -L * 0.2, -w); g.lineTo(-L, -w * 0.8); g.lineTo(-L, w * 0.8); g.lineTo(-L * 0.2, w); g.quadraticCurveTo(L * 0.5, w * 1.05, L, 0); g.closePath(); };
+  g.fillStyle = "rgba(0,0,0,.3)"; g.translate(0.5, 0.6); shape(); g.fill(); g.translate(-0.5, -0.6);
+  shape(); g.fillStyle = hull; g.fill(); g.save(); g.scale(0.82, 0.72); shape(); g.fillStyle = "#a8865a"; g.fill(); g.restore();
+  g.strokeStyle = "rgba(60,40,20,.5)"; g.lineWidth = 0.1; g.beginPath(); for (let x = -L * 0.8; x < L * 0.6; x += 0.7) { g.moveTo(x, -w * 0.6); g.lineTo(x, w * 0.6); } g.stroke();
+  const masts = s.len > 13 ? [L * 0.2, -L * 0.35] : [L * 0.05];
+  for (const m of masts) { if (s.sail) { g.fillStyle = "rgba(236,228,206,.92)"; g.fillRect(m - 0.5, -w * 1.5, 1.2, w * 3); } g.fillStyle = "#3e2c1c"; g.beginPath(); g.arc(m, 0, 0.45, 0, 6.3); g.fill(); }
+  g.restore();
 }
 
 /** The houses' roofs: a gable roof on each, its two slopes lit and shaded from the top left, the ridge along its long way; flat roofs in the desert. */

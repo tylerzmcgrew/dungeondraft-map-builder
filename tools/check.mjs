@@ -88,9 +88,15 @@ if (!only || only === "towns") {
 // ---- grand cities: every ward has blocks (or is a close of its own), names told apart, gates in the wall ----
 if (!only || only === "towns" || only === "grand") {
   console.log("Grand cities");
-  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0, few = 0, missing = 0, over = 0, noDoor = 0;
+  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0, few = 0, missing = 0, over = 0, noDoor = 0, wetH = 0, highH = 0, noPier = 0;
+  const LANDS = [[], ["cliffs"], ["woods", "hills"], ["marsh"]], CLIMS = ["temperate", "desert", "mountain", "snow", "swamp", "tropical"];
   for (const water of ["none", "river", "coast", "bay"]) for (let i = 0; i < 15; i++) { n++;
-    try { const C = i % 3 ? makeCity(`chk-grand-${water}-${i}`, { water }) : makeTown(`chk-grand-${water}-${i}`, { size: "grand", water, must: townDefaults("grand", true) }), names = C.wards.map(w => w.name);
+    const land = LANDS[i % 4], climate = CLIMS[i % 6];
+    try { const C = i % 3 ? makeCity(`chk-grand-${water}-${i}`, { water, land, climate }) : makeTown(`chk-grand-${water}-${i}`, { size: "grand", water, land, climate, must: townDefaults("grand", true) }), names = C.wards.map(w => w.name);
+      // stage 3: no house in the sea or up above the cliff; a harbour has piers
+      const pip = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const p = P[b], q = P[a]; if ((p.y > y) !== (q.y > y) && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) c = !c; } return c; };
+      for (const h of C.houses) { if (C.sea?.poly && pip(C.sea.poly, h.x, h.y)) wetH++; if (C.cliff && C.cliff.ux * h.x + C.cliff.uy * h.y < C.cliff.c) highH++; }
+      if ((water === "coast" || water === "bay") && !C.piers.length) noPier++;
       // stage 2: the houses, the important buildings (none on another, no house on one), the walls of a part
       if (C.houses.length < 250) few++; missing += C.missing.length;
       const inB = (b, x, y) => x > b.x + 0.2 && y > b.y + 0.2 && x < b.x + b.w - 0.2 && y < b.y + b.h - 0.2;
@@ -105,6 +111,7 @@ if (!only || only === "towns" || only === "grand") {
   console.log(`  ${n} cities`);
   limit("errors", errs, 0); limit("wards with nothing in them", empty, 0); limit("cities with two wards of one name", same, 0); limit("walled cities with no gate", noGate, 0);
   limit("cities with few houses", few, 0); limit("important buildings with no room", missing, 2); limit("buildings on another building or a house", over, 0); limit("parts with no doors", noDoor, 0);
+  limit("houses in the sea", wetH, 0); limit("houses above the cliff", highH, 0); limit("harbours with no piers", noPier, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");
