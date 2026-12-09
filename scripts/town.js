@@ -11,7 +11,7 @@
  */
 import { makePlan, buildLayout, hash01 } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
-import { makeCity, paintCity, GRAND } from "./city.js";
+import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
@@ -82,6 +82,7 @@ function pickShape(size, R, o) {
 }
 /** What a town has when nobody says: a temple (a hamlet usually), inns by size, a town hall in a town or city, a guardhouse at the gates of a walled one. */
 export function townDefaults(size, walled) {
+  if (size === "grand") return { temple: 3, inn: 8, townhall: 1, office: 1, storehouse: 4, guardhouse: walled ? 4 : 1, stables: 3, smithy: 3, alchemist: 2, workshop: 4, manor: 4 };
   const big = size === "town" || size === "city" || size === "grand";
   return { temple: size === "city" ? 2 : 1, inn: { hamlet: 0, village: 1, town: 2, city: 4 }[size] ?? 1, townhall: big ? 1 : 0, office: size === "city" ? 1 : 0,
     storehouse: big ? 1 : 0, guardhouse: walled ? (size === "city" ? 4 : 2) : 0, stables: big ? 1 : 0 };
@@ -146,7 +147,7 @@ function facing(c, want) {
  * Returns { seed, size, cols, rows, grid, roads, squares, buildings, yards, wall, fields, trees }.
  */
 export function makeTown(seed, o = {}) {
-  if (o.size === "grand") return makeCity(seed, o); // (a city of wards, laid out as shapes: city.js)
+  if (o.size === "grand") return makeCity(seed, o, { candidate, facing, cellars, townMustOf, TOWN_TYPES }); // (a city of wards, laid out as shapes: city.js)
   const size = TOWN_SIZES[o.size] ? o.size : "village", Z = TOWN_SIZES[size], R = rng(`${seed}:town`);
   const cols = Z.cols, rows = Z.rows, G = new Uint8Array(cols * rows), at = (x, y) => (x < 0 || y < 0 || x >= cols || y >= rows ? OUT : G[y * cols + x]);
   const fillR = (r, v) => { for (let y = Math.max(0, r.y); y < Math.min(rows, r.y + r.h); y++) for (let x = Math.max(0, r.x); x < Math.min(cols, r.x + r.w); x++) G[y * cols + x] = v; };
@@ -922,6 +923,7 @@ const hit = (b, R) => !R || (b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R
  * doors, so players can go in when the building is built with its rooms), and the town wall. Returns [{ x1, y1, x2, y2, door? }].
  */
 export function townWalls(T, R, skip = new Set()) {
+  const extra = T.grand ? cityWalls(T, R) : [];
   const edges = new Map(); // "h:y" or "v:x" -> [[a, door]...] unit edges
   const add = (k, a, door) => { if (!edges.has(k)) edges.set(k, new Map()); const m = edges.get(k); if (!m.has(a) || door) m.set(a, door); };
   const inR = (x, y) => x >= R.x && y >= R.y && x < R.x + R.w && y < R.y + R.h;
@@ -943,7 +945,7 @@ export function townWalls(T, R, skip = new Set()) {
       if (!own(x + 1, y)) add(`v:${x + 1}`, y, doors.has(`v:${x + 1}:${y}`));
     }
   }
-  if (T.wall || T.castle || T.monastery) { // (a castle's curtain wall and a monastery's wall, in a town without one of its own too)
+  if (!T.grand && (T.wall || T.castle || T.monastery)) { // (a castle's curtain wall and a monastery's wall, in a town without one of its own too)
     const G = T.grid, C = T.cols, isW = (x, y) => x >= 0 && y >= 0 && x < C && y < T.rows && G[y * C + x] === WALL;
     for (let y = R.y; y < R.y + R.h; y++) for (let x = R.x; x < R.x + R.w; x++) {
       if (!isW(x, y)) continue;
@@ -962,6 +964,7 @@ export function townWalls(T, R, skip = new Set()) {
       i = j + 1;
     }
   }
+  for (const e of extra) out.push({ x1: e.x1 - R.x, y1: e.y1 - R.y, x2: e.x2 - R.x, y2: e.y2 - R.y, door: e.door });
   return out;
 }
 
@@ -989,7 +992,12 @@ export const TOWN_PAL = {
 export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set() } = {}) {
   R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   if (T.grand) { const W = Math.round(R.w * cellPx), H = Math.round(R.h * cellPx), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false }); return cv; }
+    const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false, realRoofs: roofs && !!bakeRoof });
+    g.setTransform(1, 0, 0, 1, 0, 0); // the real buildings' own roofs (not those built in place: their floors are levels of the scene)
+    if (roofs && bakeRoof) for (const b of T.buildings) { if (skip.has(b.id) || !hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
+      const Ls = townBuildingLayouts(b), rc = bakeRoof(Ls[0], { cellPx, style: b.roofStyle, seed: Math.floor(hash01(b.seed) * 1e6) + 1, chimneys: true, more: Ls.slice(1) });
+      g.drawImage(rc, (b.ox - R.x) * cellPx, (b.oy - R.y) * cellPx); }
+    return cv; }
   const c = cellPx, W = Math.round(R.w * c), H = Math.round(R.h * c);
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d"), rnd = rng(`${T.seed}:paint`);

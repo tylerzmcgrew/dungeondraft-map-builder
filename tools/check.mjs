@@ -8,7 +8,7 @@
  * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
  */
 import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TYPES } from "../scripts/layout.js";
-import { makeTown, townBuildingLayouts, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
+import { makeTown, townBuildingLayouts, townDefaults, townWalls, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
 import { makeCity } from "../scripts/city.js";
 
 const only = process.argv[2];
@@ -88,15 +88,23 @@ if (!only || only === "towns") {
 // ---- grand cities: every ward has blocks (or is a close of its own), names told apart, gates in the wall ----
 if (!only || only === "towns" || only === "grand") {
   console.log("Grand cities");
-  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0;
+  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0, few = 0, missing = 0, over = 0, noDoor = 0;
   for (const water of ["none", "river", "coast", "bay"]) for (let i = 0; i < 15; i++) { n++;
-    try { const C = makeCity(`chk-grand-${water}-${i}`, { water }), names = C.wards.map(w => w.name);
+    try { const C = i % 3 ? makeCity(`chk-grand-${water}-${i}`, { water }) : makeTown(`chk-grand-${water}-${i}`, { size: "grand", water, must: townDefaults("grand", true) }), names = C.wards.map(w => w.name);
+      // stage 2: the houses, the important buildings (none on another, no house on one), the walls of a part
+      if (C.houses.length < 250) few++; missing += C.missing.length;
+      const inB = (b, x, y) => x > b.x + 0.2 && y > b.y + 0.2 && x < b.x + b.w - 0.2 && y < b.y + b.h - 0.2;
+      for (const b of C.buildings) { townBuildingLayouts(b);
+        if (C.buildings.some(o => o !== b && o.x < b.x + b.w && o.x + o.w > b.x && o.y < b.y + b.h && o.y + o.h > b.y)) over++;
+        if (C.houses.some(h => inB(b, h.x, h.y) || [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([p, q]) => inB(b, h.x + h.ux * p * h.w / 2 - h.uy * q * h.d / 2, h.y + h.uy * p * h.w / 2 + h.ux * q * h.d / 2)))) over++; }
+      if (i === 0) { const W = townWalls(C, { x: 200, y: 150, w: 120, h: 120 }); if (!W.some(w => w.door)) noDoor++; }
       if (new Set(names).size !== names.length) same++;
       for (const w of C.wards) if (w.kind !== "dead" && !C.blocks.some(b => w.cells.includes(b.ward)) && !C.closes.some(c => w.cells.includes(c.ward))) empty++;
       if (C.walled && !C.wall.gates.length) noGate++; }
     catch (e) { errs++; if (errs === 1) console.log(`  error (${water} ${i}): ${e.message}`); } }
   console.log(`  ${n} cities`);
   limit("errors", errs, 0); limit("wards with nothing in them", empty, 0); limit("cities with two wards of one name", same, 0); limit("walled cities with no gate", noGate, 0);
+  limit("cities with few houses", few, 0); limit("important buildings with no room", missing, 2); limit("buildings on another building or a house", over, 0); limit("parts with no doors", noDoor, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");

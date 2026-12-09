@@ -15,15 +15,15 @@ export const GRAND = { cols: 560, rows: 420 };
 
 /** The kinds of ward, what each is called, and how its blocks are cut: amax (squares) is the biggest a block may be, grid: ruled. */
 export const WARD_KINDS = {
-  market: { name: "Market Ward", amax: 500 },
-  castle: { name: "Castle Ward", amax: 600 },
-  temple: { name: "Temple Ward", amax: 650 },
+  market: { name: "Market Ward", amax: 950 },
+  castle: { name: "Castle Ward", amax: 1000 },
+  temple: { name: "Temple Ward", amax: 1000 },
   noble: { name: "Noble Ward", amax: 1300 },
-  trades: { name: "Trades Ward", amax: 700, grid: true },
-  docks: { name: "Dock Ward", amax: 600 },
-  poor: { name: "Poor Ward", amax: 380 },
-  homes: { name: "Ward", amax: 600 },
-  dead: { name: "City of the Dead" },
+  trades: { name: "Trades Ward", amax: 1200, grid: true },
+  docks: { name: "Dock Ward", amax: 1100 },
+  poor: { name: "Poor Ward", amax: 650 },
+  homes: { name: "Ward", amax: 1100 },
+  dead: { name: "Cemetery Ward" },
   fields: { name: "Field Ward", amax: 2600 }
 };
 
@@ -84,14 +84,14 @@ function longWay(P) { let best = 0, d = { x: 1, y: 0 }; for (let i = 0; i < P.le
 function spanAlong(P, dx, dy) { let lo = 1e9, hi = -1e9; for (const p of P) { const v = p.x * dx + p.y * dy; lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo; }
 
 /** How wide what lies along a side is, in squares; half of it is taken from the block on each side. */
-const ROAD_W = { avenue: 9, street: 4.2, lane: 2.4, alley: 1.6, wall: 3, ring: 3.4, quay: 5, river: 18, edge: 0, plaza: 2.2 }; // (a river: 10 squares of water and a street along each bank)
+const ROAD_W = { avenue: 9, street: 4.2, lane: 2.2, alley: 1.3, wall: 3, ring: 3.4, quay: 5, river: 18, edge: 0, plaza: 2.2 }; // (a river: 10 squares of water and a street along each bank)
 const half = t => (t == null ? 0 : typeof t === "number" ? ROAD_W.street / 2 : (ROAD_W[t] ?? 0) / 2);
 
 /**
  * Plan a grand city. o: { water: none|river|coast|bay, climate, walls, seed } (the town builder's options; those it has no use for
  * are left alone). Returns a plan the town builder shows and builds like a town's (grand: true).
  */
-export function makeCity(seed, o = {}) {
+export function makeCity(seed, o = {}, TB = null) {
   const R = rng(`${seed}:grand`), { cols, rows } = GRAND, W = cols, H = rows;
   const water = ["river", "coast", "bay"].includes(o.water) ? o.water : "none", walled = o.walls !== false;
   // ---- the sea: along one side (the south or north), its shore a gentle wave; a bay bites deeper into the land ----
@@ -279,20 +279,170 @@ export function makeCity(seed, o = {}) {
     const parts = []; split(inner, 900, false, longWay(inner), 0, parts, FR);
     for (const f of parts) { const fi = inset(f, () => 0.8); if (fi && !fi.some(p => wet(p.x, p.y))) fields.push({ poly: fi, crop: FR.int(0, 3) }); } });
   const trees = []; for (let k = 0; k < 900; k++) { const x = R() * W, y = R() * H; if (inBlob(x, y) || wet(x, y)) continue; if (fields.some(f => pipXY(f.poly, x, y))) continue; if (roadsOut.some(r => r.pts.some(p => Math.hypot(p.x - x, p.y - y) < 6))) continue; trees.push({ x, y, r: 2 + R() * 2.5 }); }
+  // ---- where things are, square by square: 0 outside the city, 1 a street or square, 2 a block, 3 a close (castle, temple, cemetery) ----
+  const K = new Uint8Array(cols * rows), blockAt = new Int32Array(cols * rows).fill(-1);
+  const raster = (P, f) => { const b = bbox(P); for (let y = Math.max(0, Math.floor(b.y0)); y < Math.min(rows, Math.ceil(b.y1)); y++) for (let x = Math.max(0, Math.floor(b.x0)); x < Math.min(cols, Math.ceil(b.x1)); x++) if (pipXY(P, x + 0.5, y + 0.5)) f(y * cols + x); };
+  for (const i of city) raster(cells[i], k => { K[k] = 1; });
+  closes.forEach(c => raster(c.poly, k => { K[k] = 3; }));
+  blocks.forEach((b, bi) => raster(b.poly, k => { K[k] = 2; blockAt[k] = bi; }));
+  // ---- the important buildings: real Map Builder buildings (they can be built with their rooms), square to the map, each in a
+  // block with its front door on a street (or in its close: the castle's keep, the great temple), where each belongs ----
+  const buildings = [], missing = [], PR = rng(`${seed}:important`);
+  if (TB) { // (the town builder's own helpers, passed in: candidate, facing, cellars, townMustOf, TOWN_TYPES)
+    const pools = new Map();
+    const pool = (type, rooms, floors) => { const k = `${type}:${rooms}:${floors}`; if (!pools.has(k)) { const l = []; for (let n = 0; n < 10 && l.length < 4; n++) { const c = TB.candidate(`${seed}:${k}:${n}`, type, rooms, floors); if (c) l.push(c); } pools.set(k, l); } return pools.get(k); };
+    const ROOFS = { desert: ["tile"], tropical: ["thatch", "tile"], snow: ["shingle", "shake"], mountain: ["shingle", "shake"], swamp: ["thatch", "shake"] }[o.climate];
+    const taken = [], free = (x, y, w, h) => !taken.some(t => x < t.x + t.w + 1 && x + w + 1 > t.x && y < t.y + t.h + 1 && y + h + 1 > t.y);
+    /** Fit a building of `spec` in region Q (convex): every corner inside, a door out onto a square of a kind in `outs`. near: a point to be close to. */
+    const masks = new WeakMap();
+    /** Which squares lie wholly inside Q (a little in from its sides), summed so a box can be tested at once. */
+    const maskOf = Q => { if (masks.has(Q)) return masks.get(Q);
+      const s = Math.sign(area(Q)) || 1, inQ = (x, y) => { for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length]; if (s * ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) < 0.25 * Math.hypot(b.x - a.x, b.y - a.y)) return false; } return true; };
+      const bb = bbox(Q), X0 = Math.floor(bb.x0), Y0 = Math.floor(bb.y0), w = Math.ceil(bb.x1) - X0, h = Math.ceil(bb.y1) - Y0, S = new Int32Array((w + 1) * (h + 1));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = X0 + x, Y = Y0 + y, v = inQ(X, Y) && inQ(X + 1, Y) && inQ(X, Y + 1) && inQ(X + 1, Y + 1) ? 1 : 0;
+        S[(y + 1) * (w + 1) + x + 1] = v + S[y * (w + 1) + x + 1] + S[(y + 1) * (w + 1) + x] - S[y * (w + 1) + x]; }
+      const m = { X0, Y0, w, h, all: (x, y, bw, bh) => { const a = x - X0, b = y - Y0; if (a < 0 || b < 0 || a + bw > w || b + bh > h) return false; const W1 = w + 1; return S[(b + bh) * W1 + a + bw] - S[b * W1 + a + bw] - S[(b + bh) * W1 + a] + S[b * W1 + a] === bw * bh; } };
+      masks.set(Q, m); return m; };
+    const fit = (spec, Q, outs, near) => {
+      const M = maskOf(Q); let best = null;
+      const sizes = TB.townMustOf(spec.type, spec.label).rooms, more = [...sizes, ...[sizes.at(-1) - 1, sizes.at(-1) - 2].filter(r => r >= 3)];
+      for (const rooms of more) { for (const c0 of pool(spec.type, rooms, spec.floors ?? TB.townMustOf(spec.type).floors)) for (const want of ["N", "S", "E", "W"]) {
+        const c = TB.facing(c0, want); if (!c || c.w > M.w || c.h > M.h) continue;
+        for (let y = M.Y0; y + c.h <= M.Y0 + M.h; y++) for (let x = M.X0; x + c.w <= M.X0 + M.w; x++) {
+          if (!M.all(x, y, c.w, c.h) || !free(x, y, c.w, c.h)) continue;
+          // a door out onto the street, or onto a step of the block's own ground with the street just past it (a slanting block)
+          const kAt = (X, Y) => (X >= 0 && Y >= 0 && X < cols && Y < rows ? K[Y * cols + X] : 0);
+          if (!c.outs.some(p => { const X = x + p.x, Y = y + p.y; if (X >= x && Y >= y && X < x + c.w && Y < y + c.h) return false;
+            const dx = p.x < 0 ? -1 : p.x >= c.w ? 1 : 0, dy = p.y < 0 ? -1 : p.y >= c.h ? 1 : 0;
+            return outs.includes(kAt(X, Y)) || (kAt(X, Y) === 2 && (outs.includes(kAt(X + dx, Y + dy)) || (kAt(X + dx, Y + dy) === 2 && outs.includes(kAt(X + 2 * dx, Y + 2 * dy))))); })) continue;
+          const d = near ? Math.hypot(x + c.w / 2 - near.x, y + c.h / 2 - near.y) : PR();
+          if (!best || d < best.d) best = { d, c, x, y, want, rooms };
+        }
+        if (best && !near) break;
+      } if (best) break; } // (the biggest size that fits)
+      if (!best) return null;
+      const { c, x, y, want } = best; taken.push({ x, y, w: c.w, h: c.h });
+      const L = pool(spec.type, best.rooms, spec.floors ?? TB.townMustOf(spec.type).floors); L.splice(L.indexOf(L.find(q => q.seed === c.seed)), 1);
+      const roofStyle = ROOFS ? PR.pick(ROOFS) : spec.type === "temple" || spec.type === "keep" || spec.type === "manor" || spec.type === "townhall" ? "shingle" : PR.pick(["tile", "tile", "shingle", "shake"]);
+      const b = { id: buildings.length, type: spec.type, label: spec.label ?? TB.TOWN_TYPES[spec.type] ?? o.names?.[spec.type] ?? spec.type, rooms: best.rooms, floors: spec.floors ?? TB.townMustOf(spec.type).floors,
+        basements: TB.cellars(spec.type), seed: c.seed, mirror: c.mirror, roofStyle, x, y, w: c.w, h: c.h, ox: x - c.x0, oy: y - c.y0, pc: c.pc, pr: c.pr, cells: Array.from(c.cells), front: want, important: true };
+      buildings.push(b); return b;
+    };
+    // the castle's keep in its bailey, the great temple in its close
+    for (const cl of closes) {
+      if (cl.kind === "castle") cl.b = fit({ type: "keep", label: "Castle keep", floors: 3 }, cl.poly, [3], centroid(cl.poly));
+      if (cl.kind === "temple") cl.b = fit({ type: "temple", label: "Great Temple", floors: 1 }, cl.poly, [3, 1], centroid(cl.poly));
+    }
+    // then what the city always has (the town builder's list), each where it belongs
+    const plazaC = plazas.map(p => centroid(p.poly)), gateP = gates.map(g => ({ x: g.v.x, y: g.v.y })), avP = avenues.flat();
+    const nearest = (ps, x, y) => ps.reduce((m, p) => Math.min(m, Math.hypot(p.x - x, p.y - y)), 1e9);
+    const want = Object.entries(o.must ?? {}).flatMap(([type, n]) => Array.from({ length: Math.min(12, n | 0) }, () => type));
+    const order = { temple: 0, townhall: 1, office: 2, manor: 3, inn: 4, guardhouse: 5, storehouse: 6, stables: 7 };
+    want.sort((a, b) => (order[a] ?? 9) - (order[b] ?? 9));
+    for (const type of want) {
+      const M = TB.townMustOf(type, o.names?.[type]), near = M.near;
+      const okWard = k => (type === "manor" ? k === "noble" : near === "edge" ? ["docks", "trades", "poor"].includes(k) : near === "square" ? k === "market" || k === "temple" : !["dead", "fields", "noble"].includes(k) || type === "tower");
+      const score = b => { const c = centroid(b.poly); return near === "square" ? nearest(plazaC, c.x, c.y) : near === "gate" ? nearest(gateP, c.x, c.y) : near === "main" ? nearest(avP, c.x, c.y) + PR() * 40 : PR() * 100; };
+      const cands = blocks.map((b, bi) => ({ b, bi, s: 0 })).filter(q => okWard(q.b.kind) && Math.abs(area(q.b.poly)) > 60);
+      for (const q of cands) q.s = score(q.b);
+      cands.sort((a, b) => a.s - b.s);
+      let put = null;
+      for (const q of cands) { put = fit({ type }, q.b.poly, [1], near === "square" ? (plazaC[0] ?? null) : null); if (put) { put.block = q.bi; break; } }
+      if (!put) { // anywhere it fits, then
+        const any = blocks.map((b, bi) => ({ b, bi })).filter(q => !["dead", "field"].includes(q.b.kind) && Math.abs(area(q.b.poly)) > 120).sort((a, b) => Math.abs(area(b.b.poly)) - Math.abs(area(a.b.poly)));
+        for (const q of any) { put = fit({ type }, q.b.poly, [1], null); if (put) { put.block = q.bi; break; } } }
+      if (!put) missing.push(type);
+    }
+  }
+  // ---- the houses: every block lined with them, front to the street, side by side; what is behind them by the kind of ward ----
+  const LOOK = { // depth and frontage of a house (squares), gap: how often there is a gap beside one, rings: rows inside the first
+    market: { d: [6, 8], f: [4, 7], gap: 0, rings: 3, inner: "yard" },
+    poor: { d: [4, 6], f: [3, 5], gap: 0.03, rings: 5, inner: "yard" },
+    homes: { d: [5, 7], f: [4, 7], gap: 0.08, rings: 2, inner: "yard" },
+    temple: { d: [5, 7], f: [4, 7], gap: 0.08, rings: 2, inner: "garden" },
+    castle: { d: [5, 7], f: [4, 7], gap: 0.06, rings: 2, inner: "yard" },
+    trades: { d: [6, 9], f: [5, 9], gap: 0.05, rings: 2, inner: "work" },
+    docks: { d: [8, 12], f: [7, 12], gap: 0.04, rings: 2, inner: "work" },
+    fields: { d: [5, 7], f: [5, 8], gap: 0.5, rings: 0, inner: "garden" }
+  };
+  const houses = [], props = [], gardens = [];
+  const sat = (A, B) => { for (const [ux, uy] of [[A.ux, A.uy], [-A.uy, A.ux], [B.ux, B.uy], [-B.uy, B.ux]]) { const d = Math.abs((B.x - A.x) * ux + (B.y - A.y) * uy);
+      const ra = (A.w / 2) * Math.abs(A.ux * ux + A.uy * uy) + (A.d / 2) * Math.abs(-A.uy * ux + A.ux * uy), rb = (B.w / 2) * Math.abs(B.ux * ux + B.uy * uy) + (B.d / 2) * Math.abs(-B.uy * ux + B.ux * uy);
+      if (d >= ra + rb - 0.05) return false; } return true; };
+  const corners = h => { const nx = -h.uy, ny = h.ux, a = h.w / 2, b = h.d / 2; return [[-a, -b], [a, -b], [a, b], [-a, b]].map(([p, q]) => ({ x: h.x + h.ux * p + nx * q, y: h.y + h.uy * p + ny * q })); };
+  const insideC = (P, s, x, y) => { for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; if (s * ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) < -0.02 * Math.hypot(b.x - a.x, b.y - a.y)) return false; } return true; };
+  const bigB = buildings.map(b => ({ x: b.x + b.w / 2, y: b.y + b.h / 2, ux: 1, uy: 0, w: b.w + 1.5, d: b.h + 1.5 }));
+  /** Line the sides of P with houses (a row inward from each side); returns how deep the rows went. */
+  const rows1 = (P, L, HR, out, bi) => {
+    const s = Math.sign(area(P)) || 1, n = P.length, order = P.map((_, i) => i).sort((a, b) => Math.hypot(P[(b + 1) % n].x - P[b].x, P[(b + 1) % n].y - P[b].y) - Math.hypot(P[(a + 1) % n].x - P[a].x, P[(a + 1) % n].y - P[a].y));
+    let dmax = 0;
+    for (const i of order) {
+      const a = P[i], b = P[(i + 1) % n], len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 3) continue;
+      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, nx = s > 0 ? -uy : uy, ny = s > 0 ? ux : -ux; // (n: into the block)
+      let t = 0;
+      while (t < len - 2.4) {
+        let w = L.f[0] + HR() * (L.f[1] - L.f[0]); if (len - t - w < L.f[0] * 0.7) w = len - t; if (w < 2.4) break;
+        let d = L.d[0] + HR() * (L.d[1] - L.d[0]), ok = false, h = null;
+        for (const dd of [d, d * 0.72, d * 0.5]) { if (dd < 2.6) break;
+          h = { x: a.x + ux * (t + w / 2) + nx * dd / 2, y: a.y + uy * (t + w / 2) + ny * dd / 2, ux, uy, w: w - 0.06, d: dd, ward: L.kind, bi, fs: s > 0 ? -1 : 1 };
+          if (corners(h).every(p => insideC(P, s, p.x, p.y)) && !out.some(q => q.bi === bi && sat(h, q)) && !bigB.some(q => sat(h, q))) { ok = true; d = dd; break; } }
+        if (ok) { out.push(h); dmax = Math.max(dmax, d); t += w; if (HR() < L.gap) t += 1 + HR() * 1.5; }
+        else if (w > L.f[0] + 0.5) { // a narrower one there (the end of a row, a tight corner)
+          const w2 = Math.max(2.6, w * 0.55); let ok2 = false;
+          for (const dd of [d, d * 0.72]) { const h2 = { x: a.x + ux * (t + w2 / 2) + nx * dd / 2, y: a.y + uy * (t + w2 / 2) + ny * dd / 2, ux, uy, w: w2 - 0.06, d: dd, ward: L.kind, bi, fs: s > 0 ? -1 : 1 };
+            if (corners(h2).every(p => insideC(P, s, p.x, p.y)) && !out.some(q => q.bi === bi && sat(h2, q)) && !bigB.some(q => sat(h2, q))) { out.push(h2); dmax = Math.max(dmax, dd); ok2 = true; break; } }
+          t += ok2 ? w2 : 1; }
+        else t += 1;
+      }
+    }
+    return dmax;
+  };
+  const HR = rng(`${seed}:houses`);
+  blocks.forEach((B, bi) => {
+    if (B.kind === "field") return;
+    if (B.kind === "noble") { // a few big houses, each in its garden, the rest lawn, hedges and trees
+      gardens.push({ poly: B.poly, kind: "park" });
+      const s = Math.sign(area(B.poly)), c = centroid(B.poly), u = longWay(B.poly), A = Math.abs(area(B.poly)), n = A > 900 ? 2 : 1;
+      for (let k = 0; k < n; k++) { const off = n === 2 ? (k ? 1 : -1) * spanAlong(B.poly, u.x, u.y) * 0.22 : 0;
+        for (const sc of [1, 0.8, 0.6, 0.45]) { const h = { x: c.x + u.x * off, y: c.y + u.y * off, ux: u.x, uy: u.y, w: Math.min(18, spanAlong(B.poly, u.x, u.y) * (n === 2 ? 0.36 : 0.55)) * sc, d: Math.min(12, spanAlong(B.poly, -u.y, u.x) * 0.5) * sc, ward: "noble", bi, big: true };
+          if (h.w > 4 && h.d > 4 && corners(h).every(p => insideC(B.poly, s, p.x, p.y)) && !bigB.some(q => sat(h, q)) && !houses.some(q => q.bi === bi && sat(h, q))) { houses.push(h); break; } } }
+      const bb = bbox(B.poly); for (let k = 0; k < A / 40; k++) { const x = bb.x0 + HR() * (bb.x1 - bb.x0), y = bb.y0 + HR() * (bb.y1 - bb.y0); if (pipXY(B.poly, x, y) && !houses.some(q => q.bi === bi && sat({ x, y, ux: 1, uy: 0, w: 3, d: 3 }, q))) props.push({ x, y, k: "tree", r: 1.2 + HR() * 1.4 }); }
+      return;
+    }
+    const L = { ...(LOOK[B.kind] ?? LOOK.homes), kind: B.kind };
+    let P = B.poly, ring = 0;
+    gardens.push({ poly: P, kind: L.inner });
+    while (P && ring <= L.rings) { const d = rows1(P, L, HR, houses, bi); if (!d) break; P = inset(P, () => d + (ring === 0 ? 0.8 : 0.3)); ring++; if (P && Math.abs(area(P)) < 20) break; }
+    // what is left in the middle: a work yard (crates, barrels, timber), or gardens with a tree or two
+    if (P && Math.abs(area(P)) > 12) { const bb = bbox(P), A = Math.abs(area(P));
+      for (let k = 0; k < A / (L.inner === "work" ? 9 : 30); k++) { const x = bb.x0 + HR() * (bb.x1 - bb.x0), y = bb.y0 + HR() * (bb.y1 - bb.y0); if (!pipXY(P, x, y)) continue;
+        props.push(L.inner === "work" ? { x, y, k: HR() < 0.6 ? "crate" : HR() < 0.5 ? "barrel" : "timber", a: HR() * 3.14 } : { x, y, k: "tree", r: 1 + HR() * 1.3 }); } }
+  });
+  // the field wards: a farmstead or two on their fields
+  // ---- the market's stalls, a well in the middle; the cemetery's graves and tombs ----
+  for (const p of plazas) { const c = centroid(p.poly), bb = bbox(p.poly), SR = rng(`${seed}:stalls`);
+    props.push({ x: c.x, y: c.y, k: "well" });
+    for (let k = 0; k < Math.abs(area(p.poly)) / 14; k++) { const x = bb.x0 + SR() * (bb.x1 - bb.x0), y = bb.y0 + SR() * (bb.y1 - bb.y0);
+      if (!pipXY(p.poly, x, y) || Math.hypot(x - c.x, y - c.y) < 5 || props.some(q => q.k === "stall" && Math.hypot(q.x - x, q.y - y) < 2.6)) continue;
+      props.push({ x, y, k: "stall", c: SR.int(0, 5), a: SR() < 0.5 ? 0 : 1.5708 }); } }
   // ---- names on the map ----
   const places = wards.map(w => ({ x: w.x, y: w.y, text: w.name, kind: "ward" }));
   for (const g of gates) places.push({ x: g.v.x, y: g.v.y, text: `${g.dir} Gate`, kind: "gate" });
   for (const b of bridges) places.push({ x: b.x, y: b.y - 6, text: "Bridge", kind: "bridge" });
   for (const p of plazas) { const c = centroid(p.poly); places.push({ x: c.x, y: c.y + 6, text: "The Market", kind: "market" }); }
-  for (const c of closes) if (c.kind !== "dead") { const q = centroid(c.poly); places.push({ x: q.x, y: q.y + 4, text: c.kind === "castle" ? "Castle" : "Great Temple", kind: c.kind }); }
+  for (const c of closes) if (c.kind !== "dead" && !c.b) { const q = centroid(c.poly); places.push({ x: q.x, y: q.y + 4, text: c.kind === "castle" ? "Castle" : "Great Temple", kind: c.kind }); }
+  for (const b of buildings) places.push({ x: b.x + b.w / 2, y: b.y + b.h / 2, text: b.label, kind: "building", id: b.id, type: b.type });
+  { const n = {}, k = {}; for (const p of places) if (p.kind === "building") n[p.text] = (n[p.text] ?? 0) + 1; // ("Inn 1", "Inn 2": each can be told apart)
+    for (const p of places) if (p.kind === "building" && n[p.text] > 1) { k[p.text] = (k[p.text] ?? 0) + 1; p.text = `${p.text} ${k[p.text]}`; } }
   // a ward's name above its square, castle or temple, so the two names do not sit on each other
   for (const w of wards) if (["market", "castle", "temple"].includes(w.kind)) { w.y -= 22; places.find(p => p.text === w.name).y = w.y; }
   const cityPolys = city.map(i => cells[i]);
   return { grand: true, seed: String(seed), size: "grand", cols, rows, climate: o.climate ?? "temperate", water, walled,
     sea, river, cityPolys, blocks, plazas, greens, closes, wards, wall: walled ? { segs: wallSegs, towers, gates: gates.map(g => ({ x: g.v.x, y: g.v.y, dir: g.dir, a: Math.atan2(g.v.y - cy, g.v.x - cx) })) } : null,
     roadsOut, fields, trees, places, bridges: bridges.map(({ x, y, a }) => ({ x, y, a })), avenues: avenues.map(P => P.map(v => ({ x: v.x, y: v.y }))),
+    houses, props, gardens,
     // (what the town builder looks for in a town's plan)
-    buildings: [], missing: [], yards: [], roads: [], squares: [], extras: [], grid: new Uint8Array(cols * rows) };
+    buildings, missing, yards: [], roads: [], squares: [], extras: [], grid: new Uint8Array(cols * rows) };
 }
 
 /** The ring between a polygon and a smaller one inside it (with as many corners), cut into one piece per side by streets from corner to corner. */
@@ -321,7 +471,7 @@ const BLOCK_TINT = { market: "#9c5a40", castle: "#7d6a5a", temple: "#8c6a58", no
 /**
  * Paint a grand city on a 2D context whose units are squares (the caller sets the scale). pal: the climate's colours (TOWN_PAL).
  */
-export function paintCity(g, C, pal, { labels = true, px = 0.2 } = {}) {
+export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = false } = {}) {
   const P = pal;
   g.fillStyle = P.ground; g.fillRect(0, 0, C.cols, C.rows);
   const R = rng(`${C.seed}:paint`);
@@ -343,19 +493,31 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2 } = {}) {
     for (const b of C.bridges ?? []) { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = "#8d877c"; g.fillRect(-C.river.w / 2 - 3, -3, C.river.w + 6, 6); g.fillStyle = P.road; g.fillRect(-C.river.w / 2 - 3, -2.2, C.river.w + 6, 4.4); g.restore(); } }
   for (const p of C.plazas) { roundPath(g, p.poly, 3); g.fillStyle = "#a49d90"; g.fill(); }
   for (const q of C.greens) { roundPath(g, q.poly, 1.5); g.fillStyle = P.lawn; g.fill(); }
-  for (const b of C.blocks) {
-    roundPath(g, b.poly, b.kind === "field" ? 2 : 1.6);
-    if (b.kind === "field") { g.fillStyle = P.crops[1][0]; g.fill(); g.strokeStyle = P.hedge; g.lineWidth = 0.6; g.stroke(); continue; }
-    g.fillStyle = BLOCK_TINT[b.kind] ?? BLOCK_TINT.homes; g.fill(); g.strokeStyle = "rgba(40,25,15,.55)"; g.lineWidth = 0.5; g.stroke();
+  // the blocks: the ground behind the houses (yards, gardens, work yards, the lawns of the great houses), then the houses' roofs
+  const GROUND = { yard: P.yard, garden: P.garden, work: "#8f7a5c", park: P.lawn };
+  for (const b of C.blocks) if (b.kind === "field") { roundPath(g, b.poly, 2); g.fillStyle = P.crops[1][0]; g.fill(); g.strokeStyle = P.hedge; g.lineWidth = 0.6; g.stroke(); }
+  for (const gd of C.gardens ?? []) { roundPath(g, gd.poly, 1.6); g.fillStyle = GROUND[gd.kind] ?? P.yard; g.fill(); if (gd.kind === "park") { g.strokeStyle = P.hedge; g.lineWidth = 0.9; g.stroke(); } }
+  if (!C.gardens) for (const b of C.blocks) if (b.kind !== "field") { roundPath(g, b.poly, 1.6); g.fillStyle = BLOCK_TINT[b.kind] ?? BLOCK_TINT.homes; g.fill(); }
+  for (const q of C.props ?? []) if (q.k === "tree") { g.fillStyle = "rgba(0,0,0,.18)"; g.beginPath(); g.arc(q.x + 0.4, q.y + 0.5, q.r, 0, 6.3); g.fill(); g.fillStyle = q.r > 1.8 ? "#3f6331" : "#4c7334"; g.beginPath(); g.arc(q.x, q.y, q.r, 0, 6.3); g.fill(); }
+  paintHouses(g, C, P);
+  for (const q of C.props ?? []) {
+    if (q.k === "crate") { g.save(); g.translate(q.x, q.y); g.rotate(q.a); g.fillStyle = "#9a7444"; g.fillRect(-0.55, -0.55, 1.1, 1.1); g.strokeStyle = "#5a4024"; g.lineWidth = 0.12; g.strokeRect(-0.55, -0.55, 1.1, 1.1); g.restore(); }
+    else if (q.k === "barrel") { g.fillStyle = "#7a5432"; g.beginPath(); g.arc(q.x, q.y, 0.48, 0, 6.3); g.fill(); g.strokeStyle = "#4a3220"; g.lineWidth = 0.1; g.stroke(); }
+    else if (q.k === "timber") { g.save(); g.translate(q.x, q.y); g.rotate(q.a); g.fillStyle = "#a07a4c"; for (let i = 0; i < 3; i++) g.fillRect(-1.6, -0.6 + i * 0.42, 3.2, 0.32); g.restore(); }
+    else if (q.k === "stall") { const cols = ["#b83c3c", "#3c6cb8", "#d8b040", "#3c9a5c", "#e8e0d0", "#8a4cb0"]; g.save(); g.translate(q.x, q.y); g.rotate(q.a); g.fillStyle = "rgba(0,0,0,.25)"; g.fillRect(-0.9, -0.6, 2, 1.5); g.fillStyle = cols[q.c]; g.fillRect(-1.1, -0.8, 2.2, 1.6); g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(-1.1, -0.8, 2.2, 0.35); g.restore(); }
+    else if (q.k === "well") { g.fillStyle = "#7a7a78"; g.beginPath(); g.arc(q.x, q.y, 2.2, 0, 6.3); g.fill(); g.fillStyle = "#3f6a80"; g.beginPath(); g.arc(q.x, q.y, 1.4, 0, 6.3); g.fill(); }
   }
+  // the real buildings (they can be built with their rooms): in the preview a plain roof; the map built paints their own roofs over it
+  if (!realRoofs) for (const b of C.buildings ?? []) { g.fillStyle = b.roofStyle === "tile" ? "#a8523a" : b.roofStyle === "thatch" ? "#b8995a" : b.roofStyle === "shake" ? "#705438" : "#5c6474";
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.03, 1.03); }
   for (const c of C.closes) {
     if (c.kind === "dead") { roundPath(g, c.poly, 2); g.fillStyle = P.green; g.fill(); g.strokeStyle = "#8a857a"; g.lineWidth = 1.6; g.stroke();
       g.save(); roundPath(g, c.poly, 2); g.clip(); const RR = rng(`${C.seed}:graves`), bb = bbox(c.poly);
-      for (let y = bb.y0 + 3; y < bb.y1; y += 3.2) for (let x = bb.x0 + 3; x < bb.x1; x += 2.6) { if (RR() < 0.12) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.3); g.fill(); } else if (RR() < 0.8) { g.fillStyle = "#c9c4b8"; g.fillRect(x - 0.5, y - 0.35, 1, 0.7); } }
+      for (let y = bb.y0 + 3; y < bb.y1; y += 3.2) for (let x = bb.x0 + 3; x < bb.x1; x += 2.6) { if (RR() < 0.025) { g.fillStyle = "#7a7c80"; g.fillRect(x - 1.4, y - 1, 2.8, 2.2); g.fillStyle = "#9a9ca0"; g.fillRect(x - 1.4, y - 1, 2.8, 0.7); } else if (RR() < 0.12) { g.fillStyle = "#3a5e2e"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.3); g.fill(); } else if (RR() < 0.8) { g.fillStyle = "#c9c4b8"; g.fillRect(x - 0.5, y - 0.35, 1, 0.7); } }
       g.restore(); continue; }
     if (c.kind === "castle") { roundPath(g, c.poly, 1); g.fillStyle = "#b4a688"; g.fill(); g.strokeStyle = "#86827a"; g.lineWidth = 2.4; g.stroke();
-      const q = centroid(c.poly); g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
-    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); }
+      const q = centroid(c.poly); if (!(C.buildings ?? []).some(b => b.label === "Castle keep")) { g.fillStyle = "#5c6474"; g.fillRect(q.x - 9, q.y - 7, 18, 14); } for (const p of c.poly) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(p.x, p.y, 2.6, 0, 6.3); g.fill(); } continue; }
+    if (c.kind === "temple") { roundPath(g, c.poly, 1.5); g.fillStyle = "#a49d90"; g.fill(); if (!(C.buildings ?? []).some(b => b.label === "Great Temple")) { const q = centroid(c.poly); g.fillStyle = "#6a7080"; g.fillRect(q.x - 6, q.y - 10, 12, 20); g.fillRect(q.x - 10, q.y - 4, 20, 6); } }
   }
   // the wall, its towers and gates
   if (C.wall) { g.strokeStyle = "#86827a"; g.lineWidth = 3; g.lineCap = "round"; for (const s of C.wall.segs) { g.beginPath(); g.moveTo(s.a.x, s.a.y); g.lineTo(s.b.x, s.b.y); g.stroke(); }
@@ -363,6 +525,60 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2 } = {}) {
     for (const gt of C.wall.gates) { const ux = Math.cos(gt.a), uy = Math.sin(gt.a); g.fillStyle = "#4f5462"; g.save(); g.translate(gt.x, gt.y); g.rotate(gt.a); g.fillRect(-4, -4.5, 8, 9); g.restore();
       for (const s of [-1, 1]) { g.fillStyle = "#4a5060"; g.beginPath(); g.arc(gt.x - uy * 5 * s, gt.y + ux * 5 * s, 3.6, 0, 6.3); g.fill(); } } }
   if (labels) paintLabels(g, C, px);
+}
+
+/**
+ * The walls of a part of a grand city (R: { x, y, w, h } in squares), for a scene at full size: round every house (a door in the middle of
+ * its front, on the street), and the city wall (open at its gates). The important buildings get theirs from the town builder.
+ * Returns [{ x1, y1, x2, y2, door }] in squares.
+ */
+export function cityWalls(C, R) {
+  const out = [], inR = (x, y) => x >= R.x - 1 && y >= R.y - 1 && x <= R.x + R.w + 1 && y <= R.y + R.h + 1;
+  const seg = (p, q, door = false) => { if (inR(p.x, p.y) || inR(q.x, q.y)) out.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y, door }); };
+  for (const h of C.houses ?? []) {
+    if (!inR(h.x, h.y)) continue;
+    const nx = -h.uy, ny = h.ux, a = h.w / 2, b = h.d / 2, at = (p, q) => ({ x: h.x + h.ux * p + nx * q, y: h.y + h.uy * p + ny * q });
+    const c = [at(-a, -b), at(a, -b), at(a, b), at(-a, b)], fq = h.fs * b; // (fq: the front's side)
+    for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4], front = i === (h.fs < 0 ? 0 : 2);
+      if (!front || h.w < 2.6) { seg(p, q); continue; }
+      // the front: wall, a door five feet wide in the middle, wall
+      const m = h.fs < 0 ? [at(-0.5, fq), at(0.5, fq)] : [at(0.5, fq), at(-0.5, fq)];
+      seg(p, m[0]); seg(m[0], m[1], true); seg(m[1], q); }
+  }
+  for (const s of C.wall?.segs ?? []) { // the city wall, as a line down its middle, open where a gate is
+    let p = s.a, q = s.b; const L = Math.hypot(q.x - p.x, q.y - p.y); if (L < 0.5) continue;
+    const ux = (q.x - p.x) / L, uy = (q.y - p.y) / L, gate = v => (C.wall.gates ?? []).some(g => Math.hypot(g.x - v.x, g.y - v.y) < 0.5);
+    if (gate(p)) p = { x: p.x + ux * 3, y: p.y + uy * 3 }; if (gate(q)) q = { x: q.x - ux * 3, y: q.y - uy * 3 };
+    if (Math.hypot(q.x - p.x, q.y - p.y) > 0.5) seg(p, q);
+  }
+  return out;
+}
+
+/** The houses' roofs: a gable roof on each, its two slopes lit and shaded from the top left, the ridge along its long way; flat roofs in the desert. */
+const ROOF_COLS = {
+  temperate: { def: ["#9c4a32", "#a85a3a", "#8e4b33", "#94633f", "#7f4a38", "#a0563c"], noble: ["#5c6474", "#66707e", "#525a68"], poor: ["#8a6a44", "#9a7a50", "#7a5e3c", "#86643e"], docks: ["#6a6058", "#5c6068", "#77655a", "#6e5a48"], trades: ["#8a5a3c", "#7c6450", "#965c3c", "#6e6a70"] },
+  desert: { def: ["#d2b48a", "#c9a77a", "#dcc29a", "#bf9c70"] }, snow: { def: ["#e6eaee", "#dde3e8", "#eef1f4"] }, tropical: { def: ["#b8995a", "#a88a4e", "#c4a466", "#9a7c46"] },
+  mountain: { def: ["#5c6474", "#6a6e78", "#555c6a", "#766a5c"] }, swamp: { def: ["#8a7a52", "#7a6a48", "#96865c"] }
+};
+function paintHouses(g, C, P) {
+  const cl = ROOF_COLS[C.climate] ?? ROOF_COLS.temperate, flat = C.climate === "desert", R = rng(`${C.seed}:roofs`);
+  const shade = (hex, f) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, gg = (n >> 8) & 255, b = n & 255, m = v => Math.max(0, Math.min(255, Math.round(v * f))); return `rgb(${m(r)},${m(gg)},${m(b)})`; };
+  g.lineJoin = "miter";
+  for (const h of C.houses ?? []) {
+    const list = cl[h.big ? "noble" : h.ward] ?? cl.def, col = list[Math.floor(R() * list.length)], f = 0.9 + R() * 0.2;
+    g.save(); g.translate(h.x, h.y); g.transform(h.ux, h.uy, -h.uy, h.ux, 0, 0);
+    const a = h.w / 2, b = h.d / 2;
+    g.fillStyle = "rgba(0,0,0,.28)"; g.fillRect(-a + 0.35, -b + 0.35, h.w, h.d); // (its shadow)
+    if (flat) { g.fillStyle = shade(col, f); g.fillRect(-a, -b, h.w, h.d); g.fillStyle = shade(col, f * 1.08); g.fillRect(-a + 0.45, -b + 0.45, h.w - 0.9, h.d - 0.9); g.strokeStyle = shade(col, 0.6); g.lineWidth = 0.12; g.strokeRect(-a, -b, h.w, h.d); g.restore(); continue; }
+    // the ridge along its long way; which slope faces the light (from the top left of the map)
+    const along = h.w >= h.d, lx = -0.7071, ly = -0.7071, nx = along ? -h.uy : h.ux, ny = along ? h.ux : h.uy, lit = nx * lx + ny * ly > 0 ? -1 : 1; // (lit: which half is lit: -1 the low side)
+    g.fillStyle = shade(col, f * 1.12); if (along) g.fillRect(-a, lit < 0 ? -b : 0, h.w, b); else g.fillRect(lit < 0 ? -a : 0, -b, a, h.d);
+    g.fillStyle = shade(col, f * 0.82); if (along) g.fillRect(-a, lit < 0 ? 0 : -b, h.w, b); else g.fillRect(lit < 0 ? 0 : -a, -b, a, h.d);
+    g.strokeStyle = shade(col, 0.55); g.lineWidth = 0.14; g.beginPath(); if (along) { g.moveTo(-a, 0); g.lineTo(a, 0); } else { g.moveTo(0, -b); g.lineTo(0, b); } g.stroke();
+    g.strokeStyle = "rgba(30,18,10,.6)"; g.lineWidth = 0.12; g.strokeRect(-a, -b, h.w, h.d);
+    if (h.w * h.d > 22 && R() < 0.35) { g.fillStyle = "#6e665e"; g.fillRect(along ? a * (R() - 0.5) : -0.4, along ? -0.4 : b * (R() - 0.5), 0.8, 0.8); } // a chimney
+    g.restore();
+  }
 }
 
 /** The names, as tags: big for a ward, small for a gate or a square. px: the size of a screen pixel in squares. */
