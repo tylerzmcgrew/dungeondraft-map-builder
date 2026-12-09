@@ -28,6 +28,18 @@ export const CUSTOM_SHAPE = "custom";
 export const CUSTOM_HALL = "custom";
 export const HALL_STYLES = { bend: "One bend", z: "Two bends (Z)", steps: "Diagonal steps", cave: "Winding cave passage" };
 
+/**
+ * The list in a random order from R (a new list; the list given is not changed). Use this, never sort(() => R() - 0.5):
+ * how often and in what order a sort asks its comparer is up to the browser, and can change once the browser has made the code
+ * faster, which would take a different number of dice from R and so change everything made after it (a redraw of the same seed
+ * would not match). This takes the same dice every time.
+ */
+export function shuffled(list, R) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
 /** A stable number in 0..1 from a string (used so edits never reshuffle unrelated things). */
 export function hash01(str) {
   let h = 2166136261;

@@ -9,7 +9,7 @@
  *
  * Units are squares of 5 feet, as in town.js. makeCity() only plans (no canvas: it runs in tests); paintCity() draws.
  */
-import { hash01 } from "./layout.js";
+import { hash01, shuffled } from "./layout.js";
 
 export const GRAND = { cols: 560, rows: 420 };
 
@@ -197,14 +197,14 @@ export function makeCity(seed, o = {}, TB = null) {
       if (kx > r + 8 && ky > r + 8 && kx < W - r - 8 && ky < H - r - 8 && !wet(kx, ky)) {
         const poly = Array.from({ length: 8 }, (_, k) => { const a = (k / 8) * 6.283 + 0.39, rr = r * (0.85 + R() * 0.25); return { x: kx + Math.cos(a) * rr * 1.25, y: ky + Math.sin(a) * rr, t: "street" }; });
         hiCastle = { poly, foot, fx, fy, kx, ky }; } } }
-  const castle = has("castle") ? [...painted].find(([, k]) => k === "castle")[0] : hiCastle ? null : free().filter(onEdge).sort((a, b) => (cliff ? onCliff(b) - onCliff(a) : 0) || (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : R() - 0.5))[0];
+  const castle = has("castle") ? [...painted].find(([, k]) => k === "castle")[0] : hiCastle ? null : free().filter(onEdge).map(i => ({ i, k: sea ? 0 : R() })).sort((p, q) => { const a = p.i, b = q.i; return (cliff ? onCliff(b) - onCliff(a) : 0) || (sea ? -Math.abs(cen(a).y - sea.line(cen(a).x)) + Math.abs(cen(b).y - sea.line(cen(b).x)) : p.k - q.k); })[0]?.i;
   if (castle != null) kind.set(castle, "castle");
   if (hiCastle && !kind.has(hiCastle.foot)) kind.set(hiCastle.foot, "noble");
   const castleC = castle != null ? cen(castle) : hiCastle ? { x: hiCastle.fx, y: hiCastle.fy } : { x: cx, y: cy };
   // the rich round the castle; the temples by the market; the trades between the market and the docks or gates; the poor at the
   // edge by the docks; the dead and the fields at the edge, away from the market
   for (const j of castle != null ? nbs(castle) : hiCastle ? nbs(hiCastle.foot) : []) if (isIn(j) && !kind.has(j) && R() < 0.8) kind.set(j, "noble");
-  const tc = has("temple") ? null : free().filter(i => nbs(market).includes(i)).sort(() => R() - 0.5)[0]; if (tc != null) kind.set(tc, "temple");
+  const tc = has("temple") ? null : shuffled(free().filter(i => nbs(market).includes(i)), R)[0]; if (tc != null) kind.set(tc, "temple");
   const edgeFree = () => free().filter(onEdge).sort((a, b) => far(b, castleC) - far(a, castleC));
   const dead = has("dead") ? null : edgeFree().filter(i => !onSea(i))[0]; if (dead != null) kind.set(dead, "dead");
   const nf = has("fields") ? 0 : city.length > 26 ? 2 : 1; for (const i of edgeFree().filter(i => far(i, cen(market)) > rx * 0.55).slice(0, nf)) kind.set(i, "fields");
@@ -329,7 +329,7 @@ export function makeCity(seed, o = {}, TB = null) {
   const roadsOut = gates.map(g => { const RR = rng(`${seed}:road:${g.dir}`), o = [{ x: g.v.x, y: g.v.y }]; let x = g.v.x, y = g.v.y, a = Math.atan2(g.v.y - cy, g.v.x - cx);
     for (let k = 0; k < 80 && x > -10 && y > -10 && x < W + 10 && y < H + 10; k++) { a += (RR() - 0.5) * 0.22; x += Math.cos(a) * 12; y += Math.sin(a) * 12; if (wet(x, y) || high(x, y)) break; o.push({ x, y }); } return { pts: o, w: 5, gate: g.dir }; });
   { // each road out named, from a list of plain names (a road's way, or what lies along it)
-    const NR = rng(`${seed}:roadnames`), pool = [...(sea ? ["Coast Road", "Salt Road"] : []), ...(cliff ? ["Quarry Road", "Hill Road"] : []), ...(river ? ["River Road", "Mill Road"] : []), "Drovers' Road", "Market Road", "Pilgrims' Way", "Old Road", "Wool Road", "Forest Road"].sort(() => NR() - 0.5);
+    const NR = rng(`${seed}:roadnames`), pool = [...(sea ? ["Coast Road", "Salt Road"] : []), ...(cliff ? ["Quarry Road", "Hill Road"] : []), ...(river ? ["River Road", "Mill Road"] : []), "Drovers' Road", "Market Road", "Pilgrims' Way", "Old Road", "Wool Road", "Forest Road"]; pool.splice(0, pool.length, ...shuffled(pool, NR));
     roadsOut.forEach((r, k) => { r.name = NR() < 0.45 || !pool.length ? `${r.gate} Road` : pool.pop(); }); }
   // ---- outside: fields along the roads and round the wall, woods further out ----
   const fields = [], FR = rng(`${seed}:fields`);

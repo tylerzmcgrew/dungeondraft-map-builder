@@ -9,7 +9,7 @@
  *
  * One square is 5 feet, as in a building. makeTown() only plans; bakeTown() paints it (in the browser).
  */
-import { makePlan, buildLayout, hash01 } from "./layout.js";
+import { makePlan, buildLayout, hash01, shuffled } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
 import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
 
@@ -714,7 +714,7 @@ export function makeTown(seed, o = {}) {
           const c = facing(P.list[i], want); if (!c) continue;
           const bx = want === "E" ? I.x : I.x + I.w - c.w, ys = [];
           for (let y = I.y; y + c.h <= I.y + I.h; y++) ys.push(y);
-          for (const by of want === castle.front ? ys : ys.sort(() => R() - 0.5)) {
+          for (const by of want === castle.front ? ys : shuffled(ys, R)) {
             let ok = true;
             for (let y = -1; y <= c.h && ok; y++) for (let x = -1; x <= c.w && ok; x++) {
               const mine = x >= 0 && y >= 0 && x < c.w && y < c.h && c.cells[y * c.w + x], v = at(bx + x, by + y);
@@ -757,8 +757,8 @@ export function makeTown(seed, o = {}) {
       for (let k = 0; k < n; k++) {
         let spots;
         if (M.near === "square") spots = [[center, s0 ? sideOf(s0) : [[main, -1], [main, 1]], 30]];
-        else if (M.near === "gate") spots = gatesIn.length ? [...gatesIn].sort((p, q) => (used.get(type + p.x + "," + p.y) ?? 0) - (used.get(type + q.x + "," + q.y) ?? 0) || R() - 0.5).map(P => [P, fronts(), 10]) : [[{ x: R() < 0.5 ? Math.max(4, center.x - 40) : Math.min(cols - 4, center.x + 40), y: cy }, fronts(), 14]];
-        else if (M.near === "edge") spots = (edgeSpots.length ? [...edgeSpots].sort(() => R() - 0.5) : [{ x: center.x + (R() < 0.5 ? -36 : 36), y: cy }]).map(P => [P, fronts(), 14]);
+        else if (M.near === "gate") spots = gatesIn.length ? gatesIn.map(P => ({ P, n: used.get(type + P.x + "," + P.y) ?? 0, k: R() })).sort((p, q) => p.n - q.n || p.k - q.k).map(e => e.P).map(P => [P, fronts(), 10]) : [[{ x: R() < 0.5 ? Math.max(4, center.x - 40) : Math.min(cols - 4, center.x + 40), y: cy }, fronts(), 14]];
+        else if (M.near === "edge") spots = (edgeSpots.length ? shuffled(edgeSpots, R) : [{ x: center.x + (R() < 0.5 ? -36 : 36), y: cy }]).map(P => [P, fronts(), 14]);
         else if (M.near === "main") spots = [[k === 0 ? center : (gatesIn[k % Math.max(1, gatesIn.length)] ?? center), fronts(), k === 0 ? 40 : 16]];
         else spots = [[{ x: center.x + (R() - 0.5) * 60, y: center.y + (R() - 0.5) * 40 }, fronts(), 30]];
         spots.push([center, fronts(), 80]); // anywhere, in the end
