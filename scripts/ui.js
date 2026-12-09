@@ -17,7 +17,7 @@ import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
 import { shipDeckName } from "./ship.js";
 import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
-import { paintMarket, paintNight, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
+import { paintMarket, paintNight, paintTownRelief, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 import { t as loc } from "./text.js";
 
@@ -1472,8 +1472,8 @@ export function mountBuilder(root, ctx) {
         g.fillStyle = "#ffe9a0"; g.font = `${12 * px}px sans-serif`; g.fillText(loc("Ui.SquaresFt", { w: Q.w, h: Q.h, fw: Q.w * 5, fh: Q.h * 5 }), Q.x + 4 * px, Q.y - 4 * px < 1 ? Q.y + 14 * px : Q.y - 4 * px); }
       return; }
     g.fillStyle = P.prev; g.fillRect(0, 0, T.cols, T.rows);
-    for (const m of T.mounds ?? []) { const gr = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r); gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.2)"); g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.3); g.fill(); }
     for (const f of T.fields) { g.fillStyle = P.crops[f.crop][1]; g.fillRect(f.x, f.y, f.w, f.h); }
+    paintTownRelief(g, T);
     if (T.isle) { g.beginPath(); g.rect(0, 0, T.cols, T.rows); T.isle.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fillStyle = "#3f6a80"; g.fill("evenodd"); }
     for (const p of T.ponds ?? []) { g.beginPath(); p.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath(); g.fillStyle = p.kind === "marsh" ? "#4d6a5e" : P.snow ? "#b5cdd9" : "#3f6a80"; g.fill(); }
     for (const st of T.streams ?? []) { g.beginPath(); st.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.strokeStyle = "#3f6a80"; g.lineWidth = st.w; g.lineJoin = "round"; g.stroke(); }
@@ -1486,8 +1486,6 @@ export function mountBuilder(root, ctx) {
       g.lineTo(T.river.rows[T.rows - 1][1], T.rows); for (let y = T.rows - 1; y >= 0; y--) g.lineTo(T.river.rows[y][1], y); g.closePath(); g.fill(); }
     if (T.sea) { const fy = T.sea.side > 0 ? T.rows : 0; g.fillStyle = "#3f6a80"; g.beginPath(); T.sea.edge.forEach((e, x) => (x ? g.lineTo(x, e) : g.moveTo(0, e))); g.lineTo(T.cols, fy); g.lineTo(0, fy); g.closePath(); g.fill();
       g.fillStyle = "#8d877c"; for (const r of T.sea.mole?.parts ?? []) g.fillRect(r.x, r.y, r.w, r.h); }
-    if (T.hill) { const gr = g.createRadialGradient(T.hill.x - T.hill.r * 0.25, T.hill.y - T.hill.r * 0.25, 0, T.hill.x, T.hill.y, T.hill.r); // the hill: lit from the top left
-      gr.addColorStop(0, "rgba(255,240,190,.22)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.18)"); g.fillStyle = gr; g.beginPath(); g.arc(T.hill.x, T.hill.y, T.hill.r, 0, 6.3); g.fill(); }
     if (T.castle) { g.fillStyle = "#8a7858"; g.fillRect(T.castle.x, T.castle.y, T.castle.w, T.castle.h); }
     for (const r of T.roads) { g.fillStyle = r.kind === "quay" ? "#9a958a" : r.kind === "pier" ? "#8a6a44" : P.road; g.fillRect(r.x, r.y, r.w, r.h); }
     g.fillStyle = "#8d877c"; for (const b of T.spans ?? []) g.fillRect(b.x, b.y, b.w, b.h);

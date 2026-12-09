@@ -13,6 +13,7 @@
 - Ships sail: every deck carries the tokens on it (Mass Edit's Link Token, as Better Levels' Vehicle button sets it up), so moving the ship moves its crew. A token put down on a deck or climbing a ladder onto one is taken aboard too. Needs Baileywiki Mass Edit, and Link the building on.
 - Sails over the open decks: a yard and its sail at every mast, bellied forward, the fighting top, the bowsprit, shrouds and stays; they fade when a token goes under them. A longship has its red and white striped sail.
 - The ship sits in the water: its shadow under the hull, white water along its sides and a bow wave, on a tile that moves with the ship.
+- Mountains and hills look like land, not see-through circles: the ground is shaded from a real height map, lit from the top left. In the mountains the hills rise to bare rock and snow-capped crags out in the country, easing down to gentle slopes where the town is built (no houses on peaks). A grand city's high ground climbs from a broken cliff face, with fallen rock at its foot, through pine slopes and rock to snow on the far heights; no ploughed fields high up.
 - `tools/check.mjs` checks ships too: every deck's rooms furnished and joined, every ladder under a hatch.
 
 ## 0.42.0

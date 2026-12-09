@@ -14,6 +14,7 @@ import { RECIPE_RESET } from "./recipes.js";
 import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
 import { tl } from "./text.js";
 import { pointInPoly } from "./geom.js";
+import { noiseOf, reliefImage } from "./relief.js";
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
@@ -559,7 +560,7 @@ export function makeTown(seed, o = {}) {
       for (let k = 0; k < cols / 3; k++) { const x = R2() * cols, y = ys[x | 0] + cs * (1.8 + R2() * 5); if (at(x | 0, y | 0) === FREE) rocks.push({ x, y, r: 0.4 + R2() * 0.8 }); } // fallen rock below
     }
   }
-  if (land.has("hills")) for (let k = 0, n = R2.int(3, 6) + (climate === "mountain" ? 3 : 0); k < n; k++) { const p = outAt(R2() * 6.28, R2.int(6, 30)); mounds.push({ x: p.x, y: p.y, r: R2.int(10, 22) }); }
+  if (land.has("hills")) for (let k = 0, n = R2.int(3, 6) + (climate === "mountain" ? 3 : 0); k < n; k++) { const p = outAt(R2() * 6.28, R2.int(6, 30)); mounds.push({ x: p.x, y: p.y, r: climate === "mountain" ? R2.int(16, 30) : R2.int(10, 22) }); }
   if (climate === "mountain") for (let k = 0; k < cols * rows / 300; k++) { const x = R2() * cols, y = R2() * rows; if (at(x | 0, y | 0) === FREE && dIn(x, y) < -2) rocks.push({ x, y, r: 0.4 + R2() * 1.1 }); }
 
   // ---- the town wall along the outline: two squares thick, a round tower every 26 squares or so and where it turns, a gate with a
@@ -1123,11 +1124,7 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
   // the ground: grass, sand, snow...
   rect(R, P.ground);
   speckle(R, P.speck, Math.round(R.w * R.h * 0.9), 0.35);
-  // hills: lit from the top left, in shade on the far side
-  for (const m of T.mounds ?? []) { const x = m.x * c, y = m.y * c, r = m.r * c, gr = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
-    gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.2)"); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
-  if (T.hill) { const h = T.hill, x = h.x * c, y = h.y * c, r = h.r * c, gr = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r); // the hill, lit from the top left
-    gr.addColorStop(0, "rgba(255,240,190,.2)"); gr.addColorStop(0.7, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.16)"); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
+  // (the hills are shaded over the fields, below)
   // fields: strips of crops with furrows
   const CROPS = P.crops;
   for (const f of T.fields) {
@@ -1138,6 +1135,8 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     for (let k = 0.5; k < (f.ax === "x" ? f.h : f.w); k += 0.5) { g.beginPath(); if (f.ax === "x") { g.moveTo(f.x * c, (f.y + k) * c); g.lineTo((f.x + f.w) * c, (f.y + k) * c); } else { g.moveTo((f.x + k) * c, f.y * c); g.lineTo((f.x + k) * c, (f.y + f.h) * c); } g.stroke(); }
     g.strokeStyle = P.hedge; g.lineWidth = Math.max(1, c * 0.12); g.strokeRect(f.x * c, f.y * c, f.w * c, f.h * c); // a hedge round it
   }
+  // the lie of the land: the hills, shaded over the ground and the fields; in the mountains they rise to rock and snow
+  g.save(); g.scale(c, c); paintTownRelief(g, T, R); g.restore();
   // gardens (beds in rows) and yards (trodden earth), with a fence round each plot
   for (const y of T.yards) {
     if (!vis(y)) continue;
@@ -1434,6 +1433,45 @@ const CLOTH = ["#7a3a2a", "#3f5a7a", "#5a6a3a", "#8a7a5a", "#6a4a6a", "#a08050",
  * square (round the well), a fair round the edge of a village green, and the people: a crowd on the market, more along the main road.
  * In a grand city (its markets have stalls every day) the crowds.
  */
+/**
+ * The town's hills as a shaded-relief image of the box R (in squares), sampled every st squares: uneven humps where its hills are,
+ * the castle's hill; in the mountains the hills are crags, bare rock on the steep and high ground, snow on the tops.
+ */
+const TOWN_RELIEF = new Map();
+/** Draw the town's hills (see townRelief) over the box R, on a context whose units are squares. */
+export function paintTownRelief(g, T, R = { x: 0, y: 0, w: T.cols, h: T.rows }) {
+  if (!T.mounds?.length && !T.hill) return;
+  const st = Math.max(0.5, Math.max(R.w, R.h) / 500), img = townRelief(T, R, st);
+  g.save(); g.imageSmoothingEnabled = true; g.drawImage(img, R.x - st / 2, R.y - st / 2, img.width * st, img.height * st); g.restore();
+}
+function townRelief(T, R, st) {
+  const key = `${T.seed}|${T.climate}|${R.x},${R.y},${R.w},${R.h}|${st}`; if (TOWN_RELIEF.has(key)) return TOWN_RELIEF.get(key);
+  const { fbm, ridge } = noiseOf(`${T.seed}:relief`), mtn = T.climate === "mountain", snowy = mtn || T.climate === "snow";
+  const hills = [...(T.mounds ?? []), ...(T.hill ? [{ ...T.hill, castle: true }] : [])];
+  // how built-up the ground is round each square (the crags fall away to gentle slopes where the town is: houses don't sit on peaks)
+  const { cols, rows, grid } = T, D = new Float32Array(cols * rows).fill(1e6); // squares to the nearest built square (houses, roads, yards, fields)
+  for (let i = 0; i < cols * rows; i++) { const v = grid[i]; if (v !== FREE && v !== OUT && v !== WATER && v !== BANK && v !== CLIFF) D[i] = 0; }
+  for (const f of [...(T.fields ?? []), ...(T.extras ?? []).filter(e => e.w)]) { const fx = f.rx ?? f.x, fy = f.ry ?? f.y;
+    for (let y = Math.max(0, fy | 0); y < Math.min(rows, fy + f.h); y++) for (let x = Math.max(0, fx | 0); x < Math.min(cols, fx + f.w); x++) D[y * cols + x] = 0; }
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) { const i = y * cols + x; let d = D[i]; // (two chamfer passes)
+    if (x) d = Math.min(d, D[i - 1] + 1); if (y) { d = Math.min(d, D[i - cols] + 1); if (x) d = Math.min(d, D[i - cols - 1] + 1.414); if (x < cols - 1) d = Math.min(d, D[i - cols + 1] + 1.414); } D[i] = d; }
+  for (let y = rows - 1; y >= 0; y--) for (let x = cols - 1; x >= 0; x--) { const i = y * cols + x; let d = D[i];
+    if (x < cols - 1) d = Math.min(d, D[i + 1] + 1); if (y < rows - 1) { d = Math.min(d, D[i + cols] + 1); if (x < cols - 1) d = Math.min(d, D[i + cols + 1] + 1.414); if (x) d = Math.min(d, D[i + cols - 1] + 1.414); } D[i] = d; }
+  const built = (x, y) => { const xi = Math.min(cols - 1, Math.max(0, x)), yi = Math.min(rows - 1, Math.max(0, y)), i0 = Math.floor(xi), j0 = Math.floor(yi), fx = xi - i0, fy = yi - j0;
+    const at = (i, j) => D[Math.min(rows - 1, j) * cols + Math.min(cols - 1, i)], d = (at(i0, j0) * (1 - fx) + at(i0 + 1, j0) * fx) * (1 - fy) + (at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx) * fy;
+    const t = Math.min(1, Math.max(0, (d - 2) / 16)); return 1 - t * t * (3 - 2 * t); }; // (1 on the town, easing to 0 eighteen squares out)
+  const H = (x, y) => { let h = fbm(x / 25, y / 25) * 1.5; const tame = mtn ? 1 - 0.9 * built(x, y) : 1;
+    for (const m of hills) { const r = m.r * (1.25 + 0.5 * (fbm(x / 8 + m.x, y / 8 + m.y) - 0.5)), d = Math.hypot(x - m.x, y - m.y) / r; if (d >= 1) continue; // (a hump, its edge wandering)
+      const b = (1 - d * d) ** 2; h += b * m.r * (m.castle ? 0.25 : mtn ? 0.55 * tame * (0.5 + 1.3 * ridge(x / 11 + m.x, y / 11)) : 0.3 * (0.75 + 0.5 * fbm(x / 12, y / 12))); }
+    return h; };
+  const rock = (x, y, h, slope) => { if (!mtn) return null;
+    const bare = Math.min(1, Math.max(0, (h - 4) / 5) + Math.max(0, slope - 0.9)), sn = snowy ? Math.min(1, Math.max(0, (h - 10.5 - 1.2 * Math.sin(x * 0.3 + y * 0.2)) / 2.5)) : 0;
+    const open = (1 - built(x, y)) ** 2; // (no bare rock or snow among the houses)
+    if (bare * open <= 0.02) return null; const rk = [128, 124, 112].map((v, q) => v + ([232, 236, 240][q] - v) * sn); return [...rk, Math.round(255 * Math.min(1, bare * open * 1.3))]; };
+  const img = reliefImage(H, R.x, R.y, R.w, R.h, st, rock, { strength: 3.2, maxA: 0.75 });
+  TOWN_RELIEF.set(key, img); if (TOWN_RELIEF.size > 8) TOWN_RELIEF.delete(TOWN_RELIEF.keys().next().value); return img;
+}
+
 export function paintMarket(g, T) {
   const rnd = rng(`${T.seed}:market`);
   const stall = (x, y) => { // a trestle under a striped awning, the goods laid out in front

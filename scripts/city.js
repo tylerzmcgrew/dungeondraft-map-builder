@@ -10,6 +10,7 @@
  * Units are squares of 5 feet, as in town.js. makeCity() only plans (no canvas: it runs in tests); paintCity() draws.
  */
 import { hash01, shuffled } from "./layout.js";
+import { noiseOf, reliefImage } from "./relief.js";
 import { tl } from "./text.js";
 
 export const GRAND = { cols: 560, rows: 420 };
@@ -347,7 +348,7 @@ export function makeCity(seed, o = {}, TB = null) {
     if ((land.has("marsh") || climate === "swamp") && FR() < 0.55) return;
     if (!(touch && FR() < 0.75) && !(road && FR() < 0.6)) return; const inner = inset(C.map(p => ({ ...p, t: "lane" })), half); if (!inner) return;
     const parts = []; split(inner, 900, false, longWay(inner), 0, parts, FR);
-    for (const f of parts) { const fi = inset(f, () => 0.8); if (fi && !fi.some(p => wet(p.x, p.y) || high(p.x, p.y) !== high(c.x, c.y)) && !(oasis && fi.some(p => Math.hypot(p.x - oasis.x, p.y - oasis.y) < oasis.r + 3))) fields.push({ poly: fi, crop: FR.int(0, 3) }); } });
+    for (const f of parts) { const fi = inset(f, () => 0.8); if (fi && !fi.some(p => wet(p.x, p.y) || high(p.x, p.y) !== high(c.x, c.y) || (climate === "mountain" && cliff && cliff.c - (cliff.ux * p.x + cliff.uy * p.y) > 14)) && !(oasis && fi.some(p => Math.hypot(p.x - oasis.x, p.y - oasis.y) < oasis.r + 3))) fields.push({ poly: fi, crop: FR.int(0, 3) }); } });
   // ponds and reeds in a marsh or swamp; hills; trees (palms by the water in the desert, pines in the snow and mountains)
   const pools = [], mounds = [];
   if (land.has("marsh") || climate === "swamp") for (let k = 0; k < 80 && pools.length < 22; k++) { const x = R() * W, y = R() * H, r = 5 + R() * 10; if (inBlob(x, y) || wet(x, y) || high(x, y) || fields.some(f => pipXY(f.poly, x, y))) continue; if (Math.hypot((x - cx) / rx, (y - cy) / ry) < 1.15) continue;
@@ -573,6 +574,35 @@ function roundPath(g, P, r) {
 const polyPath = (g, P) => { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); };
 const linePath = (g, P) => { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); };
 
+/**
+ * The lie of the land: a height at every point, from smooth noise. Low hills everywhere (rolling where the land is hilly), and above a
+ * cliff the high ground climbing away from its edge into ridges and peaks (higher and sharper in the mountains).
+ */
+function reliefOf(C) {
+  const { fbm, ridge } = noiseOf(C.seed);
+  const mtn = C.climate === "mountain", hilly = mtn || (C.land ?? []).includes?.("hills") || (C.mounds ?? []).length > 0, cl = C.cliff;
+  const hillAmp = hilly ? 9 : 3;
+  return (x, y) => {
+    let h = fbm(x / 70, y / 70) * hillAmp;
+    if (cl) { const d = cl.c - (cl.ux * x + cl.uy * y); // how far up onto the high ground (negative: below the cliff)
+      if (d > 0) { const rise = Math.min(1, d / (mtn ? 25 : 40)); h += 6 + rise * (mtn ? 18 : 8) * (0.5 + 1.2 * ridge(x / 55, y / 55)) + (mtn ? d * 0.18 : 0); } }
+    return h;
+  };
+}
+const RELIEF = new Map(); // (a city's shading is drawn once and kept, so a redraw costs nothing)
+function paintRelief(g, C, P) {
+  const key = `${C.seed}|${C.climate}|${C.cols}x${C.rows}|${C.cliff ? C.cliff.c.toFixed(1) : ""}`;
+  let img = RELIEF.get(key);
+  if (!img) {
+    const H = reliefOf(C), mtn = C.climate === "mountain", cl = C.cliff;
+    const rock = (x, y, h) => { const dd = cl ? cl.c - (cl.ux * x + cl.uy * y) : -1; if (!(mtn && dd > 0)) return null; // bare mountain above the cliff: pine slopes, rock, snow on the far heights
+      const t = Math.min(1, Math.max(0, (h - 16) / 22)), sn = Math.min(1, Math.max(0, (h - 36 - 4 * Math.sin(x * 0.07 + y * 0.05)) / 7)) * Math.min(1, Math.max(0, (dd - 35) / 20));
+      const lo = [98, 116, 76], hi = [138, 134, 122]; return lo.map((v, q) => v + (hi[q] - v) * t).map((v, q) => v + ([228, 233, 238][q] - v) * sn); };
+    img = reliefImage(H, 0, 0, C.cols, C.rows, 2, rock, { strength: 4.5, maxA: 0.8 }); RELIEF.set(key, img); if (RELIEF.size > 6) RELIEF.delete(RELIEF.keys().next().value);
+  }
+  g.save(); g.imageSmoothingEnabled = true; g.drawImage(img, 0, 0, img.width, img.height, -1, -1, img.width * 2, img.height * 2); g.restore();
+}
+
 /** The colours of the city's own ground: cobbles, the plaza, the blocks of each kind of ward (until they are filled with houses). */
 const BLOCK_TINT = { market: "#9c5a40", castle: "#7d6a5a", temple: "#8c6a58", noble: "#8a5644", trades: "#946048", docks: "#7f6450", poor: "#8f6a4c", homes: "#99603f", fields: "#8a6646" };
 
@@ -585,10 +615,10 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   const R = rng(`${C.seed}:paint`);
   for (let k = 0; k < C.cols * C.rows / 60; k++) { g.fillStyle = P.speck[k % P.speck.length]; g.fillRect(R() * C.cols, R() * C.rows, 1 + R() * 2, 1 + R() * 2); }
   // hills, lit from the top left; the high ground above the cliff, rockier; pools and reeds; the oasis
-  for (const m of C.mounds ?? []) { const gr = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r); gr.addColorStop(0, "rgba(255,240,190,.16)"); gr.addColorStop(0.6, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,.14)"); g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, m.r, 0, 6.3); g.fill(); }
+  // (the hills are in the relief, drawn over the fields below)
   const cl = C.cliff, mtn = C.climate === "mountain";
   if (cl) { const up = clip([{ x: -5, y: -5 }, { x: C.cols + 5, y: -5 }, { x: C.cols + 5, y: C.rows + 5 }, { x: -5, y: C.rows + 5 }], cl.ux, cl.uy, cl.c, -1);
-    polyPath(g, up); g.fillStyle = mtn ? "rgba(120,112,98,.55)" : "rgba(60,50,30,.16)"; g.fill();
+    if (!mtn) { polyPath(g, up); g.fillStyle = "rgba(60,50,30,.16)"; g.fill(); }
     const RK = rng(`${C.seed}:rocks`), bb = bbox(up); for (let k = 0; k < (bb.x1 - bb.x0) * (bb.y1 - bb.y0) / (mtn ? 90 : 260); k++) { const x = bb.x0 + RK() * (bb.x1 - bb.x0), y = bb.y0 + RK() * (bb.y1 - bb.y0); if (cl.ux * x + cl.uy * y > cl.c - 4) continue;
       const r = 0.8 + RK() * 2.2; g.fillStyle = "rgba(0,0,0,.2)"; g.beginPath(); g.arc(x + 0.4, y + 0.4, r, 0, 6.3); g.fill(); g.fillStyle = RK() < 0.5 ? "#8e897e" : "#9d978a"; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); } }
   for (const q of C.pools ?? []) { polyPath(g, q.pts); g.fillStyle = "#4d6a5e"; g.fill(); g.strokeStyle = "#6f8a4a"; g.lineWidth = 0.6; const c = centroid(q.pts);
@@ -598,6 +628,7 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   for (const f of C.fields) { const cr = P.crops[f.crop]; polyPath(g, f.poly); g.fillStyle = cr[0]; g.fill(); g.strokeStyle = cr[1]; g.lineWidth = 0.5; g.save(); g.clip();
     const c = centroid(f.poly), d = longWay(f.poly); g.beginPath(); for (let t = -80; t < 80; t += 2.2) { g.moveTo(c.x + d.x * -120 - d.y * t, c.y + d.y * -120 + d.x * t); g.lineTo(c.x + d.x * 120 - d.y * t, c.y + d.y * 120 + d.x * t); } g.stroke(); g.restore();
     polyPath(g, f.poly); g.strokeStyle = P.hedge; g.lineWidth = 0.7; g.stroke(); }
+  paintRelief(g, C, P); // the lie of the land: hills shaded over the ground and the fields, the mountains above the cliff
   const blue = P.snow ? "#9fbccb" : "#3f6a80";
   if (C.sea) { const s = C.sea, fy = s.side > 0 ? C.rows + 5 : -5; g.beginPath(); s.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.lineTo(C.cols + 5, fy); g.lineTo(-5, fy); g.closePath();
     g.fillStyle = blue; g.fill(); g.strokeStyle = "#d9c896"; g.lineWidth = 2.5; linePath(g, s.pts); g.stroke(); }
@@ -648,10 +679,20 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.03, 1.03); }
   // the cliff: its face of rock along the foot of the high ground, the road climbing it to the castle
   if (cl) { const tx = -cl.uy, ty = cl.ux, RF = rng(`${C.seed}:cliff`), at = k => ({ x: cl.x0 + tx * k, y: cl.y0 + ty * k });
-    g.lineCap = "butt"; g.beginPath(); const A = at(-900), B = at(900); g.moveTo(A.x + cl.ux * 7, A.y + cl.uy * 7); g.lineTo(B.x + cl.ux * 7, B.y + cl.uy * 7); g.strokeStyle = "rgba(0,0,0,.22)"; g.lineWidth = 4; g.stroke();
-    g.beginPath(); g.moveTo(A.x + cl.ux * 2.5, A.y + cl.uy * 2.5); g.lineTo(B.x + cl.ux * 2.5, B.y + cl.uy * 2.5); g.strokeStyle = "#5d574e"; g.lineWidth = 6; g.stroke();
-    g.lineWidth = 0.5; for (let k = -900; k < 900; k += 1.3) { const q = at(k); if (q.x < -5 || q.y < -5 || q.x > C.cols + 5 || q.y > C.rows + 5) continue; const l = 1.5 + RF() * 4, j = (RF() - 0.5) * 1.2;
-      g.strokeStyle = RF() < 0.5 ? "#7d776c" : "#948d80"; g.beginPath(); g.moveTo(q.x - cl.ux * 0.3, q.y - cl.uy * 0.3); g.lineTo(q.x + cl.ux * l + tx * j, q.y + cl.uy * l + ty * j); g.stroke(); }
+    // the face: from its foot (a straight line, where the city stops) up to a broken top edge, crags jutting out; shadow cast below the foot
+    const top = []; let off = 6; for (let k = -900; k <= 900; k += 3) { off = Math.max(3, Math.min(12, off + (RF() - 0.5) * 5)); const q = at(k); top.push({ x: q.x - cl.ux * off, y: q.y - cl.uy * off, off }); }
+    const A = at(-900), B = at(900);
+    g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.lineTo(B.x + cl.ux * 6, B.y + cl.uy * 6); g.lineTo(A.x + cl.ux * 6, A.y + cl.uy * 6); g.closePath();
+    const sg = g.createLinearGradient(cl.x0, cl.y0, cl.x0 + cl.ux * 6, cl.y0 + cl.uy * 6); sg.addColorStop(0, "rgba(10,12,16,.38)"); sg.addColorStop(1, "rgba(10,12,16,0)"); g.fillStyle = sg; g.fill();
+    g.beginPath(); g.moveTo(A.x, A.y); for (const p of top) g.lineTo(p.x, p.y); g.lineTo(B.x, B.y); g.closePath();
+    const fg = g.createLinearGradient(cl.x0 - cl.ux * 10, cl.y0 - cl.uy * 10, cl.x0, cl.y0); fg.addColorStop(0, "#857d70"); fg.addColorStop(1, "#4b463f"); g.fillStyle = fg; g.fill();
+    g.lineCap = "round"; g.lineWidth = 0.45; // the strata and the cracks running down the face
+    for (let i = 0; i < top.length - 1; i++) { const p = top[i]; for (let n = 0; n < 3; n++) { const f = RF(), x = p.x + (top[i + 1].x - p.x) * f, y = p.y + (top[i + 1].y - p.y) * f, l = p.off * (0.5 + RF() * 0.5);
+      g.strokeStyle = RF() < 0.5 ? "rgba(35,32,28,.55)" : "rgba(160,152,138,.45)"; g.beginPath(); g.moveTo(x, y); g.lineTo(x + cl.ux * l + tx * (RF() - 0.5) * 1.5, y + cl.uy * l + ty * (RF() - 0.5) * 1.5); g.stroke(); } }
+    g.beginPath(); top.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.strokeStyle = "rgba(225,220,205,.75)"; g.lineWidth = 1; g.stroke(); // lit lip
+    for (let k = -900; k < 900; k += 2.2) { if (RF() < 0.55) continue; const q = at(k + RF() * 2); if (q.x < -5 || q.y < -5 || q.x > C.cols + 5 || q.y > C.rows + 5) continue; // fallen rock at the foot
+      const r = 0.5 + RF() * 1.3, x = q.x + cl.ux * (0.6 + RF() * 3), y = q.y + cl.uy * (0.6 + RF() * 3);
+      g.fillStyle = "rgba(0,0,0,.25)"; g.beginPath(); g.arc(x + 0.3, y + 0.35, r, 0, 6.3); g.fill(); g.fillStyle = RF() < 0.5 ? "#8e897e" : "#a39d90"; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill(); }
     g.lineCap = "round"; }
   if (C.ramp) { linePath(g, C.ramp); g.strokeStyle = "#6e6a62"; g.lineWidth = 6; g.stroke(); linePath(g, C.ramp); g.strokeStyle = P.road; g.lineWidth = 4.4; g.stroke(); }
   // the wall, its towers and gates
