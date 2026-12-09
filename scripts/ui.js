@@ -17,7 +17,8 @@ import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
 import { shipDeckName } from "./ship.js";
 import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
-import { paintMarket, paintNight, paintTownRelief, bakeTown, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
+import { paintLand } from "./relief.js";
+import { paintMarket, paintNight, paintTownRelief, LAND_BRUSHES, bakeTown, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
 import { t as loc } from "./text.js";
 
@@ -1443,6 +1444,7 @@ export function mountBuilder(root, ctx) {
   // quarters painted by hand: one number a square, kept as runs ("value:count,...")
   const paintPack = a => { if (!a) return null; const out = []; for (let i = 0; i < a.length;) { let j = i; while (j < a.length && a[j] === a[i]) j++; out.push(`${a[i]}:${j - i}`); i = j; } return out.join(","); };
   const paintUnpack = (str, n) => { if (!str) return null; const a = new Uint8Array(n); let i = 0; for (const r of str.split(",")) { const [v, k] = r.split(":").map(Number); a.fill(v, i, Math.min(n, i + k)); i += k; } return a; };
+  const LAND_UI = LAND_BRUSHES.map(([v, k, col]) => [v, loc(`Ui.Land.${k}`), loc(`Ui.Land.${k}Sub`), col]); // (the land: woods, hills, water...)
   const TOWN_BRUSHES = [[1, loc("Ui.Market"), loc("Ui.ACobbledSquare"), "#c9c3b4"], [2, loc("Ui.RichQuarter"), loc("Ui.ManorsBigHousesRoomBetween"), "#e8c35a"], [3, loc("Ui.PoorQuarter"), loc("Ui.SmallHousesInTightRows"), "#b06a3c"], [4, loc("Ui.Park"), loc("Ui.LawnAndTreesNoHouses"), "#8fd060"], [0, loc("Ui.RubOut"), null, null]];
   const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, streets: t.streets, crowd: t.crowd, night: !!t.night, market: !!t.market, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
   // your own building types (made by hand, or by an AI in a theme): they can be put in a town as well
@@ -1498,7 +1500,7 @@ export function mountBuilder(root, ctx) {
     if (T.grand) { paintCity(g, T, P, { labels: t.labels !== false, px }); timeOfDay();
       if (t.paint) { g.globalAlpha = t.mode === "paint" ? 0.45 : 0.15;
         for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols;) { const v = t.paint[y * T.cols + x]; let e = x + 1; while (e < T.cols && t.paint[y * T.cols + e] === v) e++;
-          if (v) { g.fillStyle = WARD_BRUSHES.find(b => b[0] === v)?.[2] ?? "#fff"; g.fillRect(x, y, e - x, 1.02); } x = e; }
+          if (v) { g.fillStyle = WARD_BRUSHES.find(b => b[0] === v)?.[2] ?? LAND_BRUSHES.find(b => b[0] === v)?.[2] ?? "#fff"; g.fillRect(x, y, e - x, 1.02); } x = e; }
         g.globalAlpha = 1; }
       if (t.mode === "paint" && t.cursor) { g.strokeStyle = "#fff"; g.lineWidth = 1.5 * px; g.beginPath(); g.arc(t.cursor.x, t.cursor.y, t.brushR, 0, 6.3); g.stroke(); }
       for (const b of T.buildings) { const on = t.picked.has(b.id); if (!on && b.id !== t.hover) continue;
@@ -1510,7 +1512,7 @@ export function mountBuilder(root, ctx) {
       return; }
     g.fillStyle = P.prev; g.fillRect(0, 0, T.cols, T.rows);
     for (const f of T.fields) { g.fillStyle = P.crops[f.crop][1]; g.fillRect(f.x, f.y, f.w, f.h); }
-    paintTownRelief(g, T);
+    paintTownRelief(g, T); paintLand(g, T);
     if (T.isle) { g.beginPath(); g.rect(0, 0, T.cols, T.rows); T.isle.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fillStyle = "#3f6a80"; g.fill("evenodd"); }
     for (const p of T.ponds ?? []) { g.beginPath(); p.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.closePath(); g.fillStyle = p.kind === "marsh" ? "#4d6a5e" : P.snow ? "#b5cdd9" : "#3f6a80"; g.fill(); }
     for (const st of T.streams ?? []) { g.beginPath(); st.pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y))); g.strokeStyle = "#3f6a80"; g.lineWidth = st.w; g.lineJoin = "round"; g.stroke(); }
@@ -1552,7 +1554,7 @@ export function mountBuilder(root, ctx) {
     if (t.paint) { // the quarters painted, over the preview (faint when another tool is in use)
       g.globalAlpha = t.mode === "paint" ? 0.45 : 0.18;
       for (let y = 0; y < T.rows; y++) for (let x = 0; x < T.cols;) { const v = t.paint[y * T.cols + x]; let e = x + 1; while (e < T.cols && t.paint[y * T.cols + e] === v) e++;
-        if (v) { g.fillStyle = TOWN_BRUSHES.find(b => b[0] === v)[3]; g.fillRect(x, y, e - x, 1.02); } x = e; }
+        if (v) { g.fillStyle = (TOWN_BRUSHES.find(b => b[0] === v) ?? LAND_UI.find(b => b[0] === v) ?? [0, 0, 0, "#fff"])[3]; g.fillRect(x, y, e - x, 1.02); } x = e; }
       g.globalAlpha = 1;
     }
     if (t.mode === "paint" && t.cursor) { g.strokeStyle = "#fff"; g.lineWidth = 1.5 * px; g.beginPath(); g.arc(t.cursor.x, t.cursor.y, t.brushR, 0, 6.3); g.stroke(); }
@@ -1632,7 +1634,7 @@ export function mountBuilder(root, ctx) {
     if (!townAdv() && t.mode === "paint") t.mode = "pick"; // (painting is in Advanced)
     const brushes = T.grand ? [...WARD_BRUSHES.map(([v, k, col]) => [v, WARD_KINDS[k].brush, WARD_KINDS[k].name, col]), [0, loc("Ui.RubOut"), null, null]] : TOWN_BRUSHES;
     if (T.grand && t.brush < 11 && t.brush !== 0) t.brush = 18;
-    if (!T.grand && t.brush > 10) t.brush = 2;
+    if (!T.grand && t.brush > 10 && t.brush < 21) t.brush = 2;
     const body = {
       pick: () => [
         steps(loc("Ui.ClickABuildingOnThe"),
@@ -1649,6 +1651,9 @@ export function mountBuilder(root, ctx) {
           : steps(loc("Ui.PickABrushWhatThat"), loc("Ui.DragOverTheMapThe"), loc("Ui.LetGoTheTownIs")),
         el("div", { class: "ddmb-hudrow" }, ...brushes.map(([v, a, sub, col]) => el("button", { type: "button", class: t.brush === v ? "on" : "", title: sub ?? loc("Ui.TakesThePaintingAway"), onclick: () => { t.brush = v; drawHud(); } },
           col ? el("i", { class: "ddmb-swatch", style: `background:${col}` }) : el("i", { class: "fa-solid fa-eraser" }), " " + a))),
+        el("div", { class: "ddmb-hudrow" }, el("span", { class: "ddmb-hudnote" }, loc("Ui.Land.Row")),
+          ...LAND_UI.map(([v, a, sub, col]) => el("button", { type: "button", class: t.brush === v ? "on" : "", title: sub, onclick: () => { t.brush = v; drawHud(); } },
+            el("i", { class: "ddmb-swatch", style: `background:${col}` }), " " + a))),
         el("div", { class: "ddmb-hudrow" },
           el("label", { class: "ddmb-inline" }, `${loc("Ui.BrushSize")} `, el("input", { type: "range", min: 2, max: T.grand ? 40 : 20, step: 1, value: t.brushR, oninput: e => { t.brushR = Number(e.target.value); draw(); } })),
           t.paint ? el("button", { type: "button", onclick: () => { t.paint = null; t.picked = new Set(); townMake(); redraw(); } }, el("i", { class: "fa-solid fa-trash" }), ` ${loc("Ui.ClearThePainting")}`) : null),

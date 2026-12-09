@@ -1295,8 +1295,8 @@
       "PacksAI": "Packs & AI",
       "PacksWithTheSameName": "Packs with the same name here are meant to be mixed. Left empty, packs whose names start the same (TC..., WFW...) are put together.",
       "PaintOverPreview": "Paint over the preview; the town is laid out again when you let go.",
-      "PaintQuarters": "Paint quarters",
-      "PaintWards": "Paint wards",
+      "PaintQuarters": "Paint quarters and land",
+      "PaintWards": "Paint wards and land",
       "PaintingLaysTheTownOut": "Painting lays the town out again, so the buildings picked are let go.",
       "Park": "Park",
       "PartHudMany": "{w}×{h} squares ({fw}×{fh} ft), {n} buildings, {picked} picked",
@@ -1540,7 +1540,22 @@
       "NightHint": "Moonlight over the whole map, lit windows, the inns' doors bright, lanterns on the market and at the gates, the harbour light.",
       "ShipSize": "Pick the ship: each kind comes with its own decks.",
       "Ship": "Ship",
-      "ShipDecks": "{n} decks"
+      "ShipDecks": "{n} decks",
+      "Land": {
+        "Row": "The land:",
+        "woods": "Woods",
+        "woodsSub": "thick trees, no houses",
+        "clear": "Clear",
+        "clearSub": "open ground: no trees or fields",
+        "hills": "Hills",
+        "hillsSub": "rolling hills (houses can stand on them)",
+        "mountains": "Mountains",
+        "mountainsSub": "rocky crags, snow on the high tops, no houses",
+        "water": "Water",
+        "waterSub": "a pond or a lake, no houses",
+        "marsh": "Marsh",
+        "marshSub": "wet ground, pools and reeds, no houses"
+      }
     },
     "Ward": {
       "castle": {

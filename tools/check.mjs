@@ -143,5 +143,24 @@ if (!only || only === "towns" || only === "grand") {
   limit("houses in the sea", wetH, 0); limit("houses above the cliff", highH, 0); limit("harbours with no piers", noPier, 0);
 }
 
+// ---- the land painted by hand: water, woods, mountains and marsh, in towns and grand cities ----
+if (!only || only === "towns" || only === "land") {
+  console.log("Painted land");
+  let errs = 0, wetHouses = 0, bareWoods = 0, cityErrs = 0, noLand = 0;
+  for (let i = 0; i < 20; i++) {
+    for (const size of ["village", "town", "city"]) try {
+      const Z = makeTown(`land-${i}`, { size }), paint = new Uint8Array(Z.cols * Z.rows), band = (v, x0, x1) => { for (let y = 0; y < Z.rows; y++) for (let x = Math.floor(Z.cols * x0); x < Math.floor(Z.cols * x1); x++) paint[y * Z.cols + x] = v; };
+      band(25, 0, 0.2); band(21, 0.2, 0.35); band(24, 0.8, 0.9); band(26, 0.9, 1);
+      const T = makeTown(`land-${i}`, { size, paint });
+      for (const b of T.buildings) for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x] && paint[(b.y + y) * T.cols + b.x + x] === 25) { wetHouses++; y = b.h; break; }
+      if (!T.trees.some(t => T.landPaint?.[Math.floor(t.y) * T.cols + Math.floor(t.x)] === 21)) bareWoods++;
+    } catch (e) { errs++; if (errs === 1) console.log(`  error (${size} ${i}): ${e.message}`); }
+    try { const Z = makeTown(`land-${i}`, { size: "grand" }), paint = new Uint8Array(Z.cols * Z.rows); for (let k = 0; k < paint.length; k += 7) paint[k] = 21 + (k % 6);
+      const C = makeTown(`land-${i}`, { size: "grand", paint }); if (!C.landPaint) noLand++; } catch (e) { cityErrs++; if (cityErrs === 1) console.log(`  error (grand ${i}): ${e.message}`); }
+  }
+  limit("towns with painted land: errors", errs, 0); limit("houses standing in painted water", wetHouses, 0); limit("painted woods with no trees", bareWoods, 0);
+  limit("grand cities with painted land: errors", cityErrs, 0); limit("grand cities that lost the land painted", noLand, 0);
+}
+
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

@@ -14,7 +14,8 @@ import { RECIPE_RESET } from "./recipes.js";
 import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
 import { tl } from "./text.js";
 import { pointInPoly } from "./geom.js";
-import { noiseOf, reliefImage } from "./relief.js";
+import { noiseOf, reliefImage, softMask, paintLand } from "./relief.js";
+export { paintLand };
 
 export const TOWN_SIZES = {
   hamlet: { name: "Hamlet", cols: 96, rows: 72, text: "a few houses on a road" },
@@ -92,6 +93,14 @@ export function townDefaults(size, walled) {
 }
 
 const FREE = 0, ROAD = 1, SQUARE = 2, WALL = 3, HOUSE = 4, YARD = 5, OUT = 6, BAILEY = 7, WATER = 8, BANK = 9, PARK = 10, CLIFF = 11;
+/**
+ * The land painted by hand, in the same o.paint as the quarters (one value a square). It takes only on open ground: painting it over
+ * houses or roads changes nothing there. [value, key, colour in the preview's paint layer]
+ */
+export const LAND_BRUSHES = [[21, "woods", "#2f6a2a"], [22, "clear", "#d8e6a0"], [23, "hills", "#a08a5a"], [24, "mountains", "#8a8a90"], [25, "water", "#3f8ac0"], [26, "marsh", "#6a8a5a"]];
+export const LAND = { woods: 21, clear: 22, hills: 23, mountains: 24, water: 25, marsh: 26 };
+const WILD = new Set([21, 24, 25, 26]), FENCED = 12; // (the land no house stands on; the grid value that keeps it clear while the town is laid out)
+
 /** Quarters painted by hand (o.paint, one per square): a market, a rich quarter, a poor quarter, a park. */
 export const DISTRICTS = { 1: "market", 2: "rich", 3: "poor", 4: "park" };
 
@@ -447,6 +456,7 @@ export function makeTown(seed, o = {}) {
   for (const s of squares) for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) if (at(x, y) !== OUT && at(x, y) !== WALL && at(x, y) !== BAILEY && (!s.painted || dIn(x, y) >= edgeIn + 1)) G[y * cols + x] = SQUARE;
   // a park: no houses, lawn and trees
   if (paint) for (let i = 0; i < cols * rows; i++) if (paint[i] === 4 && G[i] === FREE) G[i] = PARK;
+  if (paint) for (let i = 0; i < cols * rows; i++) if (WILD.has(paint[i]) && G[i] === FREE) G[i] = FENCED; // (painted woods, mountains, water, marsh: no building on them; let go below)
   // the river over everything but the bridge, and a square of bank along each side (no house is built on the bank)
   if (river) {
     for (let y = 0; y < rows; y++) { const [a, b] = river.rows[y];
@@ -637,7 +647,7 @@ export function makeTown(seed, o = {}) {
       for (let y = -gap; y < c.h + gap && ok; y++) for (let x = -gap; x < c.w + gap && ok; x++) {
         const mine = x >= 0 && y >= 0 && x < c.w && y < c.h && c.cells[y * c.w + x];
         const g = at(bx + x, by + y);
-        if (mine) { if (g !== FREE || !inside(bx + x, by + y)) ok = false; }
+        if (mine) { if (g !== FREE || !inside(bx + x, by + y) || WILD.has(dist(bx + x, by + y))) ok = false; } // (not in painted woods, mountains, water or marsh)
         else if (g === HOUSE) ok = false; // keep a gap to the neighbour (a terraced row shares none: gap 0)
       }
       if (!ok) continue;
@@ -690,7 +700,7 @@ export function makeTown(seed, o = {}) {
     const t0 = Math.max(from ?? -1e9, ax === "x" ? r.x : r.y), t1 = Math.min(to ?? 1e9, ax === "x" ? r.x + r.w : r.y + r.h);
     for (let t = t0; t < t1;) {
       const fx = ax === "x" ? t : f, fy = ax === "x" ? f : t;
-      if (at(fx, fy) !== FREE || !inside(fx, fy)) { t++; continue; }
+      if (at(fx, fy) !== FREE || !inside(fx, fy) || WILD.has(dist(fx, fy))) { t++; continue; } // (no houses in painted woods, mountains, water or marsh)
       // how deep the plot can be: up to the next thing behind it (another plot, a lane), less a square
       let back = 0; const sx = ax === "x" ? 0 : side, sy = ax === "x" ? side : 0; // away from the road
       while (back < depthMax && at(fx + sx * back, fy + sy * back) === FREE) back++;
@@ -955,6 +965,12 @@ export function makeTown(seed, o = {}) {
 
   // ---- what is left: inside the town, orchards and paddocks (no bare ground shut in by houses); outside, fields and woods ----
   const fields = [], trees = [];
+  // the land painted by hand, on the open ground left: water, and (for the painters) where the woods, hills, mountains and marsh are
+  let landPaint = null;
+  for (let i = 0; i < cols * rows; i++) if (G[i] === FENCED) G[i] = FREE;
+  if (paint && paint.some(v => v >= 21)) { landPaint = new Uint8Array(cols * rows);
+    for (let i = 0; i < cols * rows; i++) { const v = paint[i]; if (v < 21 || (G[i] !== FREE && G[i] !== BANK)) continue; landPaint[i] = v; if (v === LAND.water) G[i] = WATER; } }
+  const landAt = (x, y) => (landPaint && x >= 0 && y >= 0 && x < cols && y < rows ? landPaint[(y | 0) * cols + (x | 0)] : 0);
   const step = 3;
   // the trees of the climate: palms in the desert and the tropics, pines in the snow and the mountains, willows in a swamp
   const kindOf = () => ({ desert: "palm", tropical: R2() < 0.55 ? "palm" : null, snow: "pine", mountain: R2() < 0.75 ? "pine" : null, swamp: R2() < 0.5 ? "willow" : null }[climate] ?? null);
@@ -971,7 +987,7 @@ export function makeTown(seed, o = {}) {
   const FB = 18;
   for (let y = 2; y + 10 < rows; y += FB) for (let x = 2; x + 12 < cols; x += FB + 4) {
     const w = R.int(14, FB + 2), h = R.int(10, FB - 2);
-    let ok = true; for (let yy = y - 1; yy < y + h + 1 && ok; yy++) for (let xx = x - 1; xx < x + w + 1 && ok; xx++) { const g = at(xx, yy); if (g !== FREE || inside(xx, yy)) ok = false; }
+    let ok = true; for (let yy = y - 1; yy < y + h + 1 && ok; yy++) for (let xx = x - 1; xx < x + w + 1 && ok; xx++) { const g = at(xx, yy); if (g !== FREE || inside(xx, yy) || landAt(xx, yy)) ok = false; }
     if (!ok) continue;
     if (wall && x < wall.x + wall.w + 4 && x + w > wall.x - 4 && y < wall.y + wall.h + 4 && y + h > wall.y - 4) continue;
     const woodP = land.has("woods") ? 0.6 : climate === "tropical" ? 0.35 : climate === "desert" ? 0 : 0.18;
@@ -985,9 +1001,15 @@ export function makeTown(seed, o = {}) {
   for (let k = 0; k < cols * rows / 260; k++) { const x = R() * cols, y = R() * rows; if (R2() < Math.min(1, dens) && at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) tree({ x, y, r: 1 + R() * 1.6 }); }
   if (dens >= 1 || land.has("woods")) for (let k = 0; k < cols * rows / 260 * (dens * (land.has("woods") ? 2.5 : 1) - 1); k++) { const x = R2() * cols, y = R2() * rows;
     if (at(x | 0, y | 0) === FREE && !inside(x | 0, y | 0) && ![[0, -2], [0, 2], [-2, 0], [2, 0]].some(([dx, dy]) => at((x | 0) + dx, (y | 0) + dy) === ROAD)) tree({ x, y, r: 1 + R2() * 1.6 }); }
+  if (landPaint) { // the painted woods, thick; nothing growing on clear ground or water; a few trees in the marsh and on the mountains
+    const RL = rng(`${seed}:land`), kept = trees.filter(t => { const v = landAt(t.x, t.y); return !v || v === LAND.woods || v === LAND.hills || (v === LAND.marsh && RL() < 0.25) || (v === LAND.mountains && RL() < 0.35); });
+    trees.length = 0; trees.push(...kept);
+    for (let y = 0; y < rows; y += 2) for (let x = 0; x < cols; x += 2) if (landAt(x, y) === LAND.woods && at(x, y) === FREE && RL() < 0.55) tree({ x: x + RL() * 2, y: y + RL() * 2, r: 1.2 + RL() * 1.4 });
+    for (let y = 0; y < rows; y += 3) for (let x = 0; x < cols; x += 3) if (landAt(x, y) === LAND.marsh && RL() < 0.12) trees.push({ x: x + RL() * 3, y: y + RL() * 3, r: 1 + RL() * 0.8, kind: "willow" });
+  }
   for (const p of ponds) if (p.kind === "oasis") for (let k = 0; k < 12; k++) { const a = R2() * 6.28, d = 1.1 + R2() * 0.6, x = p.x + Math.cos(a) * p.rx * d, y = p.y + Math.sin(a) * p.ry * d;
     if (at(x | 0, y | 0) === FREE || at(x | 0, y | 0) === BANK) trees.push({ x, y, r: 1.2 + R2() * 0.8, kind: "palm" }); }
-  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made, missing, extras, monastery, guilds, climate, land: [...land], ponds, streams, spans, mounds, rocks, cliff, isle, shape: T_shape, hill: castle?.hill ? { x: castle.x + castle.w / 2, y: castle.y + castle.h / 2, r: Math.max(castle.w, castle.h) * 1.6 } : null, places: townPlaces({ squares, castle, wall, river, sea, buildings, ponds, spans, extras, monastery, guilds }) };
+  return { seed: String(seed), size, cols, rows, grid: G, roads, squares, buildings, yards, wall, castle, river, sea, fields, trees, walled, made, missing, extras, monastery, guilds, climate, land: [...land], landPaint, landSig: landPaint ? landPaint.reduce((a, v, i) => (v ? (a * 33 + v * (i + 1)) >>> 0 : a), 5381) : 0, ponds, streams, spans, mounds, rocks, cliff, isle, shape: T_shape, hill: castle?.hill ? { x: castle.x + castle.w / 2, y: castle.y + castle.h / 2, r: Math.max(castle.w, castle.h) * 1.6 } : null, places: townPlaces({ squares, castle, wall, river, sea, buildings, ponds, spans, extras, monastery, guilds }) };
 }
 
 /**
@@ -1136,7 +1158,7 @@ export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, ski
     g.strokeStyle = P.hedge; g.lineWidth = Math.max(1, c * 0.12); g.strokeRect(f.x * c, f.y * c, f.w * c, f.h * c); // a hedge round it
   }
   // the lie of the land: the hills, shaded over the ground and the fields; in the mountains they rise to rock and snow
-  g.save(); g.scale(c, c); paintTownRelief(g, T, R); g.restore();
+  g.save(); g.scale(c, c); paintTownRelief(g, T, R); paintLand(g, T, R); g.restore();
   // gardens (beds in rows) and yards (trodden earth), with a fence round each plot
   for (const y of T.yards) {
     if (!vis(y)) continue;
@@ -1440,12 +1462,12 @@ const CLOTH = ["#7a3a2a", "#3f5a7a", "#5a6a3a", "#8a7a5a", "#6a4a6a", "#a08050",
 const TOWN_RELIEF = new Map();
 /** Draw the town's hills (see townRelief) over the box R, on a context whose units are squares. */
 export function paintTownRelief(g, T, R = { x: 0, y: 0, w: T.cols, h: T.rows }) {
-  if (!T.mounds?.length && !T.hill) return;
+  if (!T.mounds?.length && !T.hill && !T.landPaint) return;
   const st = Math.max(0.5, Math.max(R.w, R.h) / 500), img = townRelief(T, R, st);
   g.save(); g.imageSmoothingEnabled = true; g.drawImage(img, R.x - st / 2, R.y - st / 2, img.width * st, img.height * st); g.restore();
 }
 function townRelief(T, R, st) {
-  const key = `${T.seed}|${T.climate}|${R.x},${R.y},${R.w},${R.h}|${st}`; if (TOWN_RELIEF.has(key)) return TOWN_RELIEF.get(key);
+  const key = `${T.seed}|${T.climate}|${T.landSig ?? 0}|${R.x},${R.y},${R.w},${R.h}|${st}`; if (TOWN_RELIEF.has(key)) return TOWN_RELIEF.get(key);
   const { fbm, ridge } = noiseOf(`${T.seed}:relief`), mtn = T.climate === "mountain", snowy = mtn || T.climate === "snow";
   const hills = [...(T.mounds ?? []), ...(T.hill ? [{ ...T.hill, castle: true }] : [])];
   // how built-up the ground is round each square (the crags fall away to gentle slopes where the town is: houses don't sit on peaks)
@@ -1460,13 +1482,17 @@ function townRelief(T, R, st) {
   const built = (x, y) => { const xi = Math.min(cols - 1, Math.max(0, x)), yi = Math.min(rows - 1, Math.max(0, y)), i0 = Math.floor(xi), j0 = Math.floor(yi), fx = xi - i0, fy = yi - j0;
     const at = (i, j) => D[Math.min(rows - 1, j) * cols + Math.min(cols - 1, i)], d = (at(i0, j0) * (1 - fx) + at(i0 + 1, j0) * fx) * (1 - fy) + (at(i0, j0 + 1) * (1 - fx) + at(i0 + 1, j0 + 1) * fx) * fy;
     const t = Math.min(1, Math.max(0, (d - 2) / 16)); return 1 - t * t * (3 - 2 * t); }; // (1 on the town, easing to 0 eighteen squares out)
-  const H = (x, y) => { let h = fbm(x / 25, y / 25) * 1.5; const tame = mtn ? 1 - 0.9 * built(x, y) : 1;
+  // the hills and mountains painted by hand, softened at their edges
+  const pH = softMask(T.landPaint, cols, rows, 23), pM = softMask(T.landPaint, cols, rows, 24);
+  const H = (x, y) => { let h = fbm(x / 25, y / 25) * 1.5;
+    if (pH) h += pH(x, y) * 5 * (0.7 + 0.6 * fbm(x / 10, y / 10));
+    if (pM) h += pM(x, y) ** 1.5 * 13 * (0.45 + 1.3 * ridge(x / 9, y / 9)); const tame = mtn ? 1 - 0.9 * built(x, y) : 1;
     for (const m of hills) { const r = m.r * (1.25 + 0.5 * (fbm(x / 8 + m.x, y / 8 + m.y) - 0.5)), d = Math.hypot(x - m.x, y - m.y) / r; if (d >= 1) continue; // (a hump, its edge wandering)
       const b = (1 - d * d) ** 2; h += b * m.r * (m.castle ? 0.25 : mtn ? 0.55 * tame * (0.5 + 1.3 * ridge(x / 11 + m.x, y / 11)) : 0.3 * (0.75 + 0.5 * fbm(x / 12, y / 12))); }
     return h; };
-  const rock = (x, y, h, slope) => { if (!mtn) return null;
-    const bare = Math.min(1, Math.max(0, (h - 4) / 5) + Math.max(0, slope - 0.9)), sn = snowy ? Math.min(1, Math.max(0, (h - 10.5 - 1.2 * Math.sin(x * 0.3 + y * 0.2)) / 2.5)) : 0;
-    const open = (1 - built(x, y)) ** 2; // (no bare rock or snow among the houses)
+  const rock = (x, y, h, slope) => { const pm = pM ? pM(x, y) : 0; if (!mtn && pm < 0.25) return null;
+    const bare = Math.min(1, Math.max(0, (h - 4) / 5) + Math.max(0, slope - 0.9)), sn = snowy || pm > 0.6 ? Math.min(1, Math.max(0, (h - (snowy ? 10.5 : 15) - 1.2 * Math.sin(x * 0.3 + y * 0.2)) / 2.5)) : 0; // (painted peaks high enough get snow anywhere)
+    const open = pm > 0.4 ? 1 : (1 - built(x, y)) ** 2; // (no bare rock or snow among the houses, unless painted there)
     if (bare * open <= 0.02) return null; const rk = [128, 124, 112].map((v, q) => v + ([232, 236, 240][q] - v) * sn); return [...rk, Math.round(255 * Math.min(1, bare * open * 1.3))]; };
   const img = reliefImage(H, R.x, R.y, R.w, R.h, st, rock, { strength: 3.2, maxA: 0.75 });
   TOWN_RELIEF.set(key, img); if (TOWN_RELIEF.size > 8) TOWN_RELIEF.delete(TOWN_RELIEF.keys().next().value); return img;

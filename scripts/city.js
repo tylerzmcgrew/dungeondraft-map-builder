@@ -10,7 +10,7 @@
  * Units are squares of 5 feet, as in town.js. makeCity() only plans (no canvas: it runs in tests); paintCity() draws.
  */
 import { hash01, shuffled } from "./layout.js";
-import { noiseOf, reliefImage } from "./relief.js";
+import { noiseOf, reliefImage, softMask, paintLand } from "./relief.js";
 import { tl } from "./text.js";
 
 export const GRAND = { cols: 560, rows: 420 };
@@ -182,7 +182,7 @@ export function makeCity(seed, o = {}, TB = null) {
   // the wards painted by hand first: a cell takes the kind painted over a quarter of it or more
   const painted = new Map(), PAINT = o.paint && o.paint.length === cols * rows ? o.paint : null;
   if (PAINT) for (const i of city) { const b = bbox(cells[i]), n = {}; let all = 0;
-    for (let y = Math.max(0, Math.floor(b.y0)); y < Math.min(rows, b.y1); y += 2) for (let x = Math.max(0, Math.floor(b.x0)); x < Math.min(cols, b.x1); x += 2) if (pipXY(cells[i], x + 0.5, y + 0.5)) { all++; const v = PAINT[y * cols + x]; if (v) n[v] = (n[v] ?? 0) + 1; }
+    for (let y = Math.max(0, Math.floor(b.y0)); y < Math.min(rows, b.y1); y += 2) for (let x = Math.max(0, Math.floor(b.x0)); x < Math.min(cols, b.x1); x += 2) if (pipXY(cells[i], x + 0.5, y + 0.5)) { all++; const v = PAINT[y * cols + x]; if (v && v < 21) n[v] = (n[v] ?? 0) + 1; } // (21 and up: the land, not wards)
     const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0], k = best && WARD_BRUSHES.find(w => w[0] === Number(best[0]));
     if (k && best[1] >= all * 0.25) { painted.set(i, k[1]); kind.set(i, k[1]); } }
   const has = k => [...painted.values()].includes(k);
@@ -546,7 +546,17 @@ export function makeCity(seed, o = {}, TB = null) {
   // a ward's name above its square, castle or temple, so the two names do not sit on each other
   for (const w of wards) if (["market", "castle", "temple"].includes(w.kind)) { w.y -= 22; places.find(p => p.text === w.name).y = w.y; }
   const cityPolys = city.map(i => cells[i]);
-  return { grand: true, seed: String(seed), size: "grand", cols, rows, climate: o.climate ?? "temperate", water, walled,
+  // ---- the land painted by hand (o.paint 21 and up), outside the city: woods, clear ground, hills, mountains, water, marsh ----
+  let landPaint = null;
+  if (PAINT && PAINT.some(v => v >= 21)) { landPaint = new Uint8Array(cols * rows); const bbs = cityPolys.map(bbox);
+    const inCity = (x, y) => cityPolys.some((P, k) => x >= bbs[k].x0 && x <= bbs[k].x1 && y >= bbs[k].y0 && y <= bbs[k].y1 && pipXY(P, x, y));
+    for (let i = 0; i < cols * rows; i++) { const v = PAINT[i]; if (v < 21) continue; const x = (i % cols) + 0.5, y = Math.floor(i / cols) + 0.5;
+      if (wet(x, y) || inCity(x, y) || roadsOut.some(r => r.pts.some(p => Math.abs(p.x - x) < 4 && Math.abs(p.y - y) < 4))) continue; landPaint[i] = v; }
+    const lp = (x, y) => (x >= 0 && y >= 0 && x < cols && y < rows ? landPaint[Math.floor(y) * cols + Math.floor(x)] : 0), RL = rng(`${seed}:land`);
+    const keep = trees.filter(t => { const v = lp(t.x, t.y); return !v || v === 21 || v === 23 || (v === 24 && RL() < 0.35) || (v === 26 && RL() < 0.25); }); trees.length = 0; trees.push(...keep);
+    for (let y = 0; y < rows; y += 3) for (let x = 0; x < cols; x += 3) if (lp(x, y) === 21 && RL() < 0.8) trees.push({ x: x + RL() * 3, y: y + RL() * 3, r: 2 + RL() * 2.5, k: treeK });
+    for (let k = fields.length - 1; k >= 0; k--) { const c = centroid(fields[k].poly), v = lp(c.x, c.y); if (v && v !== 23) fields.splice(k, 1); } } // (no ploughing in painted woods, water, marsh, mountains)
+  return { grand: true, landPaint, landSig: landPaint ? landPaint.reduce((a, v, i) => (v ? (a * 33 + v * (i + 1)) >>> 0 : a), 5381) : 0, seed: String(seed), size: "grand", cols, rows, climate: o.climate ?? "temperate", water, walled,
     sea, river, cityPolys, blocks, plazas, greens, closes, wards, wall: walled ? { segs: wallSegs, towers, gates: gates.map(g => ({ x: g.v.x, y: g.v.y, dir: g.dir, a: Math.atan2(g.v.y - cy, g.v.x - cx) })) } : null,
     roadsOut, fields, trees, places, bridges: bridges.map(({ x, y, a }) => ({ x, y, a })), avenues: avenues.map(P => P.map(v => ({ x: v.x, y: v.y }))),
     houses, props, gardens, cliff: cliff ? { ...cliff } : null, ramp: hiCastle?.ramp ?? null, pools, mounds, oasis, piers, ships, breakwater, quays: quays.map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } })),
@@ -581,21 +591,27 @@ const linePath = (g, P) => { g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.
 function reliefOf(C) {
   const { fbm, ridge } = noiseOf(C.seed);
   const mtn = C.climate === "mountain", hilly = mtn || (C.land ?? []).includes?.("hills") || (C.mounds ?? []).length > 0, cl = C.cliff;
-  const hillAmp = hilly ? 9 : 3;
-  return (x, y) => {
+  const hillAmp = hilly ? 9 : 3, pH = softMask(C.landPaint, C.cols, C.rows, 23, 5), pM = softMask(C.landPaint, C.cols, C.rows, 24, 5); // (and the hills and mountains painted by hand)
+  const H = (x, y) => {
     let h = fbm(x / 70, y / 70) * hillAmp;
+    if (pH) h += pH(x, y) * 10 * (0.7 + 0.6 * fbm(x / 20, y / 20));
+    if (pM) h += pM(x, y) ** 1.5 * 34 * (0.45 + 1.3 * ridge(x / 22, y / 22));
     if (cl) { const d = cl.c - (cl.ux * x + cl.uy * y); // how far up onto the high ground (negative: below the cliff)
       if (d > 0) { const rise = Math.min(1, d / (mtn ? 25 : 40)); h += 6 + rise * (mtn ? 18 : 8) * (0.5 + 1.2 * ridge(x / 55, y / 55)) + (mtn ? d * 0.18 : 0); } }
     return h;
   };
+  H.pM = pM; return H;
 }
 const RELIEF = new Map(); // (a city's shading is drawn once and kept, so a redraw costs nothing)
 function paintRelief(g, C, P) {
-  const key = `${C.seed}|${C.climate}|${C.cols}x${C.rows}|${C.cliff ? C.cliff.c.toFixed(1) : ""}`;
+  const key = `${C.seed}|${C.climate}|${C.cols}x${C.rows}|${C.cliff ? C.cliff.c.toFixed(1) : ""}|${C.landSig ?? 0}`;
   let img = RELIEF.get(key);
   if (!img) {
     const H = reliefOf(C), mtn = C.climate === "mountain", cl = C.cliff;
-    const rock = (x, y, h) => { const dd = cl ? cl.c - (cl.ux * x + cl.uy * y) : -1; if (!(mtn && dd > 0)) return null; // bare mountain above the cliff: pine slopes, rock, snow on the far heights
+    const rock = (x, y, h) => { const pm = H.pM ? H.pM(x, y) : 0;
+      if (pm > 0.25) { const t = Math.min(1, (pm - 0.25) * 2.5), sn = Math.min(1, Math.max(0, (h - (mtn || C.climate === "snow" ? 26 : 34)) / 6)); // (mountains painted by hand: rock, snow on the tops)
+        return [118, 122, 96].map((v, q) => v + ([136, 132, 120][q] - v) * t).map((v, q) => v + ([228, 233, 238][q] - v) * sn).concat(Math.round(255 * Math.min(1, t * 1.5))); }
+      const dd = cl ? cl.c - (cl.ux * x + cl.uy * y) : -1; if (!(mtn && dd > 0)) return null; // bare mountain above the cliff: pine slopes, rock, snow on the far heights
       const t = Math.min(1, Math.max(0, (h - 16) / 22)), sn = Math.min(1, Math.max(0, (h - 36 - 4 * Math.sin(x * 0.07 + y * 0.05)) / 7)) * Math.min(1, Math.max(0, (dd - 35) / 20));
       const lo = [98, 116, 76], hi = [138, 134, 122]; return lo.map((v, q) => v + (hi[q] - v) * t).map((v, q) => v + ([228, 233, 238][q] - v) * sn); };
     img = reliefImage(H, 0, 0, C.cols, C.rows, 2, rock, { strength: 4.5, maxA: 0.8 }); RELIEF.set(key, img); if (RELIEF.size > 6) RELIEF.delete(RELIEF.keys().next().value);
@@ -628,7 +644,7 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   for (const f of C.fields) { const cr = P.crops[f.crop]; polyPath(g, f.poly); g.fillStyle = cr[0]; g.fill(); g.strokeStyle = cr[1]; g.lineWidth = 0.5; g.save(); g.clip();
     const c = centroid(f.poly), d = longWay(f.poly); g.beginPath(); for (let t = -80; t < 80; t += 2.2) { g.moveTo(c.x + d.x * -120 - d.y * t, c.y + d.y * -120 + d.x * t); g.lineTo(c.x + d.x * 120 - d.y * t, c.y + d.y * 120 + d.x * t); } g.stroke(); g.restore();
     polyPath(g, f.poly); g.strokeStyle = P.hedge; g.lineWidth = 0.7; g.stroke(); }
-  paintRelief(g, C, P); // the lie of the land: hills shaded over the ground and the fields, the mountains above the cliff
+  paintRelief(g, C, P); paintLand(g, C); // the lie of the land: hills shaded over the ground and the fields, the mountains above the cliff
   const blue = P.snow ? "#9fbccb" : "#3f6a80";
   if (C.sea) { const s = C.sea, fy = s.side > 0 ? C.rows + 5 : -5; g.beginPath(); s.pts.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.lineTo(C.cols + 5, fy); g.lineTo(-5, fy); g.closePath();
     g.fillStyle = blue; g.fill(); g.strokeStyle = "#d9c896"; g.lineWidth = 2.5; linePath(g, s.pts); g.stroke(); }
