@@ -1555,7 +1555,9 @@
         "waterSub": "a pond or a lake, no houses",
         "marsh": "Marsh",
         "marshSub": "wet ground, pools and reeds, no houses"
-      }
+      },
+      "GroundHeight": "Tokens follow the ground",
+      "GroundHeightHint": "The scene keeps the height of the land: a token walking up a hill, a mountain or the high ground rises with it (its elevation), and comes down again. The town itself is at 0. Tokens flying above the ground, or on an upper floor, are left alone."
     },
     "Ward": {
       "castle": {

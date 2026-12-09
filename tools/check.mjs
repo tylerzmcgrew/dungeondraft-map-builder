@@ -8,7 +8,7 @@
  * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
  */
 import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TYPES } from "../scripts/layout.js";
-import { makeTown, townBuildingLayouts, townDefaults, townWalls, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
+import { makeTown, townBuildingLayouts, townDefaults, townWalls, groundOf, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
 import { makeCity } from "../scripts/city.js";
 import { RECIPES } from "../scripts/recipes.js";
 
@@ -160,6 +160,14 @@ if (!only || only === "towns" || only === "land") {
   }
   limit("towns with painted land: errors", errs, 0); limit("houses standing in painted water", wetHouses, 0); limit("painted woods with no trees", bareWoods, 0);
   limit("grand cities with painted land: errors", cityErrs, 0); limit("grand cities that lost the land painted", noLand, 0);
+  // the height of the ground, for tokens: the town at 0, hills round it
+  let gErrs = 0, raised = 0, flatMtn = 0;
+  for (let i = 0; i < 12; i++) for (const climate of ["mountain", "temperate"]) try {
+    const T = makeTown(`ground-${i}`, { size: ["village", "town", "city"][i % 3], climate, land: ["hills"] }), G = groundOf(T);
+    for (const b of T.buildings) if (G.ft[(b.y + (b.h >> 1)) * G.w + b.x + (b.w >> 1)] > 0) raised++;
+    if (climate === "mountain" && Math.max(...G.ft) < 20) flatMtn++;
+  } catch (e) { gErrs++; if (gErrs === 1) console.log(`  error (ground ${i}): ${e.message}`); }
+  limit("ground heights: errors", gErrs, 0); limit("buildings off the ground (not at 0)", raised, 0); limit("mountain towns with no heights round them", flatMtn, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");

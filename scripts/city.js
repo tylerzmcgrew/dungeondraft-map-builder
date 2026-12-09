@@ -602,6 +602,9 @@ function reliefOf(C) {
   };
   H.pM = pM; return H;
 }
+/** The height of a grand city's land at (x, y), in squares (see reliefOf). */
+const CITY_HEIGHT = new WeakMap();
+export function cityHeight(C) { if (!CITY_HEIGHT.has(C)) CITY_HEIGHT.set(C, reliefOf(C)); return CITY_HEIGHT.get(C); }
 const RELIEF = new Map(); // (a city's shading is drawn once and kept, so a redraw costs nothing)
 function paintRelief(g, C, P) {
   const key = `${C.seed}|${C.climate}|${C.cols}x${C.rows}|${C.cliff ? C.cliff.c.toFixed(1) : ""}|${C.landSig ?? 0}`;

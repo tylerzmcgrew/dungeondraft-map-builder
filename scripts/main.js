@@ -5,7 +5,7 @@ import { makePlan, buildLayout, rollDoors } from "./layout.js";
 import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
-import { bakeTown, townWalls } from "./town.js";
+import { bakeTown, townWalls, groundOf } from "./town.js";
 import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly } from "./ship.js";
 import { t as loc } from "./text.js";
 import { localizeTables } from "./i18n.js";
@@ -286,7 +286,7 @@ async function buildScene(S, quiet = false, target = null) {
  * 5 feet, every building with its outside walls and closed doors, and the town wall). The buildings that were built with their rooms
  * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
  */
-async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], night = false, market = false }) {
+async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], night = false, market = false, ground = true }) {
   SHIP_OPTS = null;
   const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
@@ -312,6 +312,10 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
     await a.uploadTo(path, await canvasToBlob(part, "image/webp", 0.9), "image/webp");
     tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -2000, flags: { [MOD]: { part: "town" } } }); // (under the floors of the buildings built in place)
   }
+  // the height of the land, for tokens to follow (see groundAt)
+  if (ground) try { const step = Math.max(1, Math.ceil(Math.max(R.w, R.h) / 400)), G = groundOf(T, R, step);
+    if (G.ft.some(v => v > 0)) await scene.update({ [`flags.${MOD}.ground`]: { px: step * c, w: G.w, h: G.h, ft: bytesToB64(new Uint8Array(G.ft.buffer)) } });
+  } catch (e) { console.warn("Map Builder: could not keep the height of the land", e); }
   // the town picture is on every level (at ground height), so the street and the other roofs show below an upper floor too
   await scene.createEmbeddedDocuments("Tile", tiles.map(d => (ids.length ? { ...d, levels: ids, elevation: 0 } : d)));
   if (full) {
@@ -800,6 +804,32 @@ Hooks.on("updateToken", (doc, changes, options, userId) => {
   if (!game.users.activeGM?.isSelf || !foundry.utils.hasProperty(changes, "level") || !doc.parent?.regions?.some(r => r.flags?.[MOD]?.part === "ship-deck")) return; // (the GM's client does it, whoever moved)
   setTimeout(() => boardShip(doc).catch(e => console.warn("Map Builder: could not put the token aboard", e)), 2500); // (once the ladder has set it down)
 });
+
+/**
+ * The ground's height in a town scene (its flags: { px: pixels a sample, w, h, ft: the feet, Int16, base64 }): tokens on the ground rise and
+ * fall with it as they move. A token is on the ground when it stood at the ground's height before the move; one flying, or on an upper
+ * floor (a level above 0), is left alone. Done by the GM's client, whoever moved.
+ */
+const bytesToB64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const GROUNDS = new Map();
+function groundAt(scene, x, y) {
+  const G = scene?.flags?.[MOD]?.ground; if (!G?.ft) return null;
+  let c = GROUNDS.get(scene.id); if (c?.src !== G.ft) { const b = atob(G.ft), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); c = { src: G.ft, ft: new Int16Array(u.buffer) }; GROUNDS.set(scene.id, c); }
+  const i = Math.floor(x / G.px), j = Math.floor(y / G.px); if (i < 0 || j < 0 || i >= G.w || j >= G.h) return 0;
+  return c.ft[j * G.w + i];
+}
+const onGroundFloor = doc => { const lvl = doc.level?.id ?? doc.level, L = lvl ? doc.parent?.levels?.get?.(lvl) : null; return !L || (L.elevation?.bottom ?? 0) <= 0; };
+const tokenCentre = (doc, at = doc) => { const g = doc.parent.grid.size; return [(at.x ?? doc.x) + doc.width * g / 2, (at.y ?? doc.y) + doc.height * g / 2]; };
+Hooks.on("preUpdateToken", (doc, changes, options) => { if (("x" in changes || "y" in changes) && doc.parent?.flags?.[MOD]?.ground) options.ddmbFrom = { x: doc.x, y: doc.y, e: doc.elevation }; });
+Hooks.on("updateToken", (doc, changes, options) => {
+  const from = options.ddmbFrom; if (!from || !game.users.activeGM?.isSelf || "elevation" in changes || !onGroundFloor(doc)) return;
+  const was = groundAt(doc.parent, ...tokenCentre(doc, from)); if (was === null || Math.abs(from.e - was) > 1) return; // (flying, or put up there by hand)
+  const to = { x: changes.x ?? doc.x, y: changes.y ?? doc.y }, now = groundAt(doc.parent, ...tokenCentre(doc, to)); if (now === null || now === from.e) return; // (in v14 the document can still hold where it was: the move is in changes)
+  let tries = 0; const settle = () => { if ((doc.x !== to.x || doc.y !== to.y) && ++tries < 150) { setTimeout(settle, 100); return; } // (once it has got there, a long walk taking a while)
+    if (doc.elevation !== now) doc.update({ elevation: now }, { ddmbGround: true }).catch(e => console.warn("Map Builder: could not set the token on the ground", e)); };
+  setTimeout(settle, 50);
+});
+Hooks.on("createToken", doc => { if (!game.users.activeGM?.isSelf || doc.elevation || !onGroundFloor(doc)) return; const h = groundAt(doc.parent, ...tokenCentre(doc)); if (h) doc.update({ elevation: h }, { ddmbGround: true }).catch(() => {}); });
 
 Hooks.once("i18nInit", localizeTables); // the names in the tables (kinds of room, building, ward...) in the language of this world
 

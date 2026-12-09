@@ -11,7 +11,7 @@
  */
 import { makePlan, buildLayout, hash01, shuffled } from "./layout.js";
 import { RECIPE_RESET } from "./recipes.js";
-import { makeCity, paintCity, cityWalls, GRAND } from "./city.js";
+import { makeCity, paintCity, cityWalls, cityHeight, GRAND } from "./city.js";
 import { tl } from "./text.js";
 import { pointInPoly } from "./geom.js";
 import { noiseOf, reliefImage, softMask, paintLand } from "./relief.js";
@@ -1466,8 +1466,13 @@ export function paintTownRelief(g, T, R = { x: 0, y: 0, w: T.cols, h: T.rows }) 
   const st = Math.max(0.5, Math.max(R.w, R.h) / 500), img = townRelief(T, R, st);
   g.save(); g.imageSmoothingEnabled = true; g.drawImage(img, R.x - st / 2, R.y - st / 2, img.width * st, img.height * st); g.restore();
 }
-function townRelief(T, R, st) {
-  const key = `${T.seed}|${T.climate}|${T.landSig ?? 0}|${R.x},${R.y},${R.w},${R.h}|${st}`; if (TOWN_RELIEF.has(key)) return TOWN_RELIEF.get(key);
+/**
+ * The lie of a town's land: { H(x, y) (a height, in squares), pM (the mountains painted, 0..1, or null), built (x, y) (1 on the town, 0
+ * well out in the country), mtn, snowy }. Kept for each town, as working it out takes a moment.
+ */
+const TOWN_HEIGHT = new WeakMap();
+function townHeight(T) {
+  if (TOWN_HEIGHT.has(T)) return TOWN_HEIGHT.get(T);
   const { fbm, ridge } = noiseOf(`${T.seed}:relief`), mtn = T.climate === "mountain", snowy = mtn || T.climate === "snow";
   const hills = [...(T.mounds ?? []), ...(T.hill ? [{ ...T.hill, castle: true }] : [])];
   // how built-up the ground is round each square (the crags fall away to gentle slopes where the town is: houses don't sit on peaks)
@@ -1490,6 +1495,29 @@ function townRelief(T, R, st) {
     for (const m of hills) { const r = m.r * (1.25 + 0.5 * (fbm(x / 8 + m.x, y / 8 + m.y) - 0.5)), d = Math.hypot(x - m.x, y - m.y) / r; if (d >= 1) continue; // (a hump, its edge wandering)
       const b = (1 - d * d) ** 2; h += b * m.r * (m.castle ? 0.25 : mtn ? 0.55 * tame * (0.5 + 1.3 * ridge(x / 11 + m.x, y / 11)) : 0.3 * (0.75 + 0.5 * fbm(x / 12, y / 12))); }
     return h; };
+  const out = { H, pM, built, mtn, snowy }; TOWN_HEIGHT.set(T, out); return out;
+}
+
+/**
+ * The height of the ground (for tokens): one number of feet for each square of the box R of a town or grand city, every `step` squares.
+ * The town itself stands at 0; the hills, mountains and high ground round it rise from there.
+ */
+export function groundOf(T, R = { x: 0, y: 0, w: T.cols, h: T.rows }, step = 1) {
+  const w = Math.ceil(R.w / step), h = Math.ceil(R.h / step), ft = new Int16Array(w * h);
+  let H, flat;
+  if (T.grand) { H = cityHeight(T); const P = T.cityPolys ?? [], bb = P.map(Q => Q.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }));
+    const inCity = (x, y) => P.some((Q, k) => x >= bb[k].x0 && x <= bb[k].x1 && y >= bb[k].y0 && y <= bb[k].y1 && pointInPoly(Q, x, y));
+    const hs = []; for (let y = 0; y < T.rows; y += 6) for (let x = 0; x < T.cols; x += 6) if (inCity(x, y)) hs.push(H(x, y)); hs.sort((a, b) => a - b); const h0 = hs[hs.length >> 1] ?? 0;
+    flat = (x, y) => (inCity(x, y) ? 0 : H(x, y) - h0); }
+  else { const L = townHeight(T); H = L.H; const hs = []; for (let i = 0; i < T.cols * T.rows; i += 7) if (T.grid[i] === HOUSE || T.grid[i] === ROAD) hs.push(H(i % T.cols + 0.5, Math.floor(i / T.cols) + 0.5)); hs.sort((a, b) => a - b);
+    const h0 = hs[hs.length >> 1] ?? 0; flat = (x, y) => (H(x, y) - h0) * (1 - L.built(x, y)); } // (the town at 0, easing up into the country)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = R.x + (i + 0.5) * step, y = R.y + (j + 0.5) * step; ft[j * w + i] = Math.max(0, Math.round(flat(x, y) * 5)); }
+  return { step, w, h, ft };
+}
+
+function townRelief(T, R, st) {
+  const key = `${T.seed}|${T.climate}|${T.landSig ?? 0}|${R.x},${R.y},${R.w},${R.h}|${st}`; if (TOWN_RELIEF.has(key)) return TOWN_RELIEF.get(key);
+  const { H, pM, built, mtn, snowy } = townHeight(T);
   const rock = (x, y, h, slope) => { const pm = pM ? pM(x, y) : 0; if (!mtn && pm < 0.25) return null;
     const bare = Math.min(1, Math.max(0, (h - 4) / 5) + Math.max(0, slope - 0.9)), sn = snowy || pm > 0.6 ? Math.min(1, Math.max(0, (h - (snowy ? 10.5 : 15) - 1.2 * Math.sin(x * 0.3 + y * 0.2)) / 2.5)) : 0; // (painted peaks high enough get snow anywhere)
     const open = pm > 0.4 ? 1 : (1 - built(x, y)) ** 2; // (no bare rock or snow among the houses, unless painted there)

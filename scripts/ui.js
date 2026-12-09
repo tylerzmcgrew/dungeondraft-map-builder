@@ -1446,7 +1446,7 @@ export function mountBuilder(root, ctx) {
   const paintUnpack = (str, n) => { if (!str) return null; const a = new Uint8Array(n); let i = 0; for (const r of str.split(",")) { const [v, k] = r.split(":").map(Number); a.fill(v, i, Math.min(n, i + k)); i += k; } return a; };
   const LAND_UI = LAND_BRUSHES.map(([v, k, col]) => [v, loc(`Ui.Land.${k}`), loc(`Ui.Land.${k}Sub`), col]); // (the land: woods, hills, water...)
   const TOWN_BRUSHES = [[1, loc("Ui.Market"), loc("Ui.ACobbledSquare"), "#c9c3b4"], [2, loc("Ui.RichQuarter"), loc("Ui.ManorsBigHousesRoomBetween"), "#e8c35a"], [3, loc("Ui.PoorQuarter"), loc("Ui.SmallHousesInTightRows"), "#b06a3c"], [4, loc("Ui.Park"), loc("Ui.LawnAndTreesNoHouses"), "#8fd060"], [0, loc("Ui.RubOut"), null, null]];
-  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, streets: t.streets, crowd: t.crowd, night: !!t.night, market: !!t.market, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
+  const townSave = () => { const t = S.town; if (t) store.set("town", JSON.stringify({ size: t.size, walls: t.walls, water: t.water, shape: t.shape, climate: t.climate, land: t.land, must: t.must, labels: t.labels, seed: t.seed, look: t.look, picked: [...t.picked], part: t.part, name: t.name, streets: t.streets, crowd: t.crowd, night: !!t.night, market: !!t.market, ground: t.ground !== false, paint: t.paint ? { size: t.size, cols: TOWN_SIZES[t.size].cols, runs: paintPack(t.paint) } : null })); };
   // your own building types (made by hand, or by an AI in a theme): they can be put in a town as well
   const townKits = () => { const out = new Map();
     try { for (const st of JSON.parse(localStorage.getItem("ddmb.starts") ?? "[]")) if (st.kit?.id) out.set(st.kit.id, st.kit.name ?? st.name ?? st.kit.id); } catch (e) { /* ignore */ }
@@ -1459,7 +1459,7 @@ export function mountBuilder(root, ctx) {
     const o = townLoad() ?? {};
     const size = o.size ?? "village", Z = TOWN_SIZES[size] ?? TOWN_SIZES.village;
     S.town = { size, walls: o.walls ?? "auto", water: o.water ?? "none", shape: o.shape ?? "auto", climate: o.climate ?? "temperate", land: o.land ?? [], must: o.must ?? null, labels: o.labels ?? true, seed: o.seed ?? randomSeed(), look: o.look ?? "t:tavern", picked: new Set(o.picked ?? []), part: o.part ?? null, name: o.name ?? "", mode: "pick", T: null, drag: null,
-      paint: o.paint?.size === size && o.paint.cols === Z.cols ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6, streets: o.streets ?? "mixed", crowd: o.crowd ?? "usual", night: !!o.night, market: !!o.market };
+      paint: o.paint?.size === size && o.paint.cols === Z.cols ? paintUnpack(o.paint.runs, Z.cols * Z.rows) : null, brush: 2, brushR: 6, streets: o.streets ?? "mixed", crowd: o.crowd ?? "usual", night: !!o.night, ground: o.ground !== false, market: !!o.market };
     townMake(); drawLeft(); draw();
   }
   function townClose() { S.town = null; drawLeft(); draw(); }
@@ -1612,12 +1612,12 @@ export function mountBuilder(root, ctx) {
       } finally { Object.assign(S, keep); S.town = town; }
     };
     if (full) {
-      const h = await ctx.buildTown?.({ T, name: loc("Ui.XAt", { name, w: R.w, h: R.h, x: R.x, y: R.y }), R, links: [], cellPx: S.cellPx, full, inPlace: list.map(b => b.id), night: !!t.night, market: !!t.market });
+      const h = await ctx.buildTown?.({ T, name: loc("Ui.XAt", { name, w: R.w, h: R.h, x: R.x, y: R.y }), R, links: [], cellPx: S.cellPx, full, inPlace: list.map(b => b.id), night: !!t.night, market: !!t.market, ground: t.ground !== false });
       if (h?.place) { await each(async b => { try { await h.place(S, b); } catch (e) { console.error(e); notify(loc("Ui.CouldNotBeBuiltIn", { label: b.label, n: b.id + 1, message: e.message }), true); } }); await h.finish(); }
     } else {
       const links = [];
       if (list.length) await each(async b => { await ctx.build(S); links.push({ id: b.id, name: S.name, label: T.places?.find(p => p.id === b.id)?.text ?? `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 }); });
-      await ctx.buildTown?.({ T, name, R, links, cellPx: S.cellPx, full, night: !!t.night, market: !!t.market });
+      await ctx.buildTown?.({ T, name, R, links, cellPx: S.cellPx, full, night: !!t.night, market: !!t.market, ground: t.ground !== false });
     }
     drawLeft(); draw();
   }
@@ -1779,7 +1779,8 @@ export function mountBuilder(root, ctx) {
         S.userPresets.length ? el("optgroup", { label: loc("Ui.MyThemes") }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)) : null,
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.HowTheMapLooks")),
         el("label", { class: "ddmb-check", title: loc("Ui.MarketDayHint") }, el("input", { type: "checkbox", checked: !!t.market, onchange: e => { t.market = e.target.checked; townSave(); draw(); } }), ` ${loc("Ui.MarketDay")}`),
-        el("label", { class: "ddmb-check", title: loc("Ui.NightHint") }, el("input", { type: "checkbox", checked: !!t.night, onchange: e => { t.night = e.target.checked; townSave(); draw(); } }), ` ${loc("Ui.Night")}`)),
+        el("label", { class: "ddmb-check", title: loc("Ui.NightHint") }, el("input", { type: "checkbox", checked: !!t.night, onchange: e => { t.night = e.target.checked; townSave(); draw(); } }), ` ${loc("Ui.Night")}`),
+        el("label", { class: "ddmb-check", title: loc("Ui.GroundHeightHint") }, el("input", { type: "checkbox", checked: t.ground !== false, onchange: e => { t.ground = e.target.checked; townSave(); } }), ` ${loc("Ui.GroundHeight")}`)),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.TheWholeTownFromAbove")),
         el("div", { class: "ddmb-hint ddmb-townhint" }, picked.length ? loc(picked.length === 1 ? "Ui.WholeTownPickedOne" : "Ui.WholeTownPickedMany", { n: picked.length }) : loc("Ui.OneSceneOfTheWhole")),
         el("button", { type: "button", class: "wz-big", onclick: () => townBuild(false) }, el("i", { class: "fa-solid fa-map" }), ` ${loc("Ui.BuildTheTownMap")}`)),
