@@ -1,6 +1,6 @@
 # Dungeondraft Map Builder
 
-**Version 0.43.0** · Foundry VTT V14
+**Version 0.44.0** · Foundry VTT V14
 
 A Foundry VTT module that builds dungeons, caves and buildings for you: the layout, floors, walls, doors, stairs, furniture, lights and roof, using the module's own art and your Dungeondraft asset packs. A building with several floors and basements becomes one scene with Foundry's own Scene Levels.
 

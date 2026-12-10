@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.44.0 (2026-12-09)
 - **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.
 - **Ready for battle** (the ship's Size step, or Advanced): the ship becomes a vehicle (D&D 5e) with an armour class, hull points, a damage threshold and its speed under sail, and its weapons with their attacks: the guns standing on its decks (a galleon's 18 cannons, a carrack's 4), or on a cog a ballista on each castle. Put the wheel token in the combat tracker and the ship takes its turn; attacks on the ship target the wheel. A hit below the damage threshold does nothing (the ship shrugs it off). Our own numbers, written for this module.
 - A ship's deck is one tile, not one per room, and it is left unlocked: it is the handle the ship is moved by. The sails are locked, so a click on the deck never picks them up.
