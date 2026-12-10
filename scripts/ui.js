@@ -1315,6 +1315,8 @@ export function mountBuilder(root, ctx) {
         S.opts.roof ? el("label", { class: "ddmb-check", title: loc("Ui.AChimneyOnTheRoof") }, el("input", { type: "checkbox", checked: S.opts.chimneys !== false, onchange: e => { S.opts.chimneys = e.target.checked; save(); } }), ` ${loc("Ui.ChimneysOverFireplaces")}`) : null,
         adv && ((S.opts.floors ?? 1) > 1 || (S.opts.basements ?? 0) > 0 || S.opts.roof) ? el("label", { class: "ddmb-inline", title: loc("Ui.OffRecommendedOneSceneWith") }, el("input", { type: "checkbox", checked: !!S.opts.separateScenes, onchange: e => { S.opts.separateScenes = e.target.checked; } }), ` ${loc("Ui.OneScenePerLevel")}`) : null),
       el("label", { class: "ddmb-inline", title: loc("Ui.NeedsBaileywikiMassEditLinks") }, el("input", { type: "checkbox", checked: S.opts.linkBuilding !== false, onchange: e => { S.opts.linkBuilding = e.target.checked; } }), ` ${loc("Ui.LinkTheBuildingAndAdd")}`),
+      S.opts.layout === "ship" ? el("label", { class: "ddmb-inline", title: loc("Ui.ShipHelmHint") }, el("input", { type: "checkbox", checked: S.opts.shipHelm !== false, onchange: e => { S.opts.shipHelm = e.target.checked; } }), ` ${loc("Ui.ShipHelm")}`) : null,
+      S.opts.layout === "ship" ? el("label", { class: "ddmb-inline", title: loc("Ui.ShipCombatHint") }, el("input", { type: "checkbox", checked: !!S.opts.shipCombat, onchange: e => { S.opts.shipCombat = e.target.checked; regenerate(true); draw(); } }), ` ${loc("Ui.ShipCombat")}`) : null,
       levelPanel(),
 
   ];
@@ -1939,13 +1941,18 @@ export function mountBuilder(root, ctx) {
         ] : el("div", { class: "wz-empty" }, loc("Ui.ChooseAStartingPointFrom"))))
     ];
   };
+  /** a ship's own choices: its wheel steers it, and it is fitted out for battle */
+  const shipChecks = cls => el("div", { class: "wz-group" },
+    el("label", { class: cls, title: loc("Ui.ShipHelmHint") }, el("input", { type: "checkbox", checked: S.opts.shipHelm !== false, onchange: e => { S.opts.shipHelm = e.target.checked; save(); } }), ` ${loc("Ui.ShipHelm")}`),
+    el("label", { class: cls, title: loc("Ui.ShipCombatHint") }, el("input", { type: "checkbox", checked: !!S.opts.shipCombat, onchange: e => { S.opts.shipCombat = e.target.checked; save(); regenerate(true); drawLeft(); } }), ` ${loc("Ui.ShipCombat")}`));
   const stepSize = () => {
     const lay = S.opts.layout, building = lay === "house" || lay === "building", under = S.opts.basements ?? 0;
     if (lay === "ship") { // a ship's size is its kind: the decks come with it
       const ships = RECIPES.filter(r => r.opts?.layout === "ship");
       return [wzHead(loc("Ui.SizeAndLevels")), wzSub(loc("Ui.ShipSize")), levelTabs(),
         el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.Ship")),
-          el("div", { class: "wz-tiles" }, ...ships.map(r => tile(r.name, loc("Ui.ShipDecks", { n: (r.opts.floors ?? 1) + (r.opts.basements ?? 0) }), S.opts.ship === r.opts.ship, async () => { if (S.opts.ship !== r.opts.ship) await applyRecipe(r); drawLeft(); }, r.icon))))];
+          el("div", { class: "wz-tiles" }, ...ships.map(r => tile(r.name, loc("Ui.ShipDecks", { n: (r.opts.floors ?? 1) + (r.opts.basements ?? 0) }), S.opts.ship === r.opts.ship, async () => { if (S.opts.ship !== r.opts.ship) await applyRecipe(r); drawLeft(); }, r.icon)))),
+        shipChecks("wz-check")];
     }
     return [
       wzHead(loc("Ui.SizeAndLevels")),

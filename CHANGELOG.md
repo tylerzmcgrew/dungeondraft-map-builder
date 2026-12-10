@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+- **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.
+- **Ready for battle** (the ship's Size step, or Advanced): the ship becomes a vehicle (D&D 5e) with an armour class, hull points, a damage threshold and its speed under sail, and its weapons with their attacks: the guns standing on its decks (a galleon's 18 cannons, a carrack's 4), or on a cog a ballista on each castle. Put the wheel token in the combat tracker and the ship takes its turn; attacks on the ship target the wheel. A hit below the damage threshold does nothing (the ship shrugs it off). Our own numbers, written for this module.
+- A ship's deck is one tile, not one per room, and it is left unlocked: it is the handle the ship is moved by. The sails are locked, so a click on the deck never picks them up.
+- Ships look more like ships:
+  - The hull has no corners: full shoulders at the bow running in to the stem, the stern drawn in round the quarters to a transom narrower than the beam. A longship is pointed at both ends, a quarter of its length each.
+  - Outside the rail: the hull's sides with their wales, the channels at each mast where the shrouds come down, the anchors catted at the bow, the rudder, three stern lanterns on a carrack or galleon, and a galleon's beakhead with its figurehead. A longship has its shields along both sides and its carved stem and stern, and the steering oar on the starboard quarter.
+  - Sails: on each square-rigged mast the course with the topsail above it, all braced round to the same wind; a lateen sail on the mizzen of a carrack or galleon; a spritsail under the bowsprit; fighting tops; a pennant streaming from the main.
+  - Guns stand in pairs, a gun to port and its twin to starboard (before, a gangway or a hatch on one side left the two sides uneven). A longship's sea chests are paired the same way.
+  - A carrack and a galleon carry the ship's boat in the waist, on the centre line between the masts.
+  - New art of our own: the ship's boat, a ballista, and the ship's wheel token.
+- From the quarterdeck and forecastle you see the main deck below between them (before, only the water showed).
+- Fixed: on a ship, a ladder or mast at the curve of the hull could be left out (the galleon's forecastle ladder was missing), and the galleon's forecastle ladder stood on the foremast.
+- `tools/check.mjs` checks that no ladder stands on a mast, that the boat is clear of masts and hatches, that every gun has its twin, and that an armed cog has its ballista.
+
 ## 0.43.0 (2026-12-09)
 - **Ships**: four new starting points, Longship, Cog, Carrack and Galleon, laid out like the real ships. Each deck is a level of one scene, named as a deck (the quarterdeck and forecastle, the main deck, the gun deck, the hold), and the ship lies on open water.
   - **Longship**: one open deck, the rowers' sea chests along both sides, the mast amidships.

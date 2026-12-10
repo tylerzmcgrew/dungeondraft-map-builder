@@ -74,7 +74,9 @@ export const ROLES = {
   helm: { name: "Ship's wheels", words: ["ship wheel", "ships wheel", "ship's wheel", "steeringwheel"] },
   capstan: { name: "Capstans", words: ["capstan"] },
   grating: { name: "Hatch gratings", words: ["hatch grating", "cargo hatch", "cargo hold hatch"] },
-  rope: { name: "Rope coils", words: ["rope coil"] }
+  rope: { name: "Rope coils", words: ["rope coil"] },
+  boat: { name: "Ship's boats", words: ["ship's boat", "ships boat", "rowboat", "row boat", "dinghy"], not: ["wreck", "broken"] },
+  ballista: { name: "Ballistae", words: ["ballista"], not: ["bolt", "ammo"] }
 };
 
 /** Things you walk up to: nothing tall may be put in front of them. */
@@ -116,7 +118,7 @@ function board(r, blocked, R, emit, opts = {}) {
     /** put an object (iw x ih before turning) at a centre; returns false if it does not fit */
     put(role, cx, cy, iw, ih, rot = 0, o = {}) {
       const square = rot % 90 === 0, sw = !square ? (iw + ih) / 2 * (o.shrink ?? 1) : (rot % 180 === 0 ? iw : ih) * (o.shrink ?? 1), sh = !square ? sw : (rot % 180 === 0 ? ih : iw) * (o.shrink ?? 1);
-      if (!o.free && !b.fits(cx, cy, sw, sh, LOW.has(role))) return false;
+      if (!o.free && !b.fits(cx, cy, sw, sh, LOW.has(role) || o.overClear)) return false; // (overClear: up out of the way, as a boat on its skids, so a walkway may pass under it)
       // a thing lying at any angle sticks out further than its tidy box: keep its drawn corners off the walls
       if (!o.free && !square && !LOW.has(role)) { const hd = Math.hypot(iw, ih) / 2 * 0.92 + 0.03; if (cx - hd < r.x || cx + hd > r.x + r.w || cy - hd < r.y || cy + hd > r.y + r.h) return false; }
       if (!o.free) placed.push({ x0: cx - sw / 2, y0: cy - sh / 2, x1: cx + sw / 2, y1: cy + sh / 2, low: LOW.has(role) || role === "tabletop" });
@@ -248,7 +250,7 @@ function board(r, blocked, R, emit, opts = {}) {
 // ---- a ship's decks (see ship.js): the masts and ladders stand where the ship puts them, the same on every deck they pass ----
 /** the masts and the ladders of this deck that stand in this room, before anything else is put in it */
 function shipFixtures(b) {
-  const fx = b.opts?.ship, r = b.r; if (!fx) return;
+  const fx = b.opts?.ship, r = b.opts?.shipRoom ?? b.r; if (!fx) return; // (the whole room: in a room on the curve of the hull the board is only the biggest rectangle inside it, and a ladder may stand outside that)
   const inR = (x, y) => x > r.x - 0.01 && x < r.x + r.w + 0.01 && y > r.y - 0.01 && y < r.y + r.h + 0.01;
   for (const l of fx.ladders) {
     const cx = Math.floor(l.x) + 0.5, cy = Math.floor(l.y) + 0.5; if (!inR(cx, cy)) continue;
@@ -266,23 +268,42 @@ const hatchAndCapstan = (b, m, d) => {
   putFirst(b, "grating", 2, 2, 0, [...xs, 5, -5, 6, -6, 7, 8].flatMap(k => ys.map(dy => [mx - d - k, cy + dy])));
   putFirst(b, "capstan", 1.4, 1.4, 0, [...xs, 5, -5].flatMap(k => [0, 1, -1, 1.5, -1.5].flatMap(dy => [[mx + d + k, cy + dy], [mx - d - 2.5 - k, cy + dy]])));
 };
-/** guns along both sides, run out through their ports (their muzzles to the bulwark) */
-const broadside = (b, every = 2.6, o = {}) => { for (const s of ["N", "S"]) b.along(s, "cannon", 0.9, 1.8, { gap: every - 0.9, from: o.from ?? 1, to: o.to ?? 1, max: o.max }); };
+/** guns along both sides, run out through their ports (their muzzles to the bulwark), in pairs: a gun to port has its twin to starboard, as a ship is built */
+const broadside = (b, every = 2.6, o = {}) => pairsAlong(b, "cannon", 0.9, 1.8, every, o);
+/** things standing in pairs against both sides of the hull, one to port and its twin to starboard (guns, the rowers' sea chests) */
+const pairsAlong = (b, role, iw, ih, every, o = {}) => {
+  const r = b.r; let n = 0;
+  for (let pos = o.from ?? 1; pos + iw <= r.w - (o.to ?? 1) + 1e-6 && n < (o.max ?? 99); pos += 0.25) {
+    const cx = r.x + pos + iw / 2, yN = r.y + M + ih / 2, yS = r.y + r.h - M - ih / 2;
+    if (!b.fits(cx, yN, iw, ih) || !b.fits(cx, yS, iw, ih)) continue; // (a ladder, a mast or the gangway on one side: no pair here, try a little further on)
+    b.put(role, cx, yN, iw, ih, RSIDE.N); b.put(role, cx, yS, iw, ih, RSIDE.S); n++; pos += every - 0.25;
+  }
+  return n;
+};
+/** the ship's boat, carried on the skids in the waist, its bow forward: on the centre line wherever it fits clear of the hatches and the mast */
+const shipsBoat = (b) => { const r = b.r, cy = r.y + r.h / 2; if (!["carrack", "galleon"].includes(b.opts?.ship?.kind) || r.w < 6) return; // (a cog or a longship towed hers)
+  const spots = []; for (let x = r.x + 2.2; x <= r.x + r.w - 2.2; x += 0.25) for (const dy of [0, -0.5, 0.5, -1, 1]) spots.push([x, cy + dy]);
+  const mid = r.x + r.w * 0.6; spots.sort((p, q) => Math.abs(p[1] - cy) - Math.abs(q[1] - cy) || Math.abs(p[0] - mid) - Math.abs(q[0] - mid)); // (on the centre line if it can, a little forward of the middle)
+  const fx = b.opts?.ship, near = (x, y) => (fx?.masts ?? []).some(m => Math.abs(m.x - x) < 2.6 && Math.abs(m.y - y) < 1.6) || (fx?.ladders ?? []).some(l => { const lx = Math.floor(l.x), ly = Math.floor(l.y); return lx - 0.2 < x + 1.8 && lx + 1.2 > x - 1.8 && ly - 0.2 < y + 0.75 && ly + 2.2 > y - 0.75; }); // (a hatch and the square in front of it)
+  spots.some(([x, y]) => !near(x, y) && b.put("boat", x, y, 1.5, 3.6, 90, { overClear: true })); }; // (not on a mast or a hatch, which only keep their ground clear)
+/** a ballista on a castle deck of a ship fitted for battle (one with no guns), pointing out over the bow or the stern */
+const ballistaOn = (b, aft) => { if (!b.opts?.ship?.armed) return; const r = b.r, cy = r.y + r.h / 2;
+  putFirst(b, "ballista", 1.4, 1.6, aft ? 270 : 90, [1.2, 1.6, 2, 2.4].flatMap(k => [aft ? r.x + k : r.x + r.w - k - 0.4].flatMap(x => [[x, cy], [x, cy - 1], [x, cy + 1]]))); };
 const shipRoom = (name, min, story, fn, o = {}) => ({ name, min, story, ship: true, dress: o.dress, fn(b) { shipFixtures(b); fn(b); } });
 const SHIP_PURPOSES = {
   longdeck: shipRoom("Longship deck", [3, 3], "One open deck: the rowers' sea chests along both sides, the mast amidships, the steering oar at the stern.", b => {
-    const r = b.r; for (const s of ["N", "S"]) b.along(s, "chest", 0.9, 0.6, { gap: 0.5, from: 0.8, to: 0.8 });
+    const r = b.r; pairsAlong(b, "chest", 0.9, 0.6, 1.4, { from: 0.8, to: 0.8 }); // (a rower sits on his sea chest at each oar, both sides alike)
     b.heapAt("store", 0.7, 0.7, r.x + 1.2, r.y + r.h / 2, 2, { radius: 0.6 }); b.heapAt("rope", 0.7, 0.7, r.x + r.w - 1.4, r.y + r.h / 2, 1, { radius: 0.4 });
   }, { dress: false }),
   waist: shipRoom("Waist", [4, 4], "The open deck amidships: the mainmast, the cargo hatch, the capstan to raise the anchor, barrels and coils of rope along the bulwarks.", b => {
     const r = b.r, cy = r.y + r.h / 2, m = (b.opts?.ship?.masts ?? []).find(q => q.x > r.x && q.x < r.x + r.w);
-    hatchAndCapstan(b, m, 2.4);
+    shipsBoat(b); hatchAndCapstan(b, m, 2.4);
     for (const s of ["N", "S"]) { b.along(s, "keg", 0.8, 0.8, { gap: 0.1, max: 3, from: 0.6 }); b.along(s, "rope", 0.8, 0.8, { max: 1, from: r.w - 2.2 }); }
     b.spread("crate", 0.9, 0.9, 2, { margin: 1.4 });
   }, { dress: false }),
   gunwaist: shipRoom("Gun deck (open)", [4, 4], "The open waist of a warship: guns run out on both sides, the mainmast and the capstan, gratings over the hatches.", b => {
     const r = b.r, cy = r.y + r.h / 2, m = (b.opts?.ship?.masts ?? []).find(q => q.x > r.x && q.x < r.x + r.w);
-    broadside(b); hatchAndCapstan(b, m, 2.6);
+    broadside(b); shipsBoat(b); hatchAndCapstan(b, m, 2.6);
     b.spread("rope", 0.8, 0.8, 2, { margin: 1.8 }); b.spread("keg", 0.8, 0.8, 1, { margin: 1.8 });
   }, { dress: false }),
   quarterdeck: shipRoom("Quarterdeck", [3, 3], "The raised deck aft, the officers' place: the ship's wheel, the mizzen mast, a gun on each side, a lantern at the stern.", b => {
@@ -290,10 +311,10 @@ const SHIP_PURPOSES = {
     broadside(b, 3, { max: 1, from: 1.4 });
   }, { dress: false }),
   poop: shipRoom("Sterncastle", [3, 3], "The raised deck over the master's cabin, where the helmsman stands at the tiller with a view over the cargo.", b => {
-    const r = b.r, cy = r.y + r.h / 2; putFirst(b, "helm", 0.7, 1.6, 90, [1.4, 2, 2.5, 3].flatMap(k => [[r.x + k, cy], [r.x + k, cy + 1], [r.x + k, cy - 1]])); b.heap("store", 0.7, 0.7, 3, 2, { radius: 0.6 });
+    const r = b.r, cy = r.y + r.h / 2; putFirst(b, "helm", 0.7, 1.6, 90, [1.4, 2, 2.5, 3].flatMap(k => [[r.x + k, cy], [r.x + k, cy + 1], [r.x + k, cy - 1]])); ballistaOn(b, true); b.heap("store", 0.7, 0.7, 3, 2, { radius: 0.6 });
   }, { dress: false }),
   foretop: shipRoom("Forecastle deck", [3, 3], "The raised deck at the bow: the lookout's place, the foremast, coils of rope for the anchor.", b => {
-    broadside(b, 3, { max: 1 }); b.spread("rope", 0.8, 0.8, 2, { margin: 1 });
+    if (b.opts?.ship?.kind === "cog") ballistaOn(b, false); else broadside(b, 3, { max: 1 }); // (a cog is from before the guns: a ballista, if she is fitted for battle) b.spread("rope", 0.8, 0.8, 2, { margin: 1 });
   }, { dress: false }),
   greatcabin: shipRoom("Great cabin", [4, 4], "The captain's cabin across the stern, under the quarterdeck: a table for his officers, his desk and charts, his cot and sea chest.", b => {
     const r = b.r; b.along("W", "bed", 1, 2, { max: 1, from: 0.4 }); b.along("W", "chest", 0.9, 0.6, { max: 1, from: r.h - 1.4 });

@@ -1858,7 +1858,7 @@ function makeSlots({ towerSides = null, rooms, rings, type, roomAt, cols, rows, 
       if (box && pu !== "general" && roomFits(fitBox.w, fitBox.h, pu)) {
         r.purposeUsed = pu; made.set(pu, (made.get(pu) ?? 0) + 1);
         const pr = { id: r.id, x: box.x, y: box.y, w: box.w, h: box.h };
-        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt, entry: entryOf(r), ship: r.ship })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
+        for (const s0 of furnishRoom(pu, pr, (x, y) => !free(x, y) || !(x >= 0 && y >= 0 && x < cols && y < rows && roomAt[y * cols + x] === r.id) || !cellIn(x, y), rng(`${seed}:furnish:${r.id}:${r.shuffle ?? 0}${floor ? `:f${floor}` : ""}`), { lights: !r.poly, floor, floors: Math.max(1, floors), basements, stairOf, doorAt, entry: entryOf(r), ship: r.ship, shipRoom: r.ship ? { x: r.x, y: r.y, w: r.w, h: r.h } : null })) if (!(r.add || r.cut) || ownsFoot(s0)) add(s0); // (in an L-shaped room nothing may lie across the corner's wall)
         if (r.shape === "round") roundOut(r, box, startIdx);
       }
     }

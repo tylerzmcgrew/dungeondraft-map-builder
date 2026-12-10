@@ -58,11 +58,11 @@ if (!only || only === "buildings") {
 if (!only || only === "ships") {
   console.log("Ships");
   for (const r of RECIPES.filter(x => x.opts?.layout === "ship")) {
-    const N = 20, fl = r.opts.floors ?? 1, bs = r.opts.basements ?? 0; let errs = 0, stray = 0, sealed = 0, bare = 0, unmatched = 0, missing = 0;
+    const N = 20, fl = r.opts.floors ?? 1, bs = r.opts.basements ?? 0; let errs = 0, stray = 0, sealed = 0, bare = 0, unmatched = 0, missing = 0, onMast = 0, boatOn = 0, unpaired = 0, noBallista = 0;
     for (let i = 0; i < N; i++) {
       try {
-        const seed = `chk-${r.id}-${i}`, decks = {};
-        for (let f = -bs; f < fl; f++) { const o = { ...r.opts, floor: f }; decks[f] = buildLayout(makePlan(seed, o), o, seed); }
+        const seed = `chk-${r.id}-${i}`, decks = {}, armed = i % 2 === 1; // (every other one fitted for battle)
+        for (let f = -bs; f < fl; f++) { const o = { ...r.opts, floor: f, shipCombat: armed }; decks[f] = buildLayout(makePlan(seed, o), o, seed); }
         for (let f = -bs; f < fl; f++) {
           const L = decks[f]; if (strayWalls(L).length) stray++;
           if (f <= 0 && floodProblems(L).lost.length) sealed++; // (the castles above the main deck are apart, joined by their ladders)
@@ -72,12 +72,20 @@ if (!only || only === "ships") {
           const roles = new Set(L.slots.map(q => q.kind));
           if (f === 0 && r.id !== "longship" && !roles.has("grating")) missing++;
           if (f === fl - 1 && fl > 1 && !roles.has("helm")) missing++;
+          const of = k => L.slots.filter(q => q.kind === k), masts = of("mast");
+          onMast += of("stairs").filter(q => masts.some(m => Math.abs(m.ax - q.ax) < 1 && Math.abs(m.ay - q.ay) < 1)).length; // a ladder up the foremast
+          for (const b of of("boat")) if ([...masts, ...of("stairs")].some(m => Math.abs(m.ax - b.ax) < 2.2 && Math.abs(m.ay - b.ay) < 1.2)) boatOn++; // the boat on a mast or a hatch
+          const guns = of("cannon"), cy = r.opts && L.rows / 2; // a gun to port has its twin to starboard
+          for (const g of guns) if (!guns.some(h => h !== g && Math.abs(h.ax - g.ax) < 0.05 && Math.abs((h.ay - cy) + (g.ay - cy)) < 0.6)) unpaired++;
+          if (armed && r.id === "cog" && f === fl - 1 && !roles.has("ballista")) noBallista++;
         }
       } catch (e) { errs++; if (errs === 1) console.log("   ", e.stack?.split("\n").slice(0, 3).join(" | ")); }
     }
     console.log(`  ${r.name}`);
     limit(`${r.id}: errors`, errs, 0); limit(`${r.id}: decks with a stray wall`, stray, 0); limit(`${r.id}: decks with a sealed room`, sealed, 0);
     limit(`${r.id}: rooms left unfurnished`, bare, 0); limit(`${r.id}: ladders with no hatch above`, unmatched, 0); limit(`${r.id}: decks missing the wheel or the cargo hatch`, missing, 0);
+    limit(`${r.id}: ladders on a mast`, onMast, 0); limit(`${r.id}: boats on a mast or a hatch`, boatOn, 0); limit(`${r.id}: guns with no twin on the other side`, unpaired, 0);
+    if (r.id === "cog") limit(`${r.id}: armed cogs with no ballista`, noBallista, 0);
   }
 }
 

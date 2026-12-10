@@ -6,7 +6,7 @@ import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 import { bakeTown, townWalls, groundOf } from "./town.js";
-import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly } from "./ship.js";
+import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly, SHIP_KINDS, MARGIN as SHIP_MARGIN } from "./ship.js";
 import { t as loc } from "./text.js";
 import { localizeTables } from "./i18n.js";
 
@@ -180,7 +180,7 @@ async function buildScene(S, quiet = false, target = null) {
   const slug = (S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "dungeon").toLowerCase();
   const stamp = Date.now().toString(36), pieces = [];
   await a.ensureDir?.(dir);
-  const MAXT = 4096, PAD = 2;
+  const ship = S.opts.layout === "ship", MAXT = ship ? 16384 : 4096, PAD = 2; // (a ship's deck is one picture, whatever its size: the deck is moved as one)
   const cellOwner = new Array(L.cols * L.rows).fill(null);
   const ownerAt = (x, y) => { // who a square belongs to; empty squares beside a room or hallway belong to it (its shadow falls there)
     const i = y * L.cols + x, t = L.type[i];
@@ -196,10 +196,10 @@ async function buildScene(S, quiet = false, target = null) {
     return null;
   };
   const groups = new Map();
-  const perRoom = !L.union && !L.caveCell?.some?.(Boolean);
+  const perRoom = !ship && !L.union && !L.caveCell?.some?.(Boolean);
   if (perRoom) {
     for (let y = 0; y < L.rows; y++) for (let x = 0; x < L.cols; x++) { const o = ownerAt(x, y); if (o) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push([x, y]); } }
-  } else groups.set("map", Array.from({ length: L.cols * L.rows }, (_, i) => [i % L.cols, Math.floor(i / L.cols)]).filter(([x, y]) => ownerAt(x, y))); // cave maps have no room outlines on the grid: one block, cut into big pieces
+  } else groups.set(ship ? "deck" : "map", Array.from({ length: L.cols * L.rows }, (_, i) => [i % L.cols, Math.floor(i / L.cols)]).filter(([x, y]) => ownerAt(x, y))); // cave maps have no room outlines on the grid: one block, cut into big pieces
   for (const [name, cells] of groups) {
     const x0 = Math.min(...cells.map(c => c[0])), y0 = Math.min(...cells.map(c => c[1])), x1 = Math.max(...cells.map(c => c[0])) + 1, y1 = Math.max(...cells.map(c => c[1])) + 1;
     const step = Math.max(1, Math.floor((MAXT - 2 * PAD) / bakePx)); // squares per piece when a block is too big for one texture
@@ -217,7 +217,7 @@ async function buildScene(S, quiet = false, target = null) {
       }
       const path = `${dir}/${slug}-${S.seed}-${stamp}-${name}${n ? "-" + (n + 1) : ""}.png`; n++;
       await a.uploadTo(path, await canvasToBlob(part), "image/png");
-      pieces.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: (px + pw / 2) / q, y: (py + ph / 2) / q, width: pw / q, height: ph / q, locked: true, sort: -1000, flags: { [MOD]: { part: name } } });
+      pieces.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: (px + pw / 2) / q, y: (py + ph / 2) / q, width: pw / q, height: ph / q, locked: !ship, sort: -1000, flags: { [MOD]: { part: name } } }); // (a ship's deck is left unlocked: it is the handle the ship is moved by)
     }
   }
 
@@ -390,7 +390,7 @@ async function shipWater(scene, S, cols, rows, cellPx) {
     else await scene.update({ "background.src": path, backgroundColor: "#24506a" });
     // the hull's shadow and the white water round it: a tile under the deck on each level the water shows on, linked to the ship so it sails with it
     const wake = path.replace("-water-", "-wake-").replace(/\.webp$/, ".png");
-    await api().uploadTo(wake, await canvasToBlob(paintHullWater(W, H, cellPx * k, hullPoly(S.opts.ship)), "image/png"), "image/png");
+    await api().uploadTo(wake, await canvasToBlob(paintHullWater(W, H, cellPx * k, hullPoly(S.opts.ship), S.opts.ship), "image/png"), "image/png");
     const tile = l => ({ texture: { src: wake, anchorX: 0.5, anchorY: 0.5 }, x: cols * cellPx / 2, y: rows * cellPx / 2, width: cols * cellPx, height: rows * cellPx, locked: true, sort: -1100,
       flags: { [MOD]: { part: "hull-water" } }, ...(l ? { levels: [l.id], elevation: l.elevation?.bottom ?? 0 } : {}) });
     const under = lv.length ? lv.filter(low).map(tile) : [tile(null)];
@@ -466,7 +466,7 @@ async function buildLevels(S, into = null) {
       const dir = `worlds/${game.world.id}/dungeon-builder`, path = `${dir}/${(S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "ship").toLowerCase()}-${S.seed}-sails-${Date.now().toString(36)}.png`;
       await api().ensureDir?.(dir); await api().uploadTo(path, await canvasToBlob(cv, "image/png"), "image/png");
       const occ = CONST.OCCLUSION_MODES ?? {}, decks = lv.filter(l => l.f >= 0);
-      const st = await scene.createEmbeddedDocuments("Tile", withFlags([{ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: L0.cols * cellPx / 2, y: L0.rows * cellPx / 2, width: L0.cols * cellPx, height: L0.rows * cellPx, elevation: floors * STORY, levels: decks.map(l => l.id), sort: 5000, occlusion: { mode: occ.FADE ?? 1, alpha: 0.15 }, flags: { [MOD]: { part: "sails" } } }], S, LINK_RECEIVE));
+      const st = await scene.createEmbeddedDocuments("Tile", withFlags([{ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: L0.cols * cellPx / 2, y: L0.rows * cellPx / 2, width: L0.cols * cellPx, height: L0.rows * cellPx, elevation: floors * STORY, levels: decks.map(l => l.id), sort: 5000, locked: true, occlusion: { mode: occ.FADE ?? 1, alpha: 0.15 }, flags: { [MOD]: { part: "sails" } } }], S, LINK_RECEIVE)); // (locked: a click on the deck must not pick up the sails)
       made[0].docs.Tile.push(...st);
     } catch (e) { console.warn("Map Builder: could not put up the sails", e); }
   }
@@ -487,6 +487,12 @@ async function buildLevels(S, into = null) {
   catch (e) { console.warn("Map Builder: could not link the stairs", e); ui.notifications.warn(loc("App.TheLevelsWereBuiltBut")); }
   try { await addFloorSurfaces(scene, made, cellPx, S, seeAbove); } catch (e) { console.warn("Map Builder: could not add the floor surfaces", e); }
   if (into) return made;
+  if (S.opts.layout === "ship") try { // the main deck shows from the castles above it: its tiles are on those levels too (Foundry draws a tile only on the levels it lists)
+    const main = lv.find(l => l.f === 0), ups = lv.filter(l => l.f > 0).map(l => l.id);
+    const upd = main && ups.length ? scene.tiles.filter(t => t.levels?.has(main.id) && !ups.some(u => t.levels.has(u))).map(t => ({ _id: t.id, levels: [...t.levels, ...ups] })) : [];
+    if (upd.length) await scene.updateEmbeddedDocuments("Tile", upd, { ignoreLinks: true });
+  } catch (e) { console.warn("Map Builder: could not show the main deck from the castles", e); }
+  await shipHelm(scene, made, S, cellPx);
   if (massEditOn(S)) {
     const all = { main: made.flatMap(m => m.docs.main), Tile: made.flatMap(m => m.docs.Tile), Wall: made.flatMap(m => m.docs.Wall), Region: made.flatMap(m => m.docs.Region) };
     await savePreset(S, scene, levels, all, S.name);
@@ -600,6 +606,78 @@ async function shipVehicle(surfaces, S) {
     return decks;
   } catch (e) { console.warn("Map Builder: could not make the decks carry tokens", e); }
 }
+
+/**
+ * The ship's wheel: a token at the helm that is the ship. It is linked both ways to everything the ship is made of (Mass Edit's vehicle, as
+ * Baileywiki sets one up: it ignores the decks' Link Token, does not turn by itself as it moves, and moves by displacing, through walls), so
+ * moving it sails the ship, decks, sails, crew and all, and turning it turns the whole ship about the wheel. Its actor is the ship: a vehicle
+ * in D&D 5e (owned by the players, so they can sail it), with its hull points, armour and weapons when it is fitted for battle.
+ */
+const HELM_IMG = `modules/${MOD}/assets/tokens/helm_token.png`;
+const SHIP_STATS = { // our own numbers for a ship in battle: armour class, hull points, damage threshold, speed under sail (ft a round), crew
+  longship: { ac: 12, hp: 150, dt: 10, speed: 40, crew: 40 }, cog: { ac: 13, hp: 200, dt: 10, speed: 25, crew: 12 },
+  carrack: { ac: 15, hp: 300, dt: 15, speed: 35, crew: 40 }, galleon: { ac: 15, hp: 400, dt: 20, speed: 35, crew: 80 } };
+const SHIP_WEAPONS = { // a cannon and a ballista: attack bonus, range, damage, crew to work it, its own armour and hit points
+  cannon: { name: "App.ShipCannon", img: `modules/${MOD}/assets/props/cannon.png`, bonus: 6, range: [300, 1200], dmg: [6, 10, "bludgeoning"], crew: 3, ac: 19, hp: 75 },
+  ballista: { name: "App.ShipBallista", img: `modules/${MOD}/assets/props/ballista.png`, bonus: 6, range: [120, 480], dmg: [3, 10, "piercing"], crew: 3, ac: 15, hp: 50 } };
+async function shipHelm(scene, made, S, cellPx) {
+  if (S.opts.layout !== "ship" || S.opts.shipHelm === false) return;
+  try {
+    // where the helm is: the ship's wheel on its deck (or, on a longship, the steering oar at the stern of its one deck)
+    let at = null;
+    for (const m of made) { const t = (m.docs?.Tile ?? []).find(d => d.flags?.[MOD]?.kind === "helm"); if (t) { at = { m, x: t.x, y: t.y, tile: t }; break; } }
+    if (!at) { const m = made.find(x => x.level.f === 0) ?? made[0], K = SHIP_KINDS[S.opts.ship] ?? SHIP_KINDS.cog; at = { m, x: (SHIP_MARGIN + 1.6) * cellPx, y: (SHIP_MARGIN + K.beam / 2) * cellPx }; }
+    const kind = S.opts.ship, K = SHIP_KINDS[kind] ?? SHIP_KINDS.cog, st = SHIP_STATS[kind] ?? SHIP_STATS.cog, combat = !!S.opts.shipCombat, lvl = at.m.level;
+    // the ship's weapons: the guns and ballistae standing on its decks
+    const count = k => made.reduce((n, m) => n + (m.docs?.Tile ?? []).filter(d => d.flags?.[MOD]?.kind === k).length, 0);
+    const arms = combat ? Object.entries(SHIP_WEAPONS).map(([k, w]) => ({ ...w, n: count(k) })).filter(w => w.n) : [];
+    const weapons = arms.length ? arms.map(w => `${w.n} × ${loc(w.name)}`).join(", ") : loc("App.ShipNoWeapons");
+    const bio = loc("App.ShipBio") + (combat ? loc("App.ShipBioCombat", { speed: st.speed, weapons }) : "");
+    const mass = { lockAutoRotation: true, disableLinkToken: true }, own = CONST.DOCUMENT_OWNERSHIP_LEVELS;
+    const proto = { name: S.name, texture: { src: HELM_IMG }, width: 1, height: 1, lockRotation: false, actorLink: true, disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL, displayName: CONST.TOKEN_DISPLAY_MODES.HOVER, movementAction: "displace", flags: { [MASS]: mass, [MOD]: { helm: true, ship: kind } } };
+    let actor = null;
+    if (game.documentTypes?.Actor?.includes?.("vehicle") || CONFIG.Actor.dataModels?.vehicle) {
+      const base = { name: S.name, type: "vehicle", img: HELM_IMG, ownership: { default: own.OWNER }, prototypeToken: proto, flags: { [MOD]: { ship: kind } } };
+      const sys = game.system.id === "dnd5e" ? { details: { type: "water", biography: { value: bio } }, traits: { size: "grg", keel: { value: K.len * 5, units: "ft" }, beam: { value: K.beam * 5, units: "ft" } },
+        attributes: { ...(combat ? { ac: { calc: "flat", flat: st.ac }, hp: { value: st.hp, max: st.hp, dt: st.dt } } : {}), movement: { speeds: { swim: st.speed }, units: "ft" }, capacity: { creature: `${st.crew}` } } } : {};
+      try { actor = await getDocumentClass("Actor").create({ ...base, system: sys }); } catch (e) { console.warn("Map Builder: the ship's own numbers were refused, making a plain vehicle", e); actor = await getDocumentClass("Actor").create(base); }
+      if (actor && combat && arms.length && game.system.id === "dnd5e") {
+        const items = await actor.createEmbeddedDocuments("Item", arms.map(w => ({ name: loc(w.name), type: "weapon", img: w.img, system: { quantity: w.n, equipped: true, type: { value: "siege" },
+          damage: { base: { number: w.dmg[0], denomination: w.dmg[1], types: [w.dmg[2]] } }, range: { value: w.range[0], long: w.range[1], units: "ft" }, armor: { value: w.ac }, hp: { value: w.hp, max: w.hp },
+          description: { value: loc("App.ShipWeaponCrew", { n: w.crew }) } } })));
+        for (const [i, it] of items.entries()) { const act = it.system.activities?.contents?.[0] ?? [...(it.system.activities?.values?.() ?? [])][0]; if (act) await act.update({ "attack.bonus": String(arms[i].bonus), "attack.flat": true }).catch(e => console.warn("Map Builder: could not set the weapon's attack", e)); }
+      }
+    }
+    const link = linkFlag(S, LINK_TWO_WAY).flags?.[MASS]?.links;
+    if (!link) ui.notifications.warn(loc("App.HelmNoLinks"));
+    const [tok] = await scene.createEmbeddedDocuments("Token", [{ ...proto, name: S.name, actorId: actor?.id ?? null, actorLink: !!actor, x: Math.round(at.x - cellPx / 2), y: Math.round(at.y - cellPx / 2), rotation: 0,
+      level: lvl.id, elevation: lvl.bottom, flags: { [MOD]: { helm: true, ship: kind }, [MASS]: { ...mass, ...(link ? { links: link } : {}) } } }]);
+    if (tok && at.tile) { await scene.deleteEmbeddedDocuments("Tile", [at.tile.id], { ignoreLinks: true }).catch(() => {}); for (const m of made) m.docs.Tile = (m.docs.Tile ?? []).filter(d => d.id !== at.tile.id); } // (the token is the wheel now)
+    if (tok) ui.notifications.info(loc("App.HelmReady", { name: S.name }));
+  } catch (e) { console.warn("Map Builder: could not put the ship's wheel on", e); ui.notifications.warn(loc("App.HelmFailed")); }
+}
+
+/** Sail the ship from its wheel: turn it (degrees, + to starboard) and move it ahead or astern along its heading (squares). The bow points along the token's rotation (0: east, as the ship was built). */
+async function steerShip(doc, turn = 0, squares = 0) {
+  if (turn) await doc.update({ rotation: (((doc.rotation ?? 0) + turn) % 360 + 360) % 360 });
+  if (squares) { const g = doc.parent.grid.size, a = (doc.rotation ?? 0) * Math.PI / 180;
+    await doc.update({ x: Math.round(doc.x + Math.cos(a) * g * squares), y: Math.round(doc.y + Math.sin(a) * g * squares) }, { movement: { [doc.id]: { method: "api", constrainOptions: { ignoreWalls: true, ignoreCost: true } } } }); }
+}
+/** A ship shrugs off a hit below its damage threshold (D&D 5e: the damage is applied by the system, which leaves the threshold to the GM). Only damage applied as damage: a GM setting the hull points by hand is left alone. */
+Hooks.on("preUpdateActor", (actor, changes, options) => {
+  if (!actor.flags?.[MOD]?.ship || !options.dnd5e?.hp) return;
+  const dt = Number(actor.system?.attributes?.hp?.dt) || 0, now = foundry.utils.getProperty(changes, "system.attributes.hp.value"); if (!dt || now == null) return;
+  const lost = (options.dnd5e.hp.value ?? 0) - now;
+  if (lost > 0 && lost < dt) { ui.notifications.info(loc("App.ShipShrugs", { name: actor.name, lost, dt })); return false; }
+});
+Hooks.on("renderTokenHUD", (hud, html) => {
+  const doc = hud.document ?? hud.object?.document; if (!doc?.flags?.[MOD]?.helm || !doc.isOwner) return;
+  const root = html instanceof HTMLElement ? html : html?.[0], col = root?.querySelector(".col.right"); if (!col || col.querySelector(".ddmb-helm")) return;
+  const mk = (icon, tip, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "control-icon ddmb-helm"; b.dataset.tooltip = tip; b.innerHTML = `<i class="fa-solid ${icon}"></i>`;
+    b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); steerShip(doc, ...fn(ev.shiftKey)).catch(e => console.warn("Map Builder: could not steer the ship", e)); }); return b; };
+  col.append(mk("fa-arrow-up", loc("App.HelmAhead"), big => [0, big ? 6 : 1]), mk("fa-rotate-left", loc("App.HelmPort"), big => [big ? -45 : -15, 0]),
+    mk("fa-rotate-right", loc("App.HelmStarboard"), big => [big ? 45 : 15, 0]), mk("fa-arrow-down", loc("App.HelmAstern"), big => [0, big ? -6 : -1]));
+});
 
 async function linkStairsLevels(scene, made, cell, S) {
   try { if (await linkStairsCore(scene, made, cell, S)) return; } catch (e) { console.warn("Map Builder: Foundry's Change Level stairs failed, trying teleports", e); }
@@ -790,11 +868,11 @@ Hooks.on("updateToken", async (doc, changes, options, userId) => {
  * (Mass Edit's Link Token picks up a token only as it walks or is dragged onto the deck from outside; these two ways on are not walks.)
  */
 async function boardShip(doc) {
-  const scene = doc.parent; if (!scene || !game.user.isGM) return;
+  const scene = doc.parent; if (!scene || !game.user.isGM || doc.flags?.[MOD]?.helm || doc.flags?.[MASS]?.disableLinkToken) return; // (the wheel is the ship: it is not carried by it)
   const lvl = doc.level?.id ?? doc.level, g = scene.grid.size, cx = doc.x + doc.width * g / 2, cy = doc.y + doc.height * g / 2;
   const mine = (doc.flags?.[MASS]?.links ?? []).filter(l => l.label !== LINK_TOKEN_LABEL), was = (doc.flags?.[MASS]?.links ?? []).filter(l => l.label === LINK_TOKEN_LABEL);
   const deck = (scene.regions ?? []).find(r => r.flags?.[MOD]?.part === "ship-deck" && (!lvl || !r.levels?.size || r.levels.has(lvl)) &&
-    (r.shapes ?? []).some(sh => cx >= sh.x && cx <= sh.x + sh.width && cy >= sh.y && cy <= sh.y + sh.height));
+    (typeof r.testPoint === "function" ? r.testPoint({ x: cx, y: cy, elevation: r.elevation?.bottom ?? 0 }) : (r.shapes ?? []).some(sh => cx >= sh.x && cx <= sh.x + sh.width && cy >= sh.y && cy <= sh.y + sh.height))); // (a ship that has turned has turned decks)
   const id = deck?.behaviors?.find(b => b.type === LINK_TOKEN_TYPE)?.system?.linkId;
   if ((id ?? null) === (was[0]?.id ?? null) && was.length <= 1) return;
   await doc.update({ [`flags.${MASS}.links`]: id ? [...mine, { id, type: 1, label: LINK_TOKEN_LABEL }] : mine }, { ignoreLinks: true });

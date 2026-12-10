@@ -171,4 +171,62 @@ def deck():
     print("ship_deck.webp", im.size)
 
 
-mast(); cannon(); hammock(); wheel(); capstan(); grating(); deck()
+def boat():
+    """The ship's boat, carried upside-right on skids in the waist: a clinker-built hull pointed at the bow (top), its thwarts and oars."""
+    rnd = random.Random(18); im = canvas(1.5, 3.6); g = ImageDraw.Draw(im); W, H = im.size; c = W / 2
+    def hull(k):  # the outline, k: how far in from the outside
+        pts = []
+        for i in range(41):
+            t = i / 40; y = H * 0.03 + k * 1.2 + (H * 0.94 - k * 1.6) * t
+            f = math.sin(math.pi / 2 * t / 0.55) ** 0.6 if t < 0.55 else 1 - 0.32 * ((t - 0.55) / 0.45) ** 2  # pointed bow, broad transom
+            pts.append((c + (W / 2 - k) * 0.96 * f, y))
+        return pts + [(2 * c - x, y) for (x, y) in reversed(pts)]
+    g.polygon(hull(0), fill=(118, 78, 42), outline=DARK)
+    for k, col in ((10 * S, (138, 94, 52)), (20 * S, (150, 104, 60)), (30 * S, (162, 116, 70))):  # the strakes (clinker planks)
+        g.line(hull(k) + [hull(k)[0]], fill=shade(col, -30), width=2 * S)
+    g.polygon(hull(36 * S), fill=(168, 124, 78))
+    for y in (0.30, 0.48, 0.66, 0.82):  # the thwarts
+        g.rectangle([W * 0.14, H * y - 9 * S, W * 0.86, H * y + 9 * S], fill=(126, 84, 46), outline=DARK, width=S)
+    for x in (0.36, 0.64):  # two oars laid fore and aft
+        g.line([W * x, H * 0.18, W * x, H * 0.92], fill=(200, 170, 120), width=7 * S)
+        g.rounded_rectangle([W * x - 9 * S, H * 0.80, W * x + 9 * S, H * 0.93], radius=6 * S, fill=(205, 176, 128), outline=DARK, width=S)
+    g.line([c, H * 0.05, c, H * 0.95], fill=DARK, width=3 * S)  # the keelson
+    finish(im, "ships_boat.png")
+
+
+def ballista():
+    """A ship's ballista on its swivel, seen from above, pointing to the top: the stock, the bow arms and string, a bolt laid in."""
+    rnd = random.Random(19); im = canvas(1.4, 1.6); g = ImageDraw.Draw(im); W, H = im.size; c = W / 2
+    g.ellipse([c - W * 0.22, H * 0.62 - W * 0.22, c + W * 0.22, H * 0.62 + W * 0.22], fill=shade(WOOD, -25), outline=DARK, width=2 * S)  # the swivel post
+    g.rounded_rectangle([c - W * 0.07, H * 0.10, c + W * 0.07, H * 0.95], radius=4 * S, fill=WOOD, outline=DARK, width=2 * S)  # the stock
+    grain(g, (c - W * 0.07, H * 0.1, c + W * 0.07, H * 0.95), rnd, WOOD, along="y", n=4)
+    g.rounded_rectangle([c - W * 0.18, H * 0.26, c + W * 0.18, H * 0.36], radius=4 * S, fill=shade(WOOD, -15), outline=DARK, width=2 * S)  # the frame
+    for sx in (-1, 1):  # the arms, swept back, and the string to the trigger
+        g.line([c + sx * W * 0.16, H * 0.31, c + sx * W * 0.46, H * 0.42], fill=DARK, width=9 * S); g.line([c + sx * W * 0.16, H * 0.31, c + sx * W * 0.46, H * 0.42], fill=(150, 104, 60), width=6 * S)
+        g.line([c + sx * W * 0.46, H * 0.42, c, H * 0.78], fill=(225, 215, 190), width=2 * S)
+    g.line([c, H * 0.04, c, H * 0.76], fill=(70, 70, 74), width=4 * S)  # the bolt
+    g.polygon([(c, H * 0.01), (c - 7 * S, H * 0.07), (c + 7 * S, H * 0.07)], fill=IRON)
+    g.ellipse([c - 10 * S, H * 0.84 - 10 * S, c + 10 * S, H * 0.84 + 10 * S], fill=IRON)  # the windlass
+    finish(im, "ballista.png")
+
+
+def helm_token():
+    """The ship's wheel seen face on, for the token that steers the ship: a rim, eight spokes with handles, a brass hub."""
+    im = Image.new("RGBA", (256 * S, 256 * S), (0, 0, 0, 0)); g = ImageDraw.Draw(im); W = im.size[0]; c = W / 2
+    for k in range(8):
+        a = k * math.pi / 4
+        x1, y1 = c + math.cos(a) * W * 0.47, c + math.sin(a) * W * 0.47
+        g.line([c, c, x1, y1], fill=DARK, width=17 * S); g.line([c, c, x1, y1], fill=(156, 104, 56), width=12 * S)
+        hx, hy = c + math.cos(a) * W * 0.43, c + math.sin(a) * W * 0.43
+        g.ellipse([hx - 12 * S, hy - 12 * S, hx + 12 * S, hy + 12 * S], fill=(166, 114, 64), outline=DARK, width=3 * S)
+    for r, col, w in ((0.33, DARK, 26), (0.33, (130, 84, 44), 19), (0.33, (170, 120, 70), 4)):
+        g.ellipse([c - W * r, c - W * r, c + W * r, c + W * r], outline=col, width=w * S)
+    g.ellipse([c - W * 0.12, c - W * 0.12, c + W * 0.12, c + W * 0.12], fill=(196, 158, 72), outline=(110, 80, 30), width=4 * S)
+    g.ellipse([c - W * 0.05, c - W * 0.05, c + W * 0.05, c + W * 0.05], fill=(120, 90, 40))
+    out = im.resize((256, 256), Image.LANCZOS)
+    a = out.split()[3].point(lambda v: int(v * 0.5)); sh = Image.new("RGBA", out.size, (0, 0, 0, 255)); sh.putalpha(a)
+    base = Image.new("RGBA", out.size, (0, 0, 0, 0)); base.paste(sh, (3, 4), sh); base = base.filter(ImageFilter.GaussianBlur(4))
+    base.alpha_composite(out); base.save("assets/tokens/helm_token.png"); print("helm_token.png", base.size)
+
+
+mast(); cannon(); hammock(); wheel(); capstan(); grating(); deck(); boat(); ballista(); helm_token()

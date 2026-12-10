@@ -102,7 +102,22 @@
       "TownReady": "\"{name}\" is ready.",
       "TownReadyBuildings": "\"{name}\" is ready: {n} buildings.",
       "WasAddedToMassEdit": "\"{name}\" was added to Mass Edit's presets (compendium {pack}). It is a Tile preset: the Preset Browser only lists one type at a time, so if you do not see it, switch the browser to Tiles and turn its lock icon off. It is in the main list, not under External.",
-      "ShipDeck": "{level}: carries tokens"
+      "ShipDeck": "{level}: carries tokens",
+      "ShipsWheel": "{name}: ship's wheel",
+      "HelmPort": "Turn to port (15°, Shift: 45°)",
+      "HelmStarboard": "Turn to starboard (15°, Shift: 45°)",
+      "HelmAhead": "Sail ahead one square (Shift: six)",
+      "HelmAstern": "Back astern one square (Shift: six)",
+      "HelmReady": "{name} is ready to sail: move its ship's wheel token and the ship and everyone aboard go with it, or use the arrows on the wheel's token HUD to sail ahead and turn.",
+      "HelmNoLinks": "The ship's wheel needs Baileywiki Mass Edit (with linking on) to move the ship.",
+      "HelmFailed": "The ship's wheel could not be put on the deck.",
+      "ShipBio": "<p><strong>Steering.</strong> The ship's wheel token is the ship: move it (or use the arrows on its token HUD) and the decks, sails and everyone standing on them go with it. Turning it turns the whole ship around the wheel.</p>",
+      "ShipBioCombat": "<p><strong>In battle.</strong> Add the wheel token to the combat tracker to give the ship its own turn. Attacks against the ship target the wheel token: damage below the damage threshold does nothing. Speed {speed} ft. a round under sail; ram another ship for 4d10 bludgeoning damage to each. Weapons: {weapons}.</p>",
+      "ShipCannon": "Cannon",
+      "ShipBallista": "Ballista",
+      "ShipWeaponCrew": "<p>Needs a crew of {n} to load, aim and fire it.</p>",
+      "ShipNoWeapons": "none but the crew's own",
+      "ShipShrugs": "{name} shrugs off {lost} damage: less than its damage threshold of {dt}."
     },
     "BuildingType": {
       "alchemist": "Alchemist's shop",
@@ -686,7 +701,9 @@
       "helm": "Ship's wheels",
       "capstan": "Capstans",
       "grating": "Hatch gratings",
-      "rope": "Rope coils"
+      "rope": "Rope coils",
+      "boat": "Ship's boats",
+      "ballista": "Ballistae"
     },
     "RoofStyle": {
       "shake": "Wooden shakes",
@@ -1557,7 +1574,11 @@
         "marshSub": "wet ground, pools and reeds, no houses"
       },
       "GroundHeight": "Tokens follow the ground",
-      "GroundHeightHint": "The scene keeps the height of the land: a token walking up a hill, a mountain or the high ground rises with it (its elevation), and comes down again. The town itself is at 0. Tokens flying above the ground, or on an upper floor, are left alone."
+      "GroundHeightHint": "The scene keeps the height of the land: a token walking up a hill, a mountain or the high ground rises with it (its elevation), and comes down again. The town itself is at 0. Tokens flying above the ground, or on an upper floor, are left alone.",
+      "ShipHelm": "Ship's wheel steers the ship",
+      "ShipHelmHint": "Puts a ship's wheel token at the helm: move or turn it and the whole ship goes with it, crew and all (needs Baileywiki Mass Edit). Players own it, so they can sail.",
+      "ShipCombat": "Ready for battle",
+      "ShipCombatHint": "Gives the ship hull points, an armour class, a damage threshold and its weapons as a vehicle actor (D&D 5e), so it can take its turn in combat. A cog gets a ballista on each castle."
     },
     "Ward": {
       "castle": {

@@ -31,7 +31,7 @@ Four steps, with the preview on the right:
 3. **Look.** Theme and roof. Press **New building** until you like it.
 4. **Build.** Choose whether to add lights and GM notes, then build.
 
-**Ships** are built deck by deck, each deck a level of one scene on open water: the castles and quarterdeck above, the main deck, the decks below down to the hold. Ladders go down through hatches and the masts stand through every deck. A ship's Size step picks the kind of ship instead of a size.
+**Ships** are built deck by deck, each deck a level of one scene on open water: the castles and quarterdeck above, the main deck, the decks below down to the hold. Ladders go down through hatches and the masts stand through every deck. A ship's Size step picks the kind of ship instead of a size. Every ship has a **ship's wheel** token at its helm: it is the ship, so dragging it sails the ship with its decks, sails and crew, and turning it turns the whole ship (its token HUD has arrows to sail ahead or astern and to turn to port or starboard; Shift goes further). Players own the wheel, so they can sail. **Ready for battle** makes the ship a D&D 5e vehicle with its armour, hull points, damage threshold, speed and weapons, so it can take its turn in combat. The wheel needs Baileywiki Mass Edit; Ready for battle needs the D&D 5e system.
 
 **Fine-tune it in Advanced** moves the same building into Advanced mode without losing anything.
 

@@ -199,7 +199,7 @@ export function slotFill(L, assigns, slotOv, slot, seed = "props") {
  */
 export function propTiles(L, { cellPx, ppsq = 256, assigns, slotOv = {}, custom = [], seed = "props", wallInset = 0, sortBase = 100 }) {
   const tiles = [];
-  const make = (asset, cx, cy, rot, size = null) => {
+  const make = (asset, cx, cy, rot, size = null, kind = null) => {
     const k = (cellPx / pxPerSquareOf(asset, ppsq)) * (asset.scale || 1);
     const w = size?.w ?? asset.w * k, h = size?.h ?? asset.h * k;
     const t = {
@@ -207,6 +207,7 @@ export function propTiles(L, { cellPx, ppsq = 256, assigns, slotOv = {}, custom 
       width: Math.round(w), height: Math.round(h), rotation: Math.round((((rot % 360) + 360) % 360) * 10) / 10, sort: sortBase + tiles.length
     };
     if (asset.tint && asset.tint.toLowerCase() !== "#ffffff") t.texture.tint = asset.tint;
+    if (kind) t.flags = { "dungeondraft-map-builder": { kind } }; // (what it is: a ship's wheel is found again by this)
     tiles.push(t);
   };
   for (const s of L.slots) {
@@ -217,7 +218,7 @@ export function propTiles(L, { cellPx, ppsq = 256, assigns, slotOv = {}, custom 
     const pl = placeSlot(s, asset, w / cellPx, h / cellPx, wallInset / cellPx);
     if (!pl) continue;
     const cx = pl.cx * cellPx, cy = pl.cy * cellPx, rot = pl.rot;
-    make(asset, cx, cy, rot, { w, h });
+    make(asset, cx, cy, rot, { w, h }, s.kind);
   }
   for (const c of custom) if (c.asset) make(c.asset, c.x * cellPx, c.y * cellPx, c.rot || 0);
   return tiles;
