@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.45.0 (2026-12-09)
 - **Small boats**, three new starting points (on a ship's Size step too):
   - **Rowboat**: an open boat with two thwarts and a pair of oars out on each side.
   - **Fishing boat**: a lateen sail, the nets and baskets of the catch on the open deck, a cuddy in the bow with a bunk.
