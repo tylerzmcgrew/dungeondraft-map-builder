@@ -230,7 +230,7 @@ export function lightOf(asset) {
   const n = `${asset?.name ?? ""} ${String(asset?.src ?? "").split("/").pop()}`.toLowerCase().replace(/[_-]+/g, " ");
   if (/candelabra/.test(n)) return { dim: 25, bright: 10, color: "#ffb45a", flicker: true };
   if (/brazier|campfire|fire pit|bonfire/.test(n)) return { dim: 30, bright: 15, color: "#ff8a2a", flicker: true };
-  if (/fireplace|hearth|forge|furnace|stove/.test(n)) return { dim: 25, bright: 10, color: "#ff8a2a", flicker: true };
+  if (/fireplace|hearth|forge|furnace|stove|oven|kiln|spit ?roast|cooking fire/.test(n)) return { dim: 25, bright: 10, color: "#ff8a2a", flicker: true };
   if (/torch|sconce/.test(n)) return { dim: 20, bright: 10, color: "#ffa040", flicker: true };
   if (/candle/.test(n)) return { dim: 10, bright: 5, color: "#ffc36b", flicker: true };
   if (/fluorescent|light ?panel|ceiling ?light|flood ?light|spot ?light|light ?bulb|\bbulb\b/.test(n) && !/sensor|switch/.test(n)) return { dim: 20, bright: 10, color: "#e8f4ff", flicker: false };

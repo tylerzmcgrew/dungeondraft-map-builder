@@ -264,9 +264,9 @@ async function buildScene(S, quiet = false, target = null) {
   if (S.opts.lights !== false) { // torches, lamps, braziers and fires give light, and the scene is darkened so they matter
     const lights = propLights(L, { cellPx, ppsq, assigns: S.assigns, slotOv: S.slotOv, custom: S.custom, seed: S.seed, wallInset: wallThickness(images.wall, cellPx, ppsq, S.wallThick ?? WALL_FRAC) / 2 });
     if (lights.length) {
-      try { await scene.createEmbeddedDocuments("AmbientLight", tagT(lights)); lightCount = lights.length; }
+      try { await scene.createEmbeddedDocuments("AmbientLight", withFlags(tagT(lights), S, LINK_RECEIVE)); lightCount = lights.length; } // (linked: a ship's lanterns sail with her)
       catch (e) {
-        try { await scene.createEmbeddedDocuments("AmbientLight", lights); lightCount = lights.length; }
+        try { await scene.createEmbeddedDocuments("AmbientLight", withFlags(lights, S, LINK_RECEIVE)); lightCount = lights.length; }
         catch (e2) { console.warn("Map Builder: could not add lights", e2); ui.notifications.warn(loc("App.FoundryDidNotAcceptThe2")); }
       }
       try { if (lightCount && !((scene.environment?.darknessLevel ?? scene.darkness ?? 0) > 0)) await scene.update({ "environment.darknessLevel": S.opts.darkness ?? 0.6 }); }
@@ -371,7 +371,7 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
 }
 
 /** One Journal for the building (a page per room) and a pin on every room. The GM sees them; players do not. groups: [{ level, levelId?, bottom?, cellPx, notes }] */
-async function makeJournal(scene, name, groups) {
+async function makeJournal(scene, name, groups, S = null) {
   try {
     const rows = groups.flatMap(g => g.notes.map(n => ({ g, n })));
     const entry = await getDocumentClass("JournalEntry").create({
@@ -384,8 +384,9 @@ async function makeJournal(scene, name, groups) {
       ...(g.levelId ? { levels: [g.levelId], elevation: g.bottom } : {})
     }));
     if (pins.length) {
-      try { await scene.createEmbeddedDocuments("Note", pins); }
-      catch (e) { await scene.createEmbeddedDocuments("Note", pins.map(({ levels, elevation, ...p }) => p)); }
+      const link = arr => (S?.opts?.layout === "ship" ? withFlags(arr, S, LINK_RECEIVE) : arr); // (a ship's notes sail with her)
+      try { await scene.createEmbeddedDocuments("Note", link(pins)); }
+      catch (e) { await scene.createEmbeddedDocuments("Note", link(pins.map(({ levels, elevation, ...p }) => p))); }
     }
   } catch (e) { console.warn("Map Builder: could not make the GM notes", e); ui.notifications.warn(loc("App.TheBuildingWasMadeBut2")); }
 }
@@ -498,6 +499,15 @@ async function buildLevels(S, into = null) {
       made[0].docs.Tile.push(...st);
     } catch (e) { console.warn("Map Builder: could not put up the sails", e); }
   }
+  if (S.opts.layout === "ship" && S.opts.lights !== false) try { // the lanterns on a big ship's taffrail (painted on her hull's picture) give light
+    const K = SHIP_KINDS[S.opts.ship], top = lv.filter(l => l.f >= 0).sort((a, b) => b.f - a.f)[0];
+    if (K && ["carrack", "galleon"].includes(S.opts.ship) && top) {
+      const cy = SHIP_MARGIN + K.beam / 2, sx = SHIP_MARGIN - 0.1;
+      const lights = [-0.32, 0, 0.32].map(v => ({ x: Math.round(sx * cellPx), y: Math.round((cy + v * K.beam * K.stern) * cellPx), rotation: 0, hidden: false, walls: true, vision: false, elevation: top.bottom, levels: lv.filter(l => l.f >= 0).map(l => l.id),
+        config: { dim: 20, bright: 8, color: "#ffd9a0", alpha: 0.25, angle: 360, luminosity: 0.5, attenuation: 0.5, coloration: 1, animation: { type: "torch", speed: 2, intensity: 2 } }, flags: { [MOD]: { part: "stern-lantern" } } }));
+      await scene.createEmbeddedDocuments("AmbientLight", withFlags(lights, S, LINK_RECEIVE));
+    }
+  } catch (e) { console.warn("Map Builder: could not light the stern lanterns", e); }
   if (roofId) {
     try {
       ui.notifications.info(loc("App.BuildingTheRoof"));
@@ -510,7 +520,7 @@ async function buildLevels(S, into = null) {
       made[0].docs.main.push(...rt);
     } catch (e) { console.warn("Map Builder: could not build the roof", e); ui.notifications.warn(loc("App.TheRoofCouldNotBe")); }
   }
-  if (S.opts.notes !== false) await makeJournal(scene, S.name, made.map(m => ({ level: levelLabel(m.level.f), levelId: m.level.id, bottom: m.level.bottom, cellPx, notes: m.notes ?? [] })));
+  if (S.opts.notes !== false) await makeJournal(scene, S.name, made.map(m => ({ level: levelLabel(m.level.f), levelId: m.level.id, bottom: m.level.bottom, cellPx, notes: m.notes ?? [] })), S);
   try { await linkStairsLevels(scene, made, cellPx, S); }
   catch (e) { console.warn("Map Builder: could not link the stairs", e); ui.notifications.warn(loc("App.TheLevelsWereBuiltBut")); }
   try { await addFloorSurfaces(scene, made, cellPx, S, seeAbove); } catch (e) { console.warn("Map Builder: could not add the floor surfaces", e); }

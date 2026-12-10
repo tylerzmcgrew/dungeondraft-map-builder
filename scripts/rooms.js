@@ -230,7 +230,9 @@ function board(r, blocked, R, emit, opts = {}) {
     },
     /** wall lights every few cells */
     lights(every = 3.2) {
-      if (opts.lights === false) return; // a room with a shaped outline has no straight wall to hang them on
+      if (opts.lights === false) { // a room with a shaped outline has no straight wall to hang them on: on a ship, a lantern stands on the deck instead
+        if (opts.ship) { const cx = r.x + r.w / 2, cy = r.y + r.h / 2; [[0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6], [0, 0], [1.2, 0], [-1.2, 0]].some(([dx, dy]) => b.put("light", cx + dx * r.w / 3, cy + dy * r.h / 3, 0.5, 0.5, 0)); }
+        return; }
       for (const [side, len] of [["N", r.w], ["S", r.w], ["W", r.h], ["E", r.h]]) {
         for (let p = 1.6; p < len - 1; p += every) {
           if (R() > 0.7) continue;
@@ -394,13 +396,13 @@ const SHIP_PURPOSES = {
     boatPut(b, "keg", 0.08, -0.35, 0.6, 0.6); boatPut(b, "fishbasket", 0.34, 0.85, 0.7, 0.7);
   }, { dress: false }),
   cuddy: shipRoom("Cuddy", [1, 1], "A little cabin in the bow, under the foredeck: a bunk, a sea chest, a lamp, the spare sail.", b => {
-    boatPut(b, "bed", 0.76, -0.45, 0.8, 1.7, 90); boatPut(b, "chest", 0.69, 0.65, 0.7, 0.5); boatPut(b, "sack", 0.86, 0.25, 0.5, 0.5);
+    boatPut(b, "bed", 0.76, -0.45, 0.8, 1.7, 90); boatPut(b, "chest", 0.69, 0.65, 0.7, 0.5); boatPut(b, "light", 0.86, 0.25, 0.45, 0.45);
   }, { dress: false }),
   keelaft: shipRoom("Steering deck", [1, 1], "The after deck of a keelboat, where the steersman works the long sweep over the stern: a water cask, a coil of rope, the crew's cooking fire in its sand box.", b => {
     boatPut(b, "brazier", 0.15, 0.6, 0.65, 0.65); boatPut(b, "keg", 0.19, -0.65, 0.6, 0.6); boatPut(b, "rope", 0.09, 0.8, 0.5, 0.5);
   }, { dress: false }),
   cargobox: shipRoom("Cargo box", [1, 1], "The long cabin amidships, roofed against the weather: bales, barrels and crates of cargo on both sides of a gangway, two bunks for the crew at the after end.", b => {
-    for (const dy of [-0.8, 0.8]) boatPut(b, "bed", 0.33, dy, 0.85, 1.75, 90);
+    for (const dy of [-0.8, 0.8]) boatPut(b, "bed", 0.33, dy, 0.85, 1.75, 90); boatPut(b, "light", 0.33, 0, 0.45, 0.45);
     const roles = ["crate", "keg", "sack", "crate", "crate", "keg"], sz = { crate: 0.85, keg: 0.7, sack: 0.65 };
     const len = b.opts?.ship?.len ?? 12; let i = 0; for (let x = 5.35; x <= len - 3.4; x += 0.9) for (const dy of [-0.95, 0.95]) { const f = x / len; const k = roles[(i++ * 7 + 3) % roles.length]; if (b.R() < 0.85) boatPut(b, k, f, dy * (sz[k] > 0.8 ? 1 : 1.05), sz[k], sz[k]); }
   }, { dress: false }),
