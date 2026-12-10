@@ -8,7 +8,8 @@ import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 import { bakeTown, townWalls, groundOf } from "./town.js";
 import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly, SHIP_KINDS, MARGIN as SHIP_MARGIN } from "./ship.js";
-import { t as loc } from "./text.js";
+import { t as loc, tl } from "./text.js";
+import { makeEncounter, paintEncounter, ENC_SITES, ENC_SIZES, ENC_CLIMATES } from "./encounter.js";
 import { localizeTables } from "./i18n.js";
 
 let basicsP = null;
@@ -880,6 +881,87 @@ class TownApp extends BuilderApp {
   }
 }
 
+/** Build an overland encounter map: the painted ground (in tiles of at most 4096 pixels), walls for the ruin, the tents and the big trunks,
+ * our own props, the camp fire's light, difficult-terrain regions, and a GM note. */
+async function buildEncounter(o) {
+  const a = api(), E = makeEncounter(o.seed, o), c = 100, W = E.cols * c, H = E.rows * c, name = o.name || tl(`Enc.Site.${E.site}`, ENC_SITES[E.site]);
+  ui.notifications.info(tl("Enc.Painting", "Painting the map..."));
+  const cv = paintEncounter(E, c), dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "encounter").toLowerCase(), stamp = Date.now().toString(36);
+  await a.ensureDir?.(dir);
+  const scene = await getDocumentClass("Scene").create({ name, width: W, height: H, padding: 0, backgroundColor: "#4d6634", grid: { size: c, distance: 5, units: "ft" }, tokenVision: true,
+    environment: { darknessLevel: E.night ? 0.75 : 0 }, flags: { [MOD]: { encounter: { seed: E.seed, site: E.site, climate: E.climate } } } });
+  if (scene.width !== W || scene.height !== H) await scene.update({ width: W, height: H, padding: 0 });
+  const MAXT = 4096, tiles = [];
+  for (let y = 0; y < H; y += MAXT) for (let x = 0; x < W; x += MAXT) {
+    const w = Math.min(MAXT, W - x), h = Math.min(MAXT, H - y), part = document.createElement("canvas"); part.width = w; part.height = h;
+    part.getContext("2d").drawImage(cv, x, y, w, h, 0, 0, w, h);
+    const path = `${dir}/${slug}-${stamp}-${x / MAXT}-${y / MAXT}.webp`;
+    await a.uploadTo(path, await canvasToBlob(part, "image/webp", 0.9), "image/webp");
+    tiles.push({ texture: { src: path, anchorX: 0.5, anchorY: 0.5 }, x: x + w / 2, y: y + h / 2, width: w, height: h, locked: true, sort: -2000, flags: { [MOD]: { part: "ground" } } });
+  }
+  const B = await basics(), src = n => B?.items.find(i => i.name === n)?.src;
+  for (const p of E.props) { const s0 = src(p.name); if (s0) tiles.push({ texture: { src: s0, anchorX: 0.5, anchorY: 0.5 }, x: Math.round(p.x * c), y: Math.round(p.y * c), width: Math.round(p.w * c), height: Math.round(p.h * c), rotation: Math.round(p.rot ?? 0), sort: 100, flags: { [MOD]: { part: "prop" } } }); }
+  await scene.createEmbeddedDocuments("Tile", tiles);
+  const walls = E.walls.map(w => ({ c: [w.x1, w.y1, w.x2, w.y2].map(v => Math.round(v * c)), ...(w.door ? { door: 1, ds: 0 } : {}), ...(w.kind === "trunk" ? { sound: 0 } : {}), flags: { [MOD]: { part: w.kind } } })).filter(w => w.c[0] !== w.c[2] || w.c[1] !== w.c[3]);
+  if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
+  if (E.lights.length) await scene.createEmbeddedDocuments("AmbientLight", E.lights.map(l => ({ x: Math.round(l.x * c), y: Math.round(l.y * c), walls: true,
+    config: { dim: l.dim, bright: l.bright, color: l.color, alpha: 0.25, angle: 360, luminosity: 0.5, attenuation: 0.5, coloration: 1, animation: l.flicker ? { type: "torch", speed: 2, intensity: 2 } : { type: null } } })));
+  try { // difficult terrain: the ford, the fallen rubble; deep water up and down stream
+    const regs = E.regions.map(r => {
+      let shapes;
+      if (r.circle) shapes = [{ type: "circle", x: r.circle.x * c, y: r.circle.y * c, radius: r.circle.r * c, hole: false }];
+      else { const L = [], Rr = [], pts = r.line; pts.forEach((p, i) => { const q0 = pts[Math.max(0, i - 1)], q1 = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(q1.x - q0.x, q1.y - q0.y) || 1, nx = -(q1.y - q0.y) / l, ny = (q1.x - q0.x) / l;
+          if (i % 2 && i !== pts.length - 1) return; L.push([(p.x + nx * r.w / 2) * c, (p.y + ny * r.w / 2) * c]); Rr.push([(p.x - nx * r.w / 2) * c, (p.y - ny * r.w / 2) * c]); });
+        shapes = [{ type: "polygon", points: [...L, ...Rr.reverse()].flat().map(Math.round), hole: false }];
+        if (r.minus) shapes.push({ type: "circle", x: r.minus.x * c, y: r.minus.y * c, radius: r.minus.r * c, hole: true }); }
+      return { name: r.name, color: r.kind === "deep" ? "#2f6fa0" : "#a07a3a", shapes, visibility: CONST.REGION_VISIBILITY?.GAMEMASTER ?? 1,
+        behaviors: [{ name: r.name, type: "modifyMovementCost", system: { difficulties: { walk: 2 } } }], flags: { [MOD]: { part: r.kind } } };
+    });
+    if (regs.length) await scene.createEmbeddedDocuments("Region", regs);
+  } catch (e) { console.warn("Map Builder: could not mark the difficult terrain", e); }
+  if (o.notes !== false && E.notes.length) await makeJournal(scene, name, [{ level: "", cellPx: c, notes: E.notes }]);
+  ui.notifications.info(tl("Enc.Ready", "\"{name}\" is ready.", { name }));
+  await scene.view();
+  return scene;
+}
+
+/** The encounter-map window: what kind of place, how big, the climate, day or night, a seed; a preview; Build. */
+class EncounterApp extends PlainApp {
+  static DEFAULT_OPTIONS = { id: "ddmb-encounter", classes: ["ddt", "ddmb-win"], tag: "div", window: { title: tl("Enc.Title", "Encounter map"), icon: "fa-solid fa-tree", resizable: true }, position: { width: 760, height: 560 } };
+  async _onRender(context, options) {
+    await super._onRender?.(context, options);
+    if (this._mounted) return; this._mounted = true;
+    const KEY = `${MOD}.encounter`, S = Object.assign({ site: "road", size: "medium", climate: "temperate", night: false, seed: foundry.utils.randomID(6).toLowerCase(), name: "" }, JSON.parse(localStorage.getItem(KEY) || "{}"));
+    const mount = this.mountEl, h = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v); e.append(...kids.filter(k => k != null)); return e; };
+    const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+    const pick = (key, opts) => h("select", { onchange: e => { S[key] = e.target.value; save(); draw(); } }, ...opts.map(([v, label]) => h("option", { value: v, selected: S[key] === v }, label)));
+    const cvs = h("canvas", { style: "max-width:100%;max-height:100%;border:1px solid #0006;border-radius:4px" });
+    const seedIn = h("input", { type: "text", value: S.seed, style: "width:7em", onchange: e => { S.seed = e.target.value.trim() || foundry.utils.randomID(6).toLowerCase(); save(); draw(); } });
+    const nameIn = h("input", { type: "text", value: S.name, style: "width:9em", onchange: e => { S.name = e.target.value; save(); } });
+    const draw = () => { nameIn.placeholder = tl(`Enc.Site.${S.site}`, ENC_SITES[S.site]); const E = makeEncounter(S.seed, S), k = Math.max(6, Math.floor(Math.min(460 / E.cols, 420 / E.rows))), cv = paintEncounter(E, k); cvs.width = cv.width; cvs.height = cv.height; const g = cvs.getContext("2d"); g.drawImage(cv, 0, 0);
+      g.strokeStyle = "#c33"; g.lineWidth = 2; for (const w of E.walls) if (w.kind !== "trunk") { g.beginPath(); g.moveTo(w.x1 * k, w.y1 * k); g.lineTo(w.x2 * k, w.y2 * k); g.stroke(); }
+      if (S.night) { g.fillStyle = "rgba(10,15,40,.45)"; g.fillRect(0, 0, cvs.width, cvs.height); } };
+    const row = (label, input) => h("label", { style: "display:flex;justify-content:space-between;align-items:center;gap:.5em;margin:.35em 0" }, label, input);
+    const left = h("div", { style: "flex:0 0 230px;display:flex;flex-direction:column" },
+      h("p", { class: "ddmb-hint", style: "margin-top:0" }, tl("Enc.Intro", "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp or a ruin. Big trunks, tents and the ruin's walls block sight.")),
+      row(tl("Enc.SiteLabel", "Place"), pick("site", Object.entries(ENC_SITES).map(([k, v]) => [k, tl(`Enc.Site.${k}`, v)]))),
+      row(tl("Enc.SizeLabel", "Size"), pick("size", Object.entries(ENC_SIZES).map(([k, [w, hh]]) => [k, `${tl(`Enc.Size.${k}`, k[0].toUpperCase() + k.slice(1))} (${w} × ${hh})`]))),
+      row(tl("Enc.ClimateLabel", "Climate"), pick("climate", ENC_CLIMATES.map(k => [k, tl(`Enc.Climate.${k}`, k[0].toUpperCase() + k.slice(1))]))),
+      h("label", { class: "ddmb-check", style: "margin:.35em 0" }, h("input", { type: "checkbox", checked: S.night, onchange: e => { S.night = e.target.checked; save(); draw(); } }), ` ${tl("Enc.Night", "At night (the scene dark, the fire lit)")}`),
+      row(tl("Enc.Seed", "Seed"), h("span", { style: "display:flex;white-space:nowrap" }, seedIn, h("button", { type: "button", title: tl("Enc.Reroll", "Another one"), style: "width:auto;margin-left:.3em", onclick: () => { S.seed = foundry.utils.randomID(6).toLowerCase(); seedIn.value = S.seed; save(); draw(); } }, h("i", { class: "fa-solid fa-dice" })))),
+      row(tl("Enc.Name", "Scene name"), nameIn),
+      h("div", { style: "flex:1" }),
+      h("button", { type: "button", onclick: async e => { const btn = e.currentTarget; btn.disabled = true; try { await buildEncounter({ ...S }); } catch (err) { console.error(err); ui.notifications.error(loc("App.MapBuilder", { message: err.message })); } finally { btn.disabled = false; } } }, h("i", { class: "fa-solid fa-hammer" }), ` ${tl("Enc.Build", "Build scene")}`));
+    mount.style.cssText = "height:100%;display:flex;gap:1em;padding:.6em";
+    mount.append(left, h("div", { style: "flex:1;display:flex;align-items:center;justify-content:center;min-width:0" }, cvs));
+    draw();
+  }
+  static open() {
+    if (!api()) return ui.notifications.error(loc("App.DungeondraftAssetTiles11"));
+    return (foundry.applications.instances.get("ddmb-encounter") ?? new EncounterApp()).render({ force: true });
+  }
+}
+
 /** Settings menus must be application classes; this one just opens the builder. */
 class OpenerMenu extends ApplicationV2 {
   static DEFAULT_OPTIONS = { id: "ddmb-menu-opener", window: { title: loc("App.DungeondraftMapBuilder") }, position: { width: 1, height: 1 } };
@@ -993,7 +1075,8 @@ Hooks.on("getSceneControlButtons", controls => {
   const tiles = Array.isArray(controls) ? controls.find(c => c.name === "tiles") : controls.tiles;
   if (!tiles) return;
   const town = { name: "ddmbTown", title: loc("App.TownAndCityBuilder"), icon: "fa-solid fa-city", button: true, order: 99, visible: true, onChange: () => TownApp.open(), onClick: () => TownApp.open() };
-  if (Array.isArray(tiles.tools)) tiles.tools.push(tool, town); else { tiles.tools.ddmbBuilder = tool; tiles.tools.ddmbTown = town; }
+  const enc = { name: "ddmbEncounter", title: tl("Enc.Title", "Encounter map"), icon: "fa-solid fa-tree", button: true, order: 100, visible: true, onChange: () => EncounterApp.open(), onClick: () => EncounterApp.open() };
+  if (Array.isArray(tiles.tools)) tiles.tools.push(tool, town, enc); else { tiles.tools.ddmbBuilder = tool; tiles.tools.ddmbTown = town; tiles.tools.ddmbEncounter = enc; }
 });
 
 Hooks.on("renderSceneDirectory", (app, html) => {
@@ -1005,7 +1088,9 @@ Hooks.on("renderSceneDirectory", (app, html) => {
   b.addEventListener("click", () => BuilderApp.open());
   const t = Object.assign(document.createElement("button"), { type: "button", className: "ddmb-open ddmb-open-town", innerHTML: `<i class="fa-solid fa-city"></i> ${foundry.utils.escapeHTML(loc("App.TownBuilder"))}` });
   t.addEventListener("click", () => TownApp.open());
-  header.append(b, t);
+  const en = Object.assign(document.createElement("button"), { type: "button", className: "ddmb-open ddmb-open-enc", innerHTML: `<i class="fa-solid fa-tree"></i> ${foundry.utils.escapeHTML(tl("Enc.Title", "Encounter map"))}` });
+  en.addEventListener("click", () => EncounterApp.open());
+  header.append(b, t, en);
 });
 
 // opening a secret door takes the wall-look tile away; closing it puts it back
@@ -1017,5 +1102,5 @@ Hooks.on("updateWall", (wall, change) => {
 });
 
 Hooks.once("ready", () => {
-  game.modules.get(MOD).api = { open: () => BuilderApp.open(), openTown: () => TownApp.open() };
+  game.modules.get(MOD).api = { open: () => BuilderApp.open(), openTown: () => TownApp.open(), openEncounter: () => EncounterApp.open(), buildEncounter };
 });

@@ -58,6 +58,15 @@ Every house is a real Map Builder building turned so its door faces the street. 
 
 **Market day** and **Night** (under How the map looks) change how the town map is painted: stalls and crowds, or moonlight with lit windows and lanterns. **Tokens follow the ground** keeps the height of the land in the scene: tokens walking up the hills and mountains round the town rise with them (the town itself is at 0; tokens flying or upstairs are left alone). **Build the town map** makes the whole town as one scene, with a pin on each building picked, which is built as a scene of its own. **Build the part at full size** makes the marked part at full size: one square is 5 feet, every building has its walls and doors, and the buildings picked inside it are built in place, with their floors as levels of the scene and working stairs. Zoom in with the buttons above the map, or turn the mouse wheel over it (drag with the right button to move about); close up, a town is shown as it will be painted. All of the town is drawn by the module; no pack art is needed.
 
+### Encounter maps
+
+The **Encounter map** window (the tree button in the Scenes tab or in the Tiles tools) paints a piece of the country at battle-map size, one square 5 feet: **a road through the woods**, **a campsite** beside the road, **a ruined watchtower** on a rise above it, or **a river ford**. Choose the size, the climate (the same six as towns) and day or night, see it in the preview, and **Build scene**.
+
+- Big tree trunks, the tents and the tower's walls block sight; the tent flaps are doors.
+- The camp's fire gives light (at night the scene is dark and the fire lit). The props are the module's own art: the fire, bedrolls, packs, the tower's spiral stair and rubble.
+- The ford, the tower's fallen rubble and the deep water are regions of difficult terrain, which only the GM sees.
+- Each map has a GM note with ideas for who is there.
+
 ### Advanced
 
 The full editor, in tabs:

@@ -20,6 +20,9 @@
   - Where they go: in the corridors, and just inside the door of a room worth guarding (a treasury, a crypt, a shrine), never in a doorway, by the stairs or under furniture.
   - Each is a region only the GM sees. When a token steps in, it says in the chat what happened, with the save and a damage roll to click, then goes quiet (turn its behaviour back on to set it again). A pit or a net stops the token. A teleport rune sends the token to a landing square in another room.
   - Each trap and each secret door has a GM note, with a pin on the map: the save, the damage, and the checks to find and disarm it.
+- **Encounter maps**: a new window (the tree button in the Scenes tab and the Tiles tools) paints a battle map of the country: a road through the woods, a campsite, a ruined watchtower or a river ford, small, medium or large, in any of the town climates, by day or by night.
+  - Big trunks, tents and the tower's walls are walls; the tent flaps are doors. The camp fire gives light.
+  - The ford, the rubble and the deep water are difficult-terrain regions. Each map has a GM note.
 
 ## 0.44.0 (2026-12-09)
 - **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.

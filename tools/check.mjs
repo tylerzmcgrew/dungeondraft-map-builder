@@ -3,7 +3,7 @@
  * Offline checks for the generators: dungeons, buildings and towns. Runs in plain Node (no Foundry, no canvas).
  *
  *     node tools/check.mjs            all of it
- *     node tools/check.mjs towns      one part: dungeons | buildings | ships | towns | grand
+ *     node tools/check.mjs towns      one part: dungeons | buildings | ships | towns | grand | land | traps | encounters
  *
  * Prints what it found and exits 1 if anything is past its limit. GitHub runs it on every push (.github/workflows/check.yml).
  */
@@ -12,6 +12,8 @@ import { makeTown, townBuildingLayouts, townDefaults, townWalls, groundOf, TOWN_
 import { makeCity } from "../scripts/city.js";
 import { RECIPES } from "../scripts/recipes.js";
 import { SHIP_KINDS } from "../scripts/ship.js";
+import { makeEncounter, ENC_SITES, ENC_CLIMATES, ENC_SIZES } from "../scripts/encounter.js";
+import { pickTraps } from "../scripts/traps.js";
 
 const only = process.argv[2];
 const fails = [];
@@ -182,6 +184,42 @@ if (!only || only === "towns" || only === "land") {
     if (climate === "mountain" && Math.max(...G.ft) < 20) flatMtn++;
   } catch (e) { gErrs++; if (gErrs === 1) console.log(`  error (ground ${i}): ${e.message}`); }
   limit("ground heights: errors", gErrs, 0); limit("buildings off the ground (not at 0)", raised, 0); limit("mountain towns with no heights round them", flatMtn, 0);
+}
+
+if (!only || only === "traps") {
+  console.log("\nTraps");
+  let errs = 0, inDoor = 0, underThings = 0, onLanding = 0, none = 0, n = 0;
+  for (const id of ["dungeon", "deep-dungeon", "caves", "keep", "temple"]) for (let i = 0; i < 12; i++) try {
+    const r = RECIPES.find(x => x.id === id), o = { ...r.opts, floor: r.opts.basements ? -1 : 0 }, L = buildLayout(makePlan(`tr-${i}`, o), o, `tr-${i}`), T = pickTraps(L, i % 2 ? "many" : "few", `tr-${i}`);
+    n += T.length; if (!T.length) none++;
+    for (const t of T) {
+      if (L.doors.some(d => Math.abs((d.x1 + d.x2) / 2 - (t.x + 0.5)) < 1.01 && Math.abs((d.y1 + d.y2) / 2 - (t.y + 0.5)) < 1.01)) inDoor++;
+      if (L.slots.some(q => q.mode === "free" && q.fit && q.kind !== "rug" && q.kind !== "runner" && Math.abs(q.ax - (t.x + 0.5)) < 0.5 && Math.abs(q.ay - (t.y + 0.5)) < 0.5)) underThings++;
+      if (T.some(o2 => o2.dest && Math.abs(o2.dest.x - t.x) <= 1 && Math.abs(o2.dest.y - t.y) <= 1)) onLanding++;
+    }
+  } catch (e) { errs++; if (errs === 1) console.log(`  error (${id} ${i}): ${e.message}`); }
+  console.log(`  ${n} traps`);
+  limit("traps: errors", errs, 0); limit("traps in or beside a doorway", inDoor, 0); limit("traps under furniture", underThings, 0); limit("traps on a teleport's landing", onLanding, 0); limit("levels with no trap", none, 6);
+}
+
+if (!only || only === "encounters") {
+  console.log("\nEncounter maps");
+  let errs = 0, offMap = 0, treeOnRoad = 0, treeInCamp = 0, propUnderTree = 0, tentOnTree = 0, bare = 0, n = 0;
+  for (const site of Object.keys(ENC_SITES)) for (const climate of ENC_CLIMATES) for (const size of Object.keys(ENC_SIZES)) for (let i = 0; i < 3; i++) try {
+    const E = makeEncounter(`enc-${i}`, { site, climate, size }); n++;
+    const inMap = (x, y) => x >= 0 && y >= 0 && x <= E.cols && y <= E.rows;
+    for (const p of E.props) if (!inMap(p.x, p.y)) offMap++;
+    for (const w of E.walls) if (w.kind !== "trunk" && (!inMap(w.x1, w.y1) || !inMap(w.x2, w.y2))) offMap++;
+    const segD = (pts, x, y) => { let d = Infinity; for (let k = 0; k < pts.length - 1; k++) { const a = pts[k], b = pts[k + 1], dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l)); d = Math.min(d, Math.hypot(a.x + dx * t - x, a.y + dy * t - y)); } return d; };
+    for (const t of E.trees) if (segD(E.road, t.x, t.y) < E.roadW / 2 + 0.3) treeOnRoad++;
+    const main = E.glades.find(g => !g.small); if (main) for (const t of E.trees) if (Math.hypot(t.x - main.x, t.y - main.y) < main.r - 0.5) treeInCamp++;
+    for (const p of E.props) if (E.trees.some(t => t.trunk && Math.hypot(t.x - p.x, t.y - p.y) < 0.6)) propUnderTree++;
+    for (const tt of E.tents) if (E.trees.some(t => Math.hypot(t.x - tt.x, t.y - tt.y) < 1.2)) tentOnTree++;
+    if (climate !== "desert" && E.trees.length < E.cols * E.rows / 40) bare++;
+  } catch (e) { errs++; if (errs === 1) console.log(`  error (${site} ${climate} ${size} ${i}): ${e.message}`); }
+  console.log(`  ${n} maps`);
+  limit("encounter maps: errors", errs, 0); limit("props or walls off the map", offMap, 0); limit("trees on the road", treeOnRoad, 0); limit("trees in the camp or under the tower", treeInCamp, 0);
+  limit("props on a tree trunk", propUnderTree, 0); limit("tents on a tree", tentOnTree, 0); limit("woods with hardly a tree", bare, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");

@@ -44,8 +44,10 @@ export function pickTraps(L, how = "few", seed = "traps") {
   // just inside the door of a room worth guarding
   for (const d of L.doors ?? []) for (const rid of d.rooms ?? []) { const r = L.rooms[rid]; if (!r || !GUARDED.has(r.purposeUsed)) continue;
     const cx = Math.floor((d.x1 + d.x2) / 2), cy = Math.floor((d.y1 + d.y2) / 2);
-    for (const [x, y] of d.dir === "v" ? [[cx, cy], [cx - 1, cy]] : [[cx, cy], [cx, cy - 1]]) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const X = x + dx * 2, Y = y + dy * 2; if (L.roomAt?.[Y * W + X] === rid && X > 0 && Y > 0 && X < W - 1 && Y < H - 1 && !busy.has(`${X},${Y}`)) guarded.push({ x: X, y: Y, room: rid }); } }
+    // the square two in from the door (one clear square inside it), or beside that one
+    for (const [x, y, ix, iy] of d.dir === "v" ? [[cx, cy, 1, 0], [cx - 1, cy, -1, 0]] : [[cx, cy, 0, 1], [cx, cy - 1, 0, -1]]) for (const lat of [0, 1, -1]) {
+      const X = x + ix * 2 + (iy ? lat : 0), Y = y + iy * 2 + (ix ? lat : 0);
+      if (L.roomAt?.[Y * W + X] === rid && X > 0 && Y > 0 && X < W - 1 && Y < H - 1 && !busy.has(`${X},${Y}`) && !near.has(`${X},${Y}`)) guarded.push({ x: X, y: Y, room: rid }); } }
   const pool = [...guarded.map(c => ({ ...c, w: 3 })), ...corr.map(c => ({ ...c, w: 1 }))], out = [];
   const total = () => pool.reduce((a, c) => a + c.w, 0);
   for (let k = 0; k < 200 && out.length < n && pool.length; k++) {

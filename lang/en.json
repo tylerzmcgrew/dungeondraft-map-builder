@@ -1774,6 +1774,50 @@
         "poison": "poison",
         "fire": "fire"
       }
+    },
+    "Enc": {
+      "CampTitle": "The camp",
+      "CampNote": "<p>A camp in a clearing off the road: a fire still burning, two tents with their flaps to it, bedrolls round it, packs and stores.</p><p><b>Who is here?</b> Travellers, bandits watching the road, a patrol, or no one at all: the fire is warm but the camp is empty.</p><p>The tents block sight; their door flaps open. The fire gives light (darken the scene for a camp at night).</p>",
+      "TowerTitle": "The watchtower",
+      "TowerNote": "<p>A ruined watchtower on a rise above the road: a round shell of stone, its roof and floors long gone, one side fallen in. A spiral stair still climbs the inside of the wall to a broken top, 30 feet up, with a view down the road both ways.</p><p>The fallen side is a slope of rubble (difficult terrain); the doorway faces the road. Beside it, two walls of an outbuilding still stand.</p><p><b>Who is here?</b> Bandits using it as a lookout, a beast's den, or an old guard who never left.</p>",
+      "Rubble": "Rubble (difficult terrain)",
+      "Ford": "The ford (difficult terrain)",
+      "Deep": "Deep water (swim)",
+      "FordTitle": "The ford",
+      "FordNote": "<p>The road crosses the river at a ford: knee-deep water over gravel, fast but steady, stepping stones for those on foot. Up and down stream the river runs deep and quick.</p><p>The ford is difficult terrain. Off it, the water is deep: a creature swims (Strength (Athletics) DC 12 each turn or be swept 10 feet downstream).</p><p><b>Who is here?</b> A toll-keeper's men, an ambush from the far bank, or something under the water.</p>",
+      "RoadTitle": "The road",
+      "RoadNote": "<p>A road through thick woods: wheel ruts, roots across it, the trees close on both sides. Big trunks give cover (they block sight); the undergrowth off the road is difficult terrain.</p><p><b>Who is here?</b> An ambush from both sides, a broken-down cart, a lone rider coming the other way.</p>",
+      "Painting": "Painting the map...",
+      "Ready": "\"{name}\" is ready.",
+      "Title": "Encounter map",
+      "Intro": "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp or a ruin. Big trunks, tents and the ruin's walls block sight.",
+      "SiteLabel": "Place",
+      "SizeLabel": "Size",
+      "ClimateLabel": "Climate",
+      "Night": "At night (the scene dark, the fire lit)",
+      "Seed": "Seed",
+      "Reroll": "Another one",
+      "Name": "Scene name",
+      "Build": "Build scene",
+      "Site": {
+        "road": "Road through the woods",
+        "camp": "Campsite",
+        "tower": "Ruined watchtower",
+        "ford": "River ford"
+      },
+      "Size": {
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large"
+      },
+      "Climate": {
+        "temperate": "Temperate",
+        "snow": "Snow",
+        "swamp": "Swamp",
+        "mountain": "Mountain",
+        "tropical": "Tropical",
+        "desert": "Desert"
+      }
     }
   }
 }
