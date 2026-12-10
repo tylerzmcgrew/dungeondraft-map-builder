@@ -36,9 +36,9 @@ export const RECIPES = [
   { id: "galleon", has: ["Quarterdeck with the wheel", "Guns on two decks", "Wardroom and great cabin", "Powder room, brig and hold"], name: "Galleon", icon: "fa-ship", text: "A warship: guns along both sides on two decks, the great cabin and wardroom aft, the powder room and brig deep in the hold.", theme: "ship", belowTheme: "ship",
     opts: { layout: "ship", ship: "galleon", floors: 2, basements: 2, roof: true, stairType: "ladder", windows: "none", chimneys: false, darkness: 0.2 } },
   { id: "dungeon", has: ["Rooms and hallways", "Mixed purposes"], name: "Dungeon", icon: "fa-skull", text: "Rooms joined by hallways, no building on top.", theme: "dungeon",
-    opts: { layout: "dungeon", rooms: 8, cols: 40, rows: 30, floors: 1, basements: 0 } },
+    opts: { traps: "few", layout: "dungeon", rooms: 8, cols: 40, rows: 30, floors: 1, basements: 0 } },
   { id: "deep-dungeon", has: ["Four levels down", "Stairs between levels"], name: "Deep dungeon", icon: "fa-stairs", text: "A dungeon that goes down for several levels, joined by stairs.", theme: "dungeon", belowTheme: "dungeon",
-    opts: { layout: "dungeon", rooms: 7, cols: 40, rows: 30, floors: 1, basements: 4 } },
+    opts: { traps: "few", layout: "dungeon", rooms: 7, cols: 40, rows: 30, floors: 1, basements: 4 } },
   { id: "caves", has: ["Cave rooms", "Winding passages", "Two levels down"], name: "Cave system", icon: "fa-mountain", text: "Winding cave passages that go down two levels.", theme: "cave", belowTheme: "cave",
-    opts: { layout: "dungeon", rooms: 7, cols: 45, rows: 35, floors: 1, basements: 2, shapes: "cave", basementType: "cave" } }
+    opts: { traps: "few", layout: "dungeon", rooms: 7, cols: 45, rows: 35, floors: 1, basements: 2, shapes: "cave", basementType: "cave" } }
 ];

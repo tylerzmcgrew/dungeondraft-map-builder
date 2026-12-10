@@ -16,6 +16,10 @@
   - Her cabins below decks have a lantern standing on the deck, even where the hull curves and no lamp can hang on the wall; small boats have one in the cuddy or the cargo box. The hold and the powder room stay dark.
   - Ovens and spit roasts give firelight, as hearths, stoves and forges do.
   - Lights and the GM's note pins are linked to their building (Link the building on), so a ship's lanterns and notes sail with her.
+- **Traps** (Build: Traps none, a few or many; the Dungeon, Deep dungeon and Caves recipes start with a few). There are eight kinds: hidden pit, dart trap, scything blade, poison gas, fire jet, falling net, alarm and teleport rune.
+  - Where they go: in the corridors, and just inside the door of a room worth guarding (a treasury, a crypt, a shrine), never in a doorway, by the stairs or under furniture.
+  - Each is a region only the GM sees. When a token steps in, it says in the chat what happened, with the save and a damage roll to click, then goes quiet (turn its behaviour back on to set it again). A pit or a net stops the token. A teleport rune sends the token to a landing square in another room.
+  - Each trap and each secret door has a GM note, with a pin on the map: the save, the damage, and the checks to find and disarm it.
 
 ## 0.44.0 (2026-12-09)
 - **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.

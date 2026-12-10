@@ -117,7 +117,11 @@
       "ShipBallista": "Ballista",
       "ShipWeaponCrew": "<p>Needs a crew of {n} to load, aim and fire it.</p>",
       "ShipNoWeapons": "none but the crew's own",
-      "ShipShrugs": "{name} shrugs off {lost} damage: less than its damage threshold of {dt}."
+      "ShipShrugs": "{name} shrugs off {lost} damage: less than its damage threshold of {dt}.",
+      "TrapBang": "Trap!",
+      "TrapLanding": "Trap landing",
+      "Trap": "Trap",
+      "TrapsFailed": "The map was built, but Foundry did not accept the traps."
     },
     "BuildingType": {
       "alchemist": "Alchemist's shop",
@@ -1634,7 +1638,12 @@
       "ClickToBuildShip": "Click to build her with her decks: on the map as a scene of her own, or moored here in a part built at full size.",
       "ShipPickedTip": "Picked: she is built with her decks.",
       "BuildingShipOf": "Building {name} with her decks ({i} of {n})…",
-      "ShipCouldNotBeBuilt": "{label} could not be built in place: {message}"
+      "ShipCouldNotBeBuilt": "{label} could not be built in place: {message}",
+      "Traps": "Traps:",
+      "TrapsTip": "Hidden traps in the corridors and inside the doors of rooms worth guarding: each is a region only the GM sees, that says in the chat what happened when a token steps in, with a GM note.",
+      "Traps_none": "none",
+      "Traps_few": "a few",
+      "Traps_many": "many"
     },
     "Ward": {
       "castle": {
@@ -1708,6 +1717,63 @@
       "many": "Many",
       "none": "None",
       "some": "Some"
+    },
+    "Trap": {
+      "RuleDamage": "{save} save DC {dc}, or {dmg} {type} damage ({half}).",
+      "HalfOnSave": "half on a success",
+      "RuleNoDamage": "{save} save DC {dc} to avoid it.",
+      "Spot": "Found with a Wisdom (Perception) check DC {dc}; disarmed with thieves' tools, Dexterity DC {dc}.",
+      "Lands": "It sends them to the square marked \"landing\" in {room}.",
+      "Title": "Trap",
+      "Someone": "the first one to step here",
+      "Region": "A region on the map sets it off when a token steps in, and says so in the chat; it goes off once. Turn its behaviour back on to set it again.",
+      "SecretDoor": "Secret door",
+      "SecretText": "It looks like plain wall. A Wisdom (Perception) check DC 15 finds it, or DC 10 for someone searching this stretch of wall; a hidden catch opens it. On the map it is a secret door: only the GM sees it until it is opened.",
+      "pit": {
+        "Name": "Hidden pit",
+        "Text": "The floor gives way under {name}: a hidden pit, ten feet deep."
+      },
+      "darts": {
+        "Name": "Dart trap",
+        "Text": "A plate clicks under {name}'s foot and darts shoot from holes in the walls."
+      },
+      "blade": {
+        "Name": "Scything blade",
+        "Text": "A blade swings out of a slot in the wall at {name}."
+      },
+      "gas": {
+        "Name": "Poison gas",
+        "Text": "A hiss: green gas pours from cracks round {name}."
+      },
+      "fire": {
+        "Name": "Fire jet",
+        "Text": "Flame roars out of a hidden nozzle at {name}."
+      },
+      "net": {
+        "Name": "Falling net",
+        "Text": "A weighted net drops from the ceiling onto {name}: restrained until it is cut free (AC 10, 5 hit points)."
+      },
+      "alarm": {
+        "Name": "Alarm",
+        "Text": "A tripwire under {name}'s foot: bells ring somewhere ahead. Whatever is near knows someone is coming."
+      },
+      "teleport": {
+        "Name": "Teleport rune",
+        "Text": "A rune flares under {name}, who is somewhere else in the dungeon."
+      },
+      "Save": {
+        "dex": "Dexterity",
+        "con": "Constitution",
+        "wis": "Wisdom",
+        "str": "Strength"
+      },
+      "Type": {
+        "bludgeoning": "bludgeoning",
+        "piercing": "piercing",
+        "slashing": "slashing",
+        "poison": "poison",
+        "fire": "fire"
+      }
     }
   }
 }

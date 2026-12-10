@@ -1,3 +1,4 @@
+import { pickTraps, trapNotes, trapText, trapRule, trapName, TRAPS } from "./traps.js";
 import { mountBuilder } from "./ui.js";
 import { bakeMap, bakeRoof, chimneyStacks, stacksOnFloor, canvasToBlob, wallThickness, secretDoorTexture, WALL_FRAC } from "./bake.js";
 import { wallData, propTiles, propLights } from "./build.js";
@@ -273,7 +274,9 @@ async function buildScene(S, quiet = false, target = null) {
       catch (e) { console.warn("Map Builder: could not darken the scene", e); }
     }
   }
-  const notes = S.opts.notes !== false ? roomNotes(L, { assigns: S.assigns, slotOv: S.slotOv, seed: S.seed, doorStates: S.doorStates, levelName: target ? levelLabel(S.opts.floor ?? 0) : "" }) : [];
+  const traps = S.opts.layout === "ship" ? [] : pickTraps(L, S.opts.traps ?? "none", `${S.seed}:${S.opts.floor ?? 0}`);
+  if (traps.length) await makeTraps(scene, traps, L, cellPx, S, target);
+  const notes = S.opts.notes !== false ? [...roomNotes(L, { assigns: S.assigns, slotOv: S.slotOv, seed: S.seed, doorStates: S.doorStates, levelName: target ? levelLabel(S.opts.floor ?? 0) : "" }), ...trapNotes(L, traps, S.doorStates)] : [];
   if (!target && notes.length) await makeJournal(scene, S.name, [{ level: "", cellPx, notes }]);
   if (!target && massEditOn(S)) await savePreset(S, scene, [], docs, S.name);
   if (!target) ui.notifications.info(loc(lightCount ? "App.ReadyLights" : "App.Ready", { name: S.name, walls: L.walls.length + L.doors.length, props: tiles.length, lights: lightCount }));
@@ -371,6 +374,31 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
 }
 
 /** One Journal for the building (a page per room) and a pin on every room. The GM sees them; players do not. groups: [{ level, levelId?, bottom?, cellPx, notes }] */
+/** a trap's script: on the GM's side, say in the chat what happened and what to roll, then go quiet (it goes off once) */
+function trapScript(kind) {
+  const rule = trapRule(kind), dmg = TRAPS[kind]?.dmg, stop = kind === "pit" || kind === "net";
+  return `if (!game.users.activeGM?.isSelf) return;
+const tok = event.data.token, name = tok?.name ?? "Someone";
+${stop ? "try { await tok.stopMovement?.(); } catch (e) {}\n" : ""}const text = ${JSON.stringify(trapText(kind, "{name}"))}.replace("{name}", name);
+await ChatMessage.create({ speaker: { alias: ${JSON.stringify(trapName(kind))} }, content: "<p><b>" + ${JSON.stringify(loc("App.TrapBang"))} + "</b> " + text + "</p>" + ${JSON.stringify(rule ? `<p>${rule}</p>` : "")} + ${JSON.stringify(dmg ? `<p>[[/r ${dmg}]]</p>` : "")} });
+await behavior.update({ disabled: true });`;
+}
+/** each trap is a region only the GM sees: stepping in sets it off (once); a teleport rune also has its landing square */
+async function makeTraps(scene, traps, L, cellPx, S, target) {
+  const vis = CONST.REGION_VISIBILITY?.GAMEMASTER ?? 1, lv = target ? { levels: [target.levelId], elevation: { bottom: target.bottom, top: target.bottom + STORY - 1 } } : {};
+  const box = (x, y) => [{ type: "rectangle", x: x * cellPx, y: y * cellPx, width: cellPx, height: cellPx, rotation: 0, hole: false }];
+  try {
+    for (const [i, tr] of traps.entries()) {
+      const behaviors = [{ name: trapName(tr.kind), type: "executeScript", system: { events: ["tokenMoveIn"], source: trapScript(tr.kind) } }];
+      if (tr.dest) {
+        const [land] = await scene.createEmbeddedDocuments("Region", withFlags([{ name: `${loc("App.TrapLanding")} ${i + 1}`, color: "#7a5cff", shapes: box(tr.dest.x, tr.dest.y), visibility: vis, ...lv, flags: { [MOD]: { trap: "landing" } } }], S, LINK_RECEIVE));
+        behaviors.push({ name: loc("App.TrapLanding"), type: "teleportToken", system: { destinations: [land.uuid], placement: "center", snap: true, choice: false, revealed: false } });
+      }
+      await scene.createEmbeddedDocuments("Region", withFlags([{ name: `${target ? `${levelLabel(S.opts.floor ?? 0)}: ` : ""}${loc("App.Trap")} ${i + 1}: ${trapName(tr.kind)}`, color: "#d0342c", shapes: box(tr.x, tr.y), visibility: vis, ...lv, behaviors, flags: { [MOD]: { trap: tr.kind } } }], S, LINK_RECEIVE));
+    }
+  } catch (e) { console.warn("Map Builder: could not set the traps", e); ui.notifications.warn(loc("App.TrapsFailed")); }
+}
+
 async function makeJournal(scene, name, groups, S = null) {
   try {
     const rows = groups.flatMap(g => g.notes.map(n => ({ g, n })));
@@ -380,7 +408,7 @@ async function makeJournal(scene, name, groups, S = null) {
     });
     const pages = entry.pages.contents ?? [...entry.pages];
     const pins = rows.map(({ g, n }, i) => ({ g, n, page: pages[i] })).filter(r => r.page && !r.n.hall).map(({ g, n, page }) => ({
-      entryId: entry.id, pageId: page.id, x: Math.round(n.x * g.cellPx), y: Math.round(n.y * g.cellPx), text: n.title.replace(/^\d+\.\s*/, ""), iconSize: 36, fontSize: 18, textAnchor: 1, texture: { src: "icons/svg/book.svg" }, global: false,
+      entryId: entry.id, pageId: page.id, x: Math.round(n.x * g.cellPx), y: Math.round(n.y * g.cellPx), text: n.title.replace(/^\d+\.\s*/, ""), iconSize: 36, fontSize: 18, textAnchor: 1, texture: { src: n.icon ?? "icons/svg/book.svg" }, global: false,
       ...(g.levelId ? { levels: [g.levelId], elevation: g.bottom } : {})
     }));
     if (pins.length) {

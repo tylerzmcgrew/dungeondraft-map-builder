@@ -1362,6 +1362,8 @@ export function mountBuilder(root, ctx) {
   /** switches that decide what else is made with the scene */
   const extras = cls => [
     el("label", { class: cls, title: loc("Ui.TorchesLampsBraziersAndFires") }, el("input", { type: "checkbox", checked: S.opts.lights !== false, onchange: e => { S.opts.lights = e.target.checked; save(); } }), ` ${loc("Ui.AddLightsTorchesLampsFires")}`),
+    ...(S.opts.layout === "ship" ? [] : [el("label", { class: cls.replace("check", "num"), title: loc("Ui.TrapsTip") }, `${loc("Ui.Traps")} `, el("select", { onchange: e => { S.opts.traps = e.target.value; save(); } },
+      ...["none", "few", "many"].map(v => el("option", { value: v, selected: (S.opts.traps ?? "none") === v }, loc(`Ui.Traps_${v}`)))))]),
     el("label", { class: cls, title: loc("Ui.AJournalWithAPage") }, el("input", { type: "checkbox", checked: S.opts.notes !== false, onchange: e => { S.opts.notes = e.target.checked; save(); } }), ` ${loc("Ui.AddGMNotesAJournal")}`)
   ];
   const secBuild = () => [
