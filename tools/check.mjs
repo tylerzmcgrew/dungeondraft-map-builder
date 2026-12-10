@@ -11,6 +11,7 @@ import { generate, makePlan, buildLayout, strayWalls, floodProblems, BUILDING_TY
 import { makeTown, townBuildingLayouts, townDefaults, townWalls, groundOf, TOWN_SIZES, TOWN_SHAPES, TOWN_CLIMATES } from "../scripts/town.js";
 import { makeCity } from "../scripts/city.js";
 import { RECIPES } from "../scripts/recipes.js";
+import { SHIP_KINDS } from "../scripts/ship.js";
 
 const only = process.argv[2];
 const fails = [];
@@ -70,7 +71,7 @@ if (!only || only === "ships") {
           const at = (D, dir) => (D?.slots ?? []).filter(q => q.kind === "stairs" && q.dir === dir).map(q => `${Math.round(q.ax ?? q.x)},${Math.round(q.ay ?? q.y)}`);
           for (const k of at(L, "up")) if (!at(decks[f + 1], "down").includes(k)) unmatched++;
           const roles = new Set(L.slots.map(q => q.kind));
-          if (f === 0 && r.id !== "longship" && !roles.has("grating")) missing++;
+          if (f === 0 && r.id !== "longship" && !SHIP_KINDS[r.opts.ship]?.small && !roles.has("grating")) missing++;
           if (f === fl - 1 && fl > 1 && !roles.has("helm")) missing++;
           const of = k => L.slots.filter(q => q.kind === k), masts = of("mast");
           onMast += of("stairs").filter(q => masts.some(m => Math.abs(m.ax - q.ax) < 1 && Math.abs(m.ay - q.ay) < 1)).length; // a ladder up the foremast

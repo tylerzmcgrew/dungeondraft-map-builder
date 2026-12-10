@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- **Small boats**, three new starting points (on a ship's Size step too):
+  - **Rowboat**: an open boat with two thwarts and a pair of oars out on each side.
+  - **Fishing boat**: a lateen sail, the nets and baskets of the catch on the open deck, a cuddy in the bow with a bunk.
+  - **River keelboat**: a long, shallow river boat with its cargo box amidships (cargo along both sides, bunks at the after end), a square sail, the crew's fire box aft, and a long steering sweep over the stern.
+  - Each has the ship's wheel token at its stern to sail it, and its own numbers when made ready for battle.
+  - New art of our own: a thwart, a heap of fishing net, a basket of fish.
+
 ## 0.44.0 (2026-12-09)
 - **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.
 - **Ready for battle** (the ship's Size step, or Advanced): the ship becomes a vehicle (D&D 5e) with an armour class, hull points, a damage threshold and its speed under sail, and its weapons with their attacks: the guns standing on its decks (a galleon's 18 cannons, a carrack's 4), or on a cog a ballista on each castle. Put the wheel token in the combat tracker and the ship takes its turn; attacks on the ship target the wheel. A hit below the damage threshold does nothing (the ship shrugs it off). Our own numbers, written for this module.

@@ -229,4 +229,65 @@ def helm_token():
     base.alpha_composite(out); base.save("assets/tokens/helm_token.png"); print("helm_token.png", base.size)
 
 
-mast(); cannon(); hammock(); wheel(); capstan(); grating(); deck(); boat(); ballista(); helm_token()
+def thwart():
+    """A thwart: the plank seat across a small boat, a rower sits on it (drawn across the boat, top to bottom)."""
+    rnd = random.Random(20); im = canvas(0.4, 1.9); g = ImageDraw.Draw(im); W, H = im.size
+    g.rounded_rectangle([W * 0.08, 0, W * 0.92, H - 1], radius=6 * S, fill=(142, 98, 56), outline=DARK, width=2 * S)
+    grain(g, (W * 0.08, 0, W * 0.92, H), rnd, (142, 98, 56), along="y", n=5)
+    for y in (0.06, 0.94):  # the knees that hold it to the sides
+        g.rectangle([W * 0.2, H * y - 8 * S, W * 0.8, H * y + 8 * S], fill=shade(WOOD, -30), outline=DARK, width=S)
+    finish(im, "thwart.png")
+
+
+def net():
+    """A fishing net heaped on the deck: folds of brown mesh with cork floats along its head rope."""
+    rnd = random.Random(21); im = canvas(1.5, 1.4); W, H = im.size
+    mask = Image.new("L", im.size, 0); mg = ImageDraw.Draw(mask)
+    blobs = [(W * (0.3 + rnd.random() * 0.4), H * (0.3 + rnd.random() * 0.4), W * (0.17 + rnd.random() * 0.12)) for _ in range(6)]
+    for x, y, r in blobs:
+        mg.ellipse([x - r, y - r * 0.85, x + r, y + r * 0.85], fill=255)
+    body = Image.new("RGBA", im.size, (92, 74, 48, 200)); bg = ImageDraw.Draw(body)
+    for x, y, r in blobs:  # the folds: each lump lighter on top
+        bg.ellipse([x - r * 0.8, y - r * 0.75, x + r * 0.5, y + r * 0.3], fill=(116, 96, 64, 210))
+    step = 9 * S
+    for d in (1, -1):  # the mesh: two sets of strands crossing in diamonds
+        for k in range(-H // step - 2, (W + H) // step + 2):
+            x0 = k * step; pts = [(x0 + d * t * 0.0 + t * d, t + rnd.uniform(-1, 1) * S) for t in range(0, H + 1, 6 * S)]
+            pts = [(x0 + d * t, t + rnd.uniform(-1, 1) * S) for t in range(-S, H + 6 * S, 6 * S)]
+            bg.line(pts, fill=(58, 44, 26, 255), width=S + S // 2)
+    for x, y, r in blobs:  # the shadowed edge of each fold
+        bg.arc([x - r, y - r * 0.85, x + r, y + r * 0.85], 20, 160, fill=(52, 38, 22, 255), width=3 * S)
+    im.paste(body, (0, 0), mask)
+    g = ImageDraw.Draw(im)
+    pts = [(W * (0.14 + 0.72 * t), H * (0.5 + 0.28 * math.sin(t * 5.5))) for t in [i / 20 for i in range(21)]]
+    g.line(pts, fill=(205, 186, 146), width=3 * S)  # the head rope
+    for x, y in pts[::3]:
+        g.ellipse([x - 10 * S, y - 6 * S, x + 10 * S, y + 6 * S], fill=(196, 140, 72), outline=DARK, width=S)  # the floats
+    finish(im, "fishing_net.png")
+
+
+def fish_basket():
+    """A round wicker basket of the catch, seen from above: silver fish packed in it head to tail."""
+    rnd = random.Random(22); im = canvas(0.85, 0.85); g = ImageDraw.Draw(im); W, H = im.size; c = W / 2
+    g.ellipse([2 * S, 2 * S, W - 2 * S, H - 2 * S], fill=(170, 132, 76), outline=DARK, width=2 * S)
+    for k in range(36):  # the weave of the rim
+        a = k * math.tau / 36; g.line([c + math.cos(a) * W * 0.40, c + math.sin(a) * W * 0.40, c + math.cos(a) * W * 0.48, c + math.sin(a) * W * 0.48], fill=(120, 88, 46), width=2 * S)
+    g.ellipse([W * 0.12, H * 0.12, W * 0.88, H * 0.88], fill=(70, 58, 40))
+    def fish(x, y, b, L):
+        dx, dy = math.cos(b), math.sin(b); nx, ny = -dy, dx; w = L * 0.24
+        pts = [(x + dx * L * t + nx * w * math.sqrt(max(0, 1 - t * t)) * (1 if t > -0.2 else 0.8), y + dy * L * t + ny * w * math.sqrt(max(0, 1 - t * t))) for t in [i / 12 for i in range(-12, 13)]]
+        pts += [(x + dx * L * t - nx * w * math.sqrt(max(0, 1 - t * t)), y + dy * L * t - ny * w * math.sqrt(max(0, 1 - t * t))) for t in [i / 12 for i in range(12, -13, -1)]]
+        tx, ty = x - dx * L * 0.95, y - dy * L * 0.95
+        g.polygon([(tx, ty), (tx - dx * L * 0.4 + nx * w * 1.2, ty - dy * L * 0.4 + ny * w * 1.2), (tx - dx * L * 0.3, ty - dy * L * 0.3), (tx - dx * L * 0.4 - nx * w * 1.2, ty - dy * L * 0.4 - ny * w * 1.2)], fill=(120, 132, 140), outline=(60, 70, 78))
+        v = rnd.randrange(25); col = (176 + v, 188 + v, 196 + v); g.polygon(pts, fill=col, outline=(60, 70, 78))
+        g.line([(x - dx * L * 0.8, y - dy * L * 0.8), (x + dx * L * 0.7, y + dy * L * 0.7)], fill=(120, 136, 150), width=S)  # the dark back
+        g.ellipse([x + dx * L * 0.7 - 2 * S, y + dy * L * 0.7 - 2 * S, x + dx * L * 0.7 + 2 * S, y + dy * L * 0.7 + 2 * S], fill=(20, 20, 24))
+    base = rnd.random() * math.tau
+    for i in range(11):  # packed across the basket in rows, head to tail
+        row = (i % 4 - 1.5) * W * 0.1; along = ((i // 4) - 1) * W * 0.13 + (W * 0.05 if i % 2 else 0)
+        x, y = c + math.cos(base) * along - math.sin(base) * row, c + math.sin(base) * along + math.cos(base) * row
+        fish(x, y, base + (math.pi if i % 2 else 0) + rnd.uniform(-0.25, 0.25), W * 0.15)
+    finish(im, "fish_basket.png")
+
+
+mast(); cannon(); hammock(); wheel(); capstan(); grating(); deck(); boat(); ballista(); helm_token(); thwart(); net(); fish_basket()

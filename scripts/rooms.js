@@ -76,13 +76,17 @@ export const ROLES = {
   grating: { name: "Hatch gratings", words: ["hatch grating", "cargo hatch", "cargo hold hatch"] },
   rope: { name: "Rope coils", words: ["rope coil"] },
   boat: { name: "Ship's boats", words: ["ship's boat", "ships boat", "rowboat", "row boat", "dinghy"], not: ["wreck", "broken"] },
-  ballista: { name: "Ballistae", words: ["ballista"], not: ["bolt", "ammo"] }
+  ballista: { name: "Ballistae", words: ["ballista"], not: ["bolt", "ammo"] },
+  thwart: { name: "Thwarts (boat seats)", words: ["thwart"] },
+  net: { name: "Fishing nets", words: ["fishing net", "fish net", "net pile", "pile of net"], not: ["cabinet", "hair"] },
+  fishbasket: { name: "Baskets of fish", words: ["fish basket", "basket of fish", "fish crate", "crate of fish"] }
 };
 
 /** Things you walk up to: nothing tall may be put in front of them. */
 const CLEAR = { chest: 0.9, shelf: 0.9, rack: 0.9, cage: 0.8, hearth: 1, alchemy: 0.8, workbench: 0.8, forge: 1, altar: 1, anvil: 0.6, seatOfPower: 1, stove: 0.9, wardrobe: 0.8, winerack: 0.8, loom: 0.7, bath: 0.6 };
 const LOW = new Set(["rug", "debris", "ritual", "runner"]); // lying on the floor: may go anywhere
 import { STAIRS, stairGeometry } from "./stairs.js";
+import { SHIP_KINDS, halfWidth, MARGIN as SHIP_MARGIN } from "./ship.js";
 
 const OPP = { N: "S", S: "N", W: "E", E: "W" };
 const RSIDE = { N: 0, S: 180, W: 270, E: 90 };
@@ -289,6 +293,19 @@ const shipsBoat = (b) => { const r = b.r, cy = r.y + r.h / 2; if (!["carrack", "
 /** a ballista on a castle deck of a ship fitted for battle (one with no guns), pointing out over the bow or the stern */
 const ballistaOn = (b, aft) => { if (!b.opts?.ship?.armed) return; const r = b.r, cy = r.y + r.h / 2;
   putFirst(b, "ballista", 1.4, 1.6, aft ? 270 : 90, [1.2, 1.6, 2, 2.4].flatMap(k => [aft ? r.x + k : r.x + r.w - k - 0.4].flatMap(x => [[x, cy], [x, cy - 1], [x, cy + 1]]))); };
+/** the thwarts across a small boat, each spanning the hull from side to side where it stands (fractions of the length from the stern) */
+const thwarts = (b, fracs) => { const fx = b.opts?.ship, K = SHIP_KINDS[fx?.kind]; if (!K) return; const cy = SHIP_MARGIN + K.beam / 2;
+  for (const f of fracs) { const x = SHIP_MARGIN + K.len * f, hw = halfWidth(K, K.len * f); b.put("thwart", x, cy, 0.38, 2 * hw - 0.12, 0, { free: true }); b.keepClear(x - 0.22, cy - hw, x + 0.22, cy + hw); (b.boat ??= []).push({ x0: x - 0.22, x1: x + 0.22, y0: cy - hw, y1: cy + hw }); } };
+/** put something on a small boat at a fraction f of its length from the stern, dy squares off the centre line, if the hull is wide enough there and it is clear of the mast and what is already there */
+const boatPut = (b, role, f, dy, iw, ih, rot = 0) => {
+  const fx = b.opts?.ship, K = SHIP_KINDS[fx?.kind]; if (!K) return false;
+  const x = SHIP_MARGIN + K.len * f, y = SHIP_MARGIN + K.beam / 2 + dy, turned = rot % 180 === 90, w = turned ? ih : iw, h = turned ? iw : ih;
+  const hw = Math.min(...[-w / 2, 0, w / 2].map(d => halfWidth(K, K.len * f + d))); if (Math.abs(dy) + h / 2 > hw - 0.08) return false;
+  const room = b.opts?.shipRoom ?? b.r; if (x - w / 2 < room.x - 0.01 || x + w / 2 > room.x + room.w + 0.01) return false; // (in its own room)
+  if ((fx.masts ?? []).some(m => Math.abs(m.x - x) < w / 2 + 0.45 && Math.abs(m.y - y) < h / 2 + 0.45)) return false;
+  const P = (b.boat ??= []); if (P.some(p => x - w / 2 < p.x1 && x + w / 2 > p.x0 && y - h / 2 < p.y1 && y + h / 2 > p.y0)) return false;
+  P.push({ x0: x - w / 2, x1: x + w / 2, y0: y - h / 2, y1: y + h / 2 }); return b.put(role, x, y, iw, ih, rot, { free: true });
+};
 const shipRoom = (name, min, story, fn, o = {}) => ({ name, min, story, ship: true, dress: o.dress, fn(b) { shipFixtures(b); fn(b); } });
 const SHIP_PURPOSES = {
   longdeck: shipRoom("Longship deck", [3, 3], "One open deck: the rowers' sea chests along both sides, the mast amidships, the steering oar at the stern.", b => {
@@ -367,6 +384,28 @@ const SHIP_PURPOSES = {
   }, { dress: false }),
   magazine: shipRoom("Powder room", [3, 3], "The magazine, low and aft, below the waterline: kegs of powder in racks, no flame allowed (it is lit through a window from the next room).", b => {
     b.pile("keg", 0.8, 0.8, 0, 3, 2); b.pile("keg", 0.8, 0.8, 2, 3, 2); b.along("E", "chest", 0.9, 0.6, { max: 1 });
+  }, { dress: false }),
+  // the small boats: too narrow for the walkways a bigger deck keeps, so each thing is put where the hull has room for it (boatPut)
+  rowboat: shipRoom("Rowboat", [1, 1], "A small open boat: two thwarts for the rowers, a pair of oars out on each side, a coil of rope in the bow, a water keg in the stern.", b => {
+    thwarts(b, [0.3, 0.58]); boatPut(b, "rope", 0.84, 0, 0.5, 0.5); boatPut(b, "keg", 0.1, 0, 0.45, 0.45);
+  }, { dress: false }),
+  fishdeck: shipRoom("Fishing deck", [1, 1], "The open deck aft of the cuddy: the nets heaped up, baskets of the catch, a keg of salt, a thwart by the mast and the tiller at the stern.", b => {
+    thwarts(b, [0.42]); boatPut(b, "net", 0.25, -0.4, 1.3, 1.2); boatPut(b, "fishbasket", 0.25, 0.8, 0.8, 0.8); boatPut(b, "fishbasket", 0.15, 0.75, 0.75, 0.75);
+    boatPut(b, "keg", 0.08, -0.35, 0.6, 0.6); boatPut(b, "fishbasket", 0.34, 0.85, 0.7, 0.7);
+  }, { dress: false }),
+  cuddy: shipRoom("Cuddy", [1, 1], "A little cabin in the bow, under the foredeck: a bunk, a sea chest, a lamp, the spare sail.", b => {
+    boatPut(b, "bed", 0.76, -0.45, 0.8, 1.7, 90); boatPut(b, "chest", 0.69, 0.65, 0.7, 0.5); boatPut(b, "sack", 0.86, 0.25, 0.5, 0.5);
+  }, { dress: false }),
+  keelaft: shipRoom("Steering deck", [1, 1], "The after deck of a keelboat, where the steersman works the long sweep over the stern: a water cask, a coil of rope, the crew's cooking fire in its sand box.", b => {
+    boatPut(b, "brazier", 0.15, 0.6, 0.65, 0.65); boatPut(b, "keg", 0.19, -0.65, 0.6, 0.6); boatPut(b, "rope", 0.09, 0.8, 0.5, 0.5);
+  }, { dress: false }),
+  cargobox: shipRoom("Cargo box", [1, 1], "The long cabin amidships, roofed against the weather: bales, barrels and crates of cargo on both sides of a gangway, two bunks for the crew at the after end.", b => {
+    for (const dy of [-0.8, 0.8]) boatPut(b, "bed", 0.33, dy, 0.85, 1.75, 90);
+    const roles = ["crate", "keg", "sack", "crate", "crate", "keg"], sz = { crate: 0.85, keg: 0.7, sack: 0.65 };
+    const len = b.opts?.ship?.len ?? 12; let i = 0; for (let x = 5.35; x <= len - 3.4; x += 0.9) for (const dy of [-0.95, 0.95]) { const f = x / len; const k = roles[(i++ * 7 + 3) % roles.length]; if (b.R() < 0.85) boatPut(b, k, f, dy * (sz[k] > 0.8 ? 1 : 1.05), sz[k], sz[k]); }
+  }, { dress: false }),
+  keelbow: shipRoom("Foredeck", [1, 1], "The foredeck of a keelboat: the mast, the setting poles laid along the side, the anchor rope coiled down.", b => {
+    boatPut(b, "rope", 0.86, 0.4, 0.6, 0.6); boatPut(b, "crate", 0.86, -0.5, 0.7, 0.7);
   }, { dress: false }),
   brig: shipRoom("Brig", [3, 3], "Where prisoners are kept in irons: a cage, a bench, a bucket.", b => {
     b.along("W", "cage", 1.8, 1.8, { max: 1 }); b.along("E", "bench", 1.6, 0.5, { max: 1 }); b.spread("decor", 0.5, 0.5, 1, { margin: 0.8 });
@@ -791,7 +830,7 @@ export const PURPOSE_SETS = {
  */
 export function roomFits(w, h, p) {
   const P = PURPOSES[p]; if (!P) return false;
-  const give = CUSTOM.rooms.has(p) ? 1 : 0, need = [Math.max(3, P.min[0] - give), Math.max(3, P.min[1] - give)];
+  const give = CUSTOM.rooms.has(p) ? 1 : 0, lo = P.ship ? 1 : 3, need = [Math.max(lo, P.min[0] - give), Math.max(lo, P.min[1] - give)]; // (a small boat's rooms are smaller than any house's)
   return Math.max(w, h) >= Math.max(...need) && Math.min(w, h) >= Math.min(...need);
 }
 

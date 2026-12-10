@@ -615,6 +615,7 @@ async function shipVehicle(surfaces, S) {
  */
 const HELM_IMG = `modules/${MOD}/assets/tokens/helm_token.png`;
 const SHIP_STATS = { // our own numbers for a ship in battle: armour class, hull points, damage threshold, speed under sail (ft a round), crew
+  rowboat: { ac: 11, hp: 50, dt: 0, speed: 15, crew: 4 }, fishing: { ac: 12, hp: 80, dt: 5, speed: 20, crew: 4 }, keelboat: { ac: 13, hp: 100, dt: 10, speed: 15, crew: 6 },
   longship: { ac: 12, hp: 150, dt: 10, speed: 40, crew: 40 }, cog: { ac: 13, hp: 200, dt: 10, speed: 25, crew: 12 },
   carrack: { ac: 15, hp: 300, dt: 15, speed: 35, crew: 40 }, galleon: { ac: 15, hp: 400, dt: 20, speed: 35, crew: 80 } };
 const SHIP_WEAPONS = { // a cannon and a ballista: attack bonus, range, damage, crew to work it, its own armour and hit points
@@ -626,7 +627,7 @@ async function shipHelm(scene, made, S, cellPx) {
     // where the helm is: the ship's wheel on its deck (or, on a longship, the steering oar at the stern of its one deck)
     let at = null;
     for (const m of made) { const t = (m.docs?.Tile ?? []).find(d => d.flags?.[MOD]?.kind === "helm"); if (t) { at = { m, x: t.x, y: t.y, tile: t }; break; } }
-    if (!at) { const m = made.find(x => x.level.f === 0) ?? made[0], K = SHIP_KINDS[S.opts.ship] ?? SHIP_KINDS.cog; at = { m, x: (SHIP_MARGIN + 1.6) * cellPx, y: (SHIP_MARGIN + K.beam / 2) * cellPx }; }
+    if (!at) { const m = made.find(x => x.level.f === 0) ?? made[0], K = SHIP_KINDS[S.opts.ship] ?? SHIP_KINDS.cog; at = { m, x: (SHIP_MARGIN + (K.small ? 0.55 : 1.6)) * cellPx, y: (SHIP_MARGIN + K.beam / 2) * cellPx }; }
     const kind = S.opts.ship, K = SHIP_KINDS[kind] ?? SHIP_KINDS.cog, st = SHIP_STATS[kind] ?? SHIP_STATS.cog, combat = !!S.opts.shipCombat, lvl = at.m.level;
     // the ship's weapons: the guns and ballistae standing on its decks
     const count = k => made.reduce((n, m) => n + (m.docs?.Tile ?? []).filter(d => d.flags?.[MOD]?.kind === k).length, 0);

@@ -37,14 +37,21 @@ export const SHIP_KINDS = {
       0: [[0, 6, "greatcabin"], [6, 10, "steerage"], [10, 26, "gunwaist"], [26, 32, "galley"]],
       [-1]: [[0, 6, "wardroom"], [6, 26, "gundeck"], [26, 32, "bosun"]],
       [-2]: [[0, 5, "magazine"], [5, 9, "brig"], [9, 27, "hold"], [27, 32, "cabletier"]] },
-    ladders: [[8.5, 0, 1], [27, 0, 1.5], [12, -1], [23, -1], [17, -2]] } // (the forecastle ladder to port of the foremast, not on it)
+    ladders: [[8.5, 0, 1], [27, 0, 1.5], [12, -1], [23, -1], [17, -2]] }, // (the forecastle ladder to port of the foremast, not on it)
+  // small boats (small: no channels, anchors catted at the bow, topsails or pennant): open boats of one deck
+  rowboat: { len: 4, beam: 2, stern: 0.55, bowLen: 2, sternLen: 1, masts: [], rig: [], small: true, oars: [0.4, 0.68],
+    decks: { 0: [[0, 4, "rowboat"]] }, ladders: [] },
+  fishing: { len: 8, beam: 3, stern: 0.6, bowLen: 3, sternLen: 2, masts: [0.5], rig: ["lateen"], small: true,
+    decks: { 0: [[0, 5, "fishdeck"], [5, 8, "cuddy"]] }, ladders: [] },
+  keelboat: { len: 12, beam: 3, stern: 0.8, bowLen: 3, sternLen: 1.5, masts: [0.83], rig: ["square"], small: true, sweep: true,
+    decks: { 0: [[0, 3, "keelaft"], [3, 9, "cargobox"], [9, 12, "keelbow"]] }, ladders: [] }
 };
 export const SHIP_IDS = Object.keys(SHIP_KINDS);
 
 /** The name of a deck: the weather deck, the castles above it, the decks below down to the hold. */
 export function shipDeckName(o, f) {
   const below = Math.max(0, o.basements | 0);
-  if (f === 0) return o.ship === "longship" ? tl("Map.Ship.Deck", "Deck") : tl("Map.Ship.MainDeck", "Main deck");
+  if (f === 0) return o.ship === "longship" || SHIP_KINDS[o.ship]?.small ? tl("Map.Ship.Deck", "Deck") : tl("Map.Ship.MainDeck", "Main deck");
   if (f > 0) return o.ship === "cog" ? tl("Map.Ship.Castles", "Castle decks") : tl("Map.Ship.Quarterdeck", "Quarterdeck and forecastle");
   if (f === -below) return tl("Map.Ship.Hold", "Hold");
   return o.ship === "galleon" ? tl("Map.Ship.GunDeck", "Gun deck") : tl("Map.Ship.LowerDeck", "Lower deck");
@@ -79,12 +86,12 @@ export function paintHullWater(w, h, cellPx, hull, kind = "cog") {
   const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"), c = cellPx, k = SHIP_KINDS[kind] ?? SHIP_KINDS.cog;
   const path = (dx = 0, dy = 0) => { g.beginPath(); hull.forEach((p, i) => g[i ? "lineTo" : "moveTo"]((p.x + dx) * c, (p.y + dy) * c)); g.closePath(); };
   const xs = hull.map(p => p.x), bow = Math.max(...xs), stern = Math.min(...xs), ys = hull.map(p => p.y), cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const half = x => halfWidth(k, x - MARGIN), long = kind === "longship";
+  const half = x => halfWidth(k, x - MARGIN), long = kind === "longship", sm = k.small ? 0.5 : 1, wave = Math.min(2.6, k.len * 0.35);
   g.save(); g.filter = `blur(${Math.round(c * 0.35)}px)`; g.fillStyle = "rgba(5,20,30,.55)"; path(0.12, 0.25); g.fill(); g.restore();
   g.save(); g.filter = `blur(${Math.max(1, Math.round(c * 0.12))}px)`; g.lineJoin = "round";
-  g.strokeStyle = "rgba(230,245,250,.45)"; g.lineWidth = c * 0.5; path(); g.stroke();
-  g.strokeStyle = "rgba(240,250,252,.55)"; g.lineWidth = c * 0.22; // the bow wave: two curls of white water peeling back from the stem
-  for (const sy of [-1, 1]) { g.beginPath(); g.moveTo((bow + 0.15 + (k.beak ?? 0) * 0.3) * c, cy * c); g.quadraticCurveTo((bow - 0.4) * c, (cy + sy * (half(bow - 0.8) + 0.55)) * c, (bow - 2.6) * c, (cy + sy * (half(bow - 2.6) + 0.65)) * c); g.stroke(); }
+  g.strokeStyle = "rgba(230,245,250,.45)"; g.lineWidth = c * 0.5 * sm; path(); g.stroke();
+  g.strokeStyle = "rgba(240,250,252,.55)"; g.lineWidth = c * 0.22 * sm; // the bow wave: two curls of white water peeling back from the stem
+  for (const sy of [-1, 1]) { g.beginPath(); g.moveTo((bow + 0.15 + (k.beak ?? 0) * 0.3) * c, cy * c); g.quadraticCurveTo((bow - 0.4) * c, (cy + sy * (half(bow - 0.8) + 0.55)) * c, (bow - wave) * c, (cy + sy * (half(bow - wave) + 0.65 * sm)) * c); g.stroke(); }
   g.restore();
   g.lineJoin = "round"; g.lineCap = "round";
   const line = (pts, col, wd) => { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](x * c, y * c)); g.stroke(); };
@@ -96,10 +103,10 @@ export function paintHullWater(w, h, cellPx, hull, kind = "cog") {
     g.restore(); g.fillStyle = "#c9a04a"; g.strokeStyle = "#5a4010"; g.lineWidth = c * 0.03; g.beginPath(); g.ellipse((bow + L - 0.15) * c, cy * c, c * 0.28, c * 0.14, 0, 0, Math.PI * 2); g.fill(); g.stroke();
   }
   // the sides of the hull: dark planking showing outside the rail (the ship is wider below than at the rail), two wales along it
-  g.strokeStyle = "#2b1a0d"; g.lineWidth = c * 0.62; path(); g.stroke();
-  g.strokeStyle = "#5c3b20"; g.lineWidth = c * 0.5; path(); g.stroke();
-  g.strokeStyle = "#3a2414"; g.lineWidth = c * 0.36; path(); g.stroke(); // the wales
-  g.strokeStyle = "#6e4a2a"; g.lineWidth = c * 0.26; path(); g.stroke();
+  g.strokeStyle = "#2b1a0d"; g.lineWidth = c * 0.62 * sm; path(); g.stroke();
+  g.strokeStyle = "#5c3b20"; g.lineWidth = c * 0.5 * sm; path(); g.stroke();
+  g.strokeStyle = "#3a2414"; g.lineWidth = c * 0.36 * sm; path(); g.stroke(); // the wales
+  g.strokeStyle = "#6e4a2a"; g.lineWidth = c * 0.26 * sm; path(); g.stroke();
   if (long) { // a longship: its shields along both sides, overlapping, and the carved heads on the stem and the sternpost
     const cols = ["#b8312f", "#e3d6ac", "#2f4f6b", "#d9a72e", "#3d6b3a"];
     for (const sy of [-1, 1]) { let i = 0; for (let x = stern + k.sternLen * 0.55; x <= bow - k.bowLen * 0.55; x += 0.55, i++) {
@@ -110,6 +117,15 @@ export function paintHullWater(w, h, cellPx, hull, kind = "cog") {
       g.bezierCurveTo((x0 + dir * 0.6) * c, cy * c, (x0 + dir * 0.75) * c, (cy - 0.45) * c, (x0 + dir * 0.35) * c, (cy - 0.4) * c); g.stroke(); }
     line([[stern + 1.2, cy + half(stern + 1.2) + 0.1], [stern - 0.6, cy + half(stern + 1.2) + 0.5]], "#5a3d22", c * 0.12); // the steering oar on the starboard quarter
     g.fillStyle = "#6e4a2a"; g.beginPath(); g.ellipse((stern - 0.55) * c, (cy + half(stern + 1.2) + 0.5) * c, c * 0.35, c * 0.13, -0.2, 0, Math.PI * 2); g.fill();
+    return cv;
+  }
+  if (k.small) { // a small boat: the oars run out over the gunwales, a keelboat's long steering sweep over the stern, else a little rudder
+    for (const f of k.oars ?? []) { const x = MARGIN + k.len * f; for (const sy of [-1, 1]) { const y0 = cy + sy * (half(x) - 0.15), y1 = cy + sy * (half(x) + 1.7), bx = x - 0.35;
+      line([[x, y0], [bx, y1]], "#3a2414", c * 0.12); line([[x, y0], [bx, y1]], "#c8a874", c * 0.08);
+      g.save(); g.translate(bx * c, y1 * c); g.rotate(Math.atan2(y1 - y0, bx - x)); g.fillStyle = "#c8a874"; g.strokeStyle = "#3a2414"; g.lineWidth = c * 0.03; g.beginPath(); g.ellipse(0, 0, c * 0.38, c * 0.11, 0, 0, Math.PI * 2); g.fill(); g.stroke(); g.restore(); } }
+    if (k.sweep) { line([[stern + 1.0, cy], [stern - 2.2, cy + 0.25]], "#2b1a0d", c * 0.16); line([[stern + 1.0, cy], [stern - 2.2, cy + 0.25]], "#8a6038", c * 0.1);
+      g.fillStyle = "#8a6038"; g.strokeStyle = "#2b1a0d"; g.lineWidth = c * 0.03; g.beginPath(); g.ellipse((stern - 2.0) * c, (cy + 0.24) * c, c * 0.45, c * 0.14, 0.08, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    else if (!k.oars) { line([[stern + 0.05, cy], [stern - 0.35, cy]], "#2b1a0d", c * 0.2); line([[stern + 0.05, cy], [stern - 0.32, cy]], "#5c3b20", c * 0.13); }
     return cv;
   }
   // the channels: a ledge outside the hull at each mast where the shrouds come down to their deadeyes
@@ -145,17 +161,17 @@ export function paintSails(w, h, cellPx, kind, seed = 1) {
   const k = SHIP_KINDS[kind] ?? SHIP_KINDS.cog, cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"), c = cellPx;
   let s = seed >>> 0 || 1; const R = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   const cy = (MARGIN + k.beam / 2) * c, masts = k.masts.map(f => (MARGIN + Math.round(k.len * f) + 0.5) * c), bow = (MARGIN + k.len) * c, mainI = Math.floor(masts.length / 2), main = masts[mainI];
-  const rig = i => (k.rig ?? [])[i] ?? "square", big = kind === "carrack" || kind === "galleon", long = kind === "longship";
+  const rig = i => (k.rig ?? [])[i] ?? "square", big = kind === "carrack" || kind === "galleon", long = kind === "longship", small = !!k.small;
   const side = R() < 0.5 ? -1 : 1, brace = side * (0.16 + R() * 0.16); // the wind on one quarter: every yard braced round the same way
   g.lineCap = "round"; g.lineJoin = "round";
   const line = (pts, col, wd) => { g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); pts.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](x, y)); g.stroke(); };
   const hw = x => halfWidth(k, x / c - MARGIN) * c;
   // the bowsprit and the stays (thin dark lines, under the sails)
   const tip = bow + Math.min(MARGIN - 0.6, k.len * 0.12 + (k.beak ?? 0) * 0.5) * c;
-  if (!long) line([[bow - 1.2 * c, cy], [tip, cy]], "#4a3320", c * 0.18); // (a longship has none: its stem rises at the bow)
-  for (let i = 0; i < masts.length; i++) line([[masts[i], cy], [i + 1 < masts.length ? masts[i + 1] : long ? bow - 0.3 * c : tip, cy]], "rgba(40,30,20,.75)", c * 0.035);
+  if (!long && !k.sweep) line([[bow - Math.min(1.2, k.bowLen * 0.4) * c, cy], [small ? bow + 0.8 * c : tip, cy]], "#4a3320", c * (small ? 0.1 : 0.18)); // (a longship has none: its stem rises at the bow)
+  for (let i = 0; i < masts.length; i++) line([[masts[i], cy], [i + 1 < masts.length ? masts[i + 1] : long || k.sweep ? bow - 0.3 * c : small ? bow + 0.8 * c : tip, cy]], "rgba(40,30,20,.75)", c * 0.035);
   // the shrouds: from each mast down to its channels, outside the hull a little aft of the mast, in a fan
-  for (const mx of masts) for (const sy of [-1, 1]) for (const d of [-0.2, 0.25, 0.7, 1.15]) { const x = mx - d * c; line([[mx, cy], [x, cy + sy * (hw(x) + 0.3 * c)]], "rgba(40,30,20,.6)", c * 0.03); }
+  for (const mx of masts) for (const sy of [-1, 1]) for (const d of small ? [0.2, 0.7] : [-0.2, 0.25, 0.7, 1.15]) { const x = mx - d * c; line([[mx, cy], [x, cy + sy * (hw(x) + (small ? 0.05 : 0.3) * c)]], "rgba(40,30,20,.6)", c * 0.03); }
   /** a sail bent to a yard, in the yard's own frame: u forward, v along the yard (from -span/2 to +span/2), bellied forward by `belly` */
   const sailCloth = (span, belly, foot, o = {}) => {
     const y0 = -span / 2, y1 = span / 2, fy0 = -foot / 2, fy1 = foot / 2;
@@ -178,11 +194,11 @@ export function paintSails(w, h, cellPx, kind, seed = 1) {
   // the spritsail, on its yard across the bowsprit, the first thing the wind meets
   if (k.sprit) { const sx = bow + (tip - bow) * 0.55; g.save(); g.translate(sx, cy); g.rotate(brace * 0.8); const sp = k.beam * 0.6 * c; sailCloth(sp, c * 0.9, sp * 0.8, { reef: false }); yard(sp, 0.12); g.restore(); }
   masts.forEach((mx, i) => {
-    const isMain = i === mainI, w = long ? 1.2 : isMain ? 1.15 : 0.95, span = k.beam * w * c + (long ? 0.6 * c : 0);
+    const isMain = i === mainI, w = long ? 1.2 : small ? 1.5 : isMain ? 1.15 : 0.95, span = k.beam * w * c + (long ? 0.6 * c : 0);
     g.save(); g.translate(mx, cy);
     if (rig(i) === "lateen") { // a lateen yard slants fore and aft across the mast, the sail hanging off its lee side
-      const L = k.beam * 1.15 * c, ang = -side * 0.22; g.save(); g.rotate(ang);
-      const A = [-L * 0.5, 0], B = [L * 0.5, 0], C = [-L * 0.38, -side * k.beam * 0.36 * c];
+      const L = (small ? k.len * 0.62 : k.beam * 1.15) * c, ang = -side * 0.22; g.save(); g.rotate(ang);
+      const A = [-L * 0.5, 0], B = [L * 0.5, 0], C = [-L * 0.38, -side * (small ? k.len * 0.2 : k.beam * 0.36) * c];
       g.save(); g.beginPath(); g.moveTo(...A); g.quadraticCurveTo((A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - side * c * 0.1, ...B); g.quadraticCurveTo((B[0] + C[0]) / 2 + c * 0.3, (B[1] + C[1]) / 2 - side * c * 0.6, ...C); g.quadraticCurveTo((C[0] + A[0]) / 2 - c * 0.1, (C[1] + A[1]) / 2, ...A); g.closePath(); g.clip();
       const sg = g.createLinearGradient(0, 0, 0, C[1]); sg.addColorStop(0, "#efe4c8"); sg.addColorStop(1, "#c9b78e"); g.fillStyle = sg; g.fillRect(-L, -k.beam * c, 2 * L, 2 * k.beam * c);
       g.strokeStyle = "rgba(120,100,70,.3)"; g.lineWidth = Math.max(1, c * 0.022); for (let j = 1; j < 9; j++) { const x = A[0] + (B[0] - A[0]) * j / 9; g.beginPath(); g.moveTo(x, 0); g.lineTo(C[0] + (x - C[0]) * 0.2, C[1] * (1 - j / 10)); g.stroke(); }
@@ -191,15 +207,15 @@ export function paintSails(w, h, cellPx, kind, seed = 1) {
       line([A, B], "#5a3d22", c * 0.13); g.restore();
     } else {
       g.rotate(brace);
-      sailCloth(span, c * (isMain ? 2.0 : 1.7) * (long ? 1.15 : 1), span * 0.9, { stripes: long }); yard(span); // the course
+      sailCloth(span, c * (small ? 1.3 : isMain ? 2.0 : 1.7) * (long ? 1.15 : 1), span * 0.9, { stripes: long, reef: !small }); yard(span, small ? 0.11 : 0.16); // the course
       if (big || kind === "cog") { g.save(); g.rotate(-brace); top(c * (isMain ? 0.75 : 0.62)); g.restore(); } // the top, under the topsail
-      if (!long) { const ts = span * 0.72; g.translate(c * 0.15, 0); sailCloth(ts, c * (isMain ? 1.5 : 1.25), ts * 0.95, { c0: "#f6eed8", c1: "#e8dbba" }); yard(ts, 0.13); } // the topsail
+      if (!long && !small) { const ts = span * 0.72; g.translate(c * 0.15, 0); sailCloth(ts, c * (isMain ? 1.5 : 1.25), ts * 0.95, { c0: "#f6eed8", c1: "#e8dbba" }); yard(ts, 0.13); } // the topsail
     }
     g.restore();
     g.fillStyle = "#4a3320"; g.beginPath(); g.arc(mx, cy, c * 0.2, 0, Math.PI * 2); g.fill(); // the masthead
   });
   // the pennant from the main truck, streaming away downwind
-  if (!long) { const L = k.beam * 0.9 * c; g.save(); g.translate(main, cy); g.rotate(Math.PI + side * 0.9); g.fillStyle = "#a82a24"; g.beginPath(); g.moveTo(0, -c * 0.08);
+  if (!long && !small) { const L = k.beam * 0.9 * c; g.save(); g.translate(main, cy); g.rotate(Math.PI + side * 0.9); g.fillStyle = "#a82a24"; g.beginPath(); g.moveTo(0, -c * 0.08);
     for (let t = 0; t <= 1.0001; t += 0.1) g.lineTo(t * L, Math.sin(t * 7) * c * 0.12 - c * 0.08 * (1 - t)); for (let t = 1; t >= -0.0001; t -= 0.1) g.lineTo(t * L, Math.sin(t * 7) * c * 0.12 + c * 0.08 * (1 - t)); g.closePath(); g.fill(); g.restore(); }
   return cv;
 }
@@ -299,6 +315,6 @@ export function makeShipPlan(seed, o) {
   }
   // the way aboard: a gap in the bulwark of the waist on the port side (on the weather deck only)
   const exits = [];
-  if (fl === 0) { const w = rooms.find(r => r.hint === "waist" || r.hint === "gunwaist" || r.hint === "longdeck") ?? rooms[0]; const x = Math.floor(w.x + w.w / 2); exits.push({ x, y: M, dir: "N" }); }
+  if (fl === 0 && !k.small) { const w = rooms.find(r => r.hint === "waist" || r.hint === "gunwaist" || r.hint === "longdeck") ?? rooms[0]; const x = Math.floor(w.x + w.w / 2); exits.push({ x, y: M, dir: "N" }); }
   return { cols, rows, rooms, links, exits, house: "ship", floor: fl, floors, ship: kind, hull, noWindows: true };
 }

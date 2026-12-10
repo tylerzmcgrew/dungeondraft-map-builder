@@ -513,6 +513,30 @@
       "brig": {
         "Name": "Brig",
         "Story": "Where prisoners are kept in irons: a cage, a bench, a bucket."
+      },
+      "rowboat": {
+        "Name": "Rowboat",
+        "Story": "A small open boat: two thwarts for the rowers, a pair of oars out on each side, a coil of rope in the bow, a water keg in the stern."
+      },
+      "fishdeck": {
+        "Name": "Fishing deck",
+        "Story": "The open deck aft of the cuddy: the nets heaped up, baskets of the catch, a keg of salt, a thwart by the mast and the tiller at the stern."
+      },
+      "cuddy": {
+        "Name": "Cuddy",
+        "Story": "A little cabin in the bow, under the foredeck: a bunk, a sea chest, a lamp, the spare sail."
+      },
+      "keelaft": {
+        "Name": "Steering deck",
+        "Story": "The after deck of a keelboat, where the steersman works the long sweep over the stern: a water cask, a coil of rope, the crew's cooking fire in its sand box."
+      },
+      "cargobox": {
+        "Name": "Cargo box",
+        "Story": "The long cabin amidships, roofed against the weather: bales, barrels and crates of cargo on both sides of a gangway, two bunks for the crew at the after end."
+      },
+      "keelbow": {
+        "Name": "Foredeck",
+        "Story": "The foredeck of a keelboat: the mast, the setting poles laid along the side, the anchor rope coiled down."
       }
     },
     "Recipe": {
@@ -631,6 +655,26 @@
         "Has1": "Guns on two decks",
         "Has2": "Wardroom and great cabin",
         "Has3": "Powder room, brig and hold"
+      },
+      "rowboat": {
+        "Name": "Rowboat",
+        "Text": "A small open boat, rowed: two thwarts, a pair of oars out on each side.",
+        "Has0": "Two thwarts",
+        "Has1": "A pair of oars each side"
+      },
+      "fishing": {
+        "Name": "Fishing boat",
+        "Text": "A small fishing boat under a lateen sail: the nets and the catch on the open deck, a little cuddy in the bow to sleep in.",
+        "Has0": "Nets and baskets of the catch",
+        "Has1": "A cuddy in the bow",
+        "Has2": "Lateen sail"
+      },
+      "keelboat": {
+        "Name": "River keelboat",
+        "Text": "A long, shallow river boat: the cargo box amidships with bunks for the crew, a square sail, steered with a long sweep over the stern.",
+        "Has0": "Cargo box amidships",
+        "Has1": "Steering sweep",
+        "Has2": "Square sail"
       }
     },
     "Role": {
@@ -703,7 +747,10 @@
       "grating": "Hatch gratings",
       "rope": "Rope coils",
       "boat": "Ship's boats",
-      "ballista": "Ballistae"
+      "ballista": "Ballistae",
+      "thwart": "Thwarts (boat seats)",
+      "net": "Fishing nets",
+      "fishbasket": "Baskets of fish"
     },
     "RoofStyle": {
       "shake": "Wooden shakes",
@@ -793,7 +840,12 @@
       "helm": "Ship's wheels",
       "capstan": "Capstans",
       "grating": "Hatch gratings",
-      "rope": "Rope coils"
+      "rope": "Rope coils",
+      "boat": "Ship's boats",
+      "ballista": "Ballistae",
+      "thwart": "Thwarts (boat seats)",
+      "net": "Fishing nets",
+      "fishbasket": "Baskets of fish"
     },
     "StairType": {
       "auto": "Suit the building",
