@@ -23,21 +23,21 @@ export const SHIP_KINDS = {
       1: [[0, 5, "poop"], [15, 20, "foretop"]],
       0: [[0, 5, "mastercabin"], [5, 15, "waist"], [15, 20, "forepeak"]],
       [-1]: [[0, 15, "hold"], [15, 20, "galley"]] },
-    ladders: [[3.5, 0, 1.5], [17, 0, 3], [8, -1]] },
+    ladders: [[3.5, 0, 2.5], [17.3, 0, 3], [8, -1]] },
   carrack: { len: 26, beam: 8, stern: 0.66, bowLen: 7, sternLen: 6, masts: [0.2, 0.5, 0.84], rig: ["lateen", "square", "square"], sprit: true,
     decks: {
       1: [[0, 8, "quarterdeck"], [20, 26, "foretop"]],
       0: [[0, 5, "greatcabin"], [5, 8, "steerage"], [8, 20, "waist"], [20, 26, "galley"]],
       [-1]: [[0, 6, "cabins", "split"], [6, 20, "berth"], [20, 26, "bosun"]],
       [-2]: [[0, 4, "breadroom"], [4, 21, "hold"], [21, 26, "cabletier"]] },
-    ladders: [[6.5, 0, 1], [21, 0, 3], [10, -1], [18, -1], [15, -2]] },
+    ladders: [[6.5, 0, 2], [22.3, 0, 1], [10, -1], [18, -1], [15, -2]] },
   galleon: { len: 32, beam: 9, stern: 0.62, bowLen: 9, sternLen: 7, masts: [0.2, 0.5, 0.84], rig: ["lateen", "square", "square"], sprit: true, beak: 2.2,
     decks: {
       1: [[0, 10, "quarterdeck"], [26, 32, "foretop"]],
       0: [[0, 6, "greatcabin"], [6, 10, "steerage"], [10, 26, "gunwaist"], [26, 32, "galley"]],
       [-1]: [[0, 6, "wardroom"], [6, 26, "gundeck"], [26, 32, "bosun"]],
       [-2]: [[0, 5, "magazine"], [5, 9, "brig"], [9, 27, "hold"], [27, 32, "cabletier"]] },
-    ladders: [[8.5, 0, 1], [27, 0, 1.5], [12, -1], [23, -1], [17, -2]] }, // (the forecastle ladder to port of the foremast, not on it)
+    ladders: [[8.5, 0, 2], [28.3, 0, 2.5], [12, -1], [23, -1], [17, -2]] }, // (the forecastle ladder to port of the foremast, not on it)
   // small boats (small: no channels, anchors catted at the bow, topsails or pennant): open boats of one deck
   rowboat: { len: 4, beam: 2, stern: 0.55, bowLen: 2, sternLen: 1, masts: [], rig: [], small: true, oars: [0.4, 0.68],
     decks: { 0: [[0, 4, "rowboat"]] }, ladders: [] },
@@ -249,7 +249,7 @@ export function hullPoly(kind) {
 }
 
 /** The part of a polygon inside a rectangle (Sutherland-Hodgman). */
-function clipRect(P, x0, y0, x1, y1) {
+export function clipRect(P, x0, y0, x1, y1) {
   let out = P;
   for (const [inside, cut] of [
     [p => p.x >= x0, (a, b) => ({ x: x0, y: a.y + (b.y - a.y) * (x0 - a.x) / (b.x - a.x) })],

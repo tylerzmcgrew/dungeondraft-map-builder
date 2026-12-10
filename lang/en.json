@@ -1790,7 +1790,7 @@
       "Painting": "Painting the map...",
       "Ready": "\"{name}\" is ready.",
       "Title": "Encounter map",
-      "Intro": "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp or a ruin. Big trunks, tents and the ruin's walls block sight.",
+      "Intro": "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp, a ruin, standing stones, a chapel and its graveyard, an ambush. Big trunks, tents, boulders and ruined walls block sight.",
       "SiteLabel": "Place",
       "SizeLabel": "Size",
       "ClimateLabel": "Climate",
@@ -1803,7 +1803,11 @@
         "road": "Road through the woods",
         "camp": "Campsite",
         "tower": "Ruined watchtower",
-        "ford": "River ford"
+        "ford": "River ford",
+        "ambush": "Ambush on the road",
+        "stones": "Standing stones",
+        "chapel": "Ruined chapel",
+        "bridge": "River bridge"
       },
       "Size": {
         "small": "Small",
@@ -1817,7 +1821,17 @@
         "mountain": "Mountain",
         "tropical": "Tropical",
         "desert": "Desert"
-      }
+      },
+      "Pond": "Pond (difficult terrain)",
+      "Log": "Fallen tree (difficult terrain)",
+      "AmbushTitle": "The ambush",
+      "AmbushNote": "<p>A tree lies across the road, fresh-cut: the axe marks are plain to anyone who looks. Short of it a wagon lies on its side, its load spilled over the road, a wheel still turning.</p><p>The trunk is difficult terrain and half cover; its root plate and the wagon block sight. The undergrowth either side of the road is thick: a good place to wait with a bow.</p><p><b>Who is here?</b> Bandits on both sides of the road, waiting for whoever stops to clear it. Or the ambush has already happened, and the wagon's people are gone.</p>",
+      "StonesTitle": "The standing stones",
+      "StonesNote": "<p>A ring of standing stones in a clearing off the road, each twice the height of a man, grey with lichen. One or two have fallen. In the middle lies a flat altar stone, stained dark.</p><p>The standing stones block sight. A faint blue light hangs over the altar (darken the scene to see it).</p><p><b>Who is here?</b> Cultists at a rite, a druid keeping the old ways, or a spirit bound to the circle that wakes when someone steps inside.</p>",
+      "ChapelTitle": "The ruined chapel",
+      "ChapelNote": "<p>A small stone chapel in a clearing off the road, long abandoned: its roof is gone, a wall has fallen in, the pews are overturned. The altar still stands at the far end. Beside it lies the graveyard, inside a low stone wall, its stones leaning; one grave is open.</p><p>The chapel walls block sight; the graveyard wall is low (half cover).</p><p><b>Who is here?</b> The dead, not resting; grave robbers at work; or a hermit priest who never left.</p>",
+      "BridgeTitle": "The bridge",
+      "BridgeNote": "<p>The road crosses a deep, fast river on an old stone bridge of a single arch, wide enough for a cart, with a waist-high parapet each side.</p><p>The parapet gives half cover and stops a creature being pushed off (unless it is lifted over). The water is deep: a creature in it swims (Strength (Athletics) DC 12 each turn or be swept 10 feet downstream).</p><p><b>Who is here?</b> A toll-keeper and his bullies, something living under the arch, or riders meeting on the bridge from both ends.</p>"
     }
   }
 }

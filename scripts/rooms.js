@@ -259,7 +259,18 @@ function shipFixtures(b) {
   const fx = b.opts?.ship, r = b.opts?.shipRoom ?? b.r; if (!fx) return; // (the whole room: in a room on the curve of the hull the board is only the biggest rectangle inside it, and a ladder may stand outside that)
   const inR = (x, y) => x > r.x - 0.01 && x < r.x + r.w + 0.01 && y > r.y - 0.01 && y < r.y + r.h + 0.01;
   for (const l of fx.ladders) {
-    const cx = Math.floor(l.x) + 0.5, cy = Math.floor(l.y) + 0.5; if (!inR(cx, cy)) continue;
+    let cx = Math.floor(l.x) + 0.5; const cy = Math.floor(l.y) + 0.5; if (!inR(cx, cy)) continue;
+    if ((l.dir === "up" ? l.floor - 1 : l.floor) === 0) {
+      // up from the main deck to the quarterdeck or the forecastle: a steep flight of stairs, climbed from the waist side, its top toward the castle's end
+      const aft = l.x < fx.len / 2 + 2, W = 2.5, H = 1.1;
+      cx = Math.max(r.x + W / 2 + 0.05, Math.min(r.x + r.w - W / 2 - 0.05, l.x));
+      const extra = { extra: { dir: l.dir, floor: l.floor, along: true, stairType: "straight" } }, rot = aft ? 180 : 0;
+      if (!b.put("stairs", cx, cy, W, H, rot, extra)) b.put("stairs", cx, cy, W, H, rot, { ...extra, free: true });
+      // the stair itself, and the square it is climbed from: below, at its foot (toward the waist); above, at its head
+      const footRight = aft, atFoot = l.dir === "up", right = atFoot ? footRight : !footRight;
+      b.keepClear(right ? cx - W / 2 : cx - W / 2 - 1, cy - 0.55, right ? cx + W / 2 + 1 : cx + W / 2, cy + 0.55);
+      continue;
+    }
     const extra = { extra: { dir: l.dir, floor: l.floor, along: true, stairType: "ladder" } };
     if (!b.put("stairs", cx, cy, 1, 1, 0, extra)) b.put("stairs", cx, cy, 1, 1, 0, { ...extra, free: true });
     b.keepClear(cx - 0.5, cy - 0.5, cx + 0.5, cy + 1.5); // the hatch and the square in front of it, where the ladder is climbed
@@ -294,7 +305,7 @@ const shipsBoat = (b) => { const r = b.r, cy = r.y + r.h / 2; if (!["carrack", "
   spots.some(([x, y]) => !near(x, y) && b.put("boat", x, y, 1.5, 3.6, 90, { overClear: true })); }; // (not on a mast or a hatch, which only keep their ground clear)
 /** a ballista on a castle deck of a ship fitted for battle (one with no guns), pointing out over the bow or the stern */
 const ballistaOn = (b, aft) => { if (!b.opts?.ship?.armed) return; const r = b.r, cy = r.y + r.h / 2;
-  putFirst(b, "ballista", 1.4, 1.6, aft ? 270 : 90, [1.2, 1.6, 2, 2.4].flatMap(k => [aft ? r.x + k : r.x + r.w - k - 0.4].flatMap(x => [[x, cy], [x, cy - 1], [x, cy + 1]]))); };
+  putFirst(b, "ballista", 1.4, 1.6, aft ? 270 : 90, [1.2, 1.6, 2, 2.4].flatMap(k => [aft ? r.x + k : r.x + r.w - k - 0.4].flatMap(x => [[x, cy], [x, cy - 1], [x, cy + 1], [x, cy + 1.5], [x, cy - 1.5]]))); }; // (a small castle deck also has the stair's head and the wheel on it)
 /** the thwarts across a small boat, each spanning the hull from side to side where it stands (fractions of the length from the stern) */
 const thwarts = (b, fracs) => { const fx = b.opts?.ship, K = SHIP_KINDS[fx?.kind]; if (!K) return; const cy = SHIP_MARGIN + K.beam / 2;
   for (const f of fracs) { const x = SHIP_MARGIN + K.len * f, hw = halfWidth(K, K.len * f); b.put("thwart", x, cy, 0.38, 2 * hw - 0.12, 0, { free: true }); b.keepClear(x - 0.22, cy - hw, x + 0.22, cy + hw); (b.boat ??= []).push({ x0: x - 0.22, x1: x + 0.22, y0: cy - hw, y1: cy + hw }); } };

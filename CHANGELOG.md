@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+- **Ships**
+  - Stairs, not ladders, from the main deck up to the quarterdeck and the forecastle (clear of the masts and of the doors into the cabins). Ladders still go down through the hatches.
+  - New top-down art for the ladder and for the hatch over it (a raised coaming, the treads going down into the dark, the lid laid open).
+  - No secret doors on a ship, and no door in the rail at the gangway: it is a gap.
+  - Each deck's surface and its "carries tokens" region are the shape of the hull, not rectangles.
+  - The ship's wheel (and any token on a deck above) is hidden from the decks below: the deck surfaces now cull tokens, as Foundry's own levels do.
+- **Encounter maps**
+  - Four new places: an **ambush on the road** (a tree felled across it, a wagon overturned short of it, its load spilled, thick cover both sides), **standing stones** (a ring of stones round an altar, a faint light at night), a **ruined chapel** with its graveyard (broken walls, overturned pews, leaning headstones, an open grave) and a **river bridge** (a stone bridge with parapets over deep water).
+  - Every map gets some dressing: fallen logs, stumps, flowers in the clearings, ferns at the edge of the trees, mushrooms by the logs, a fairy ring, a pond with lilies and reeds, a rocky outcrop whose boulders block sight.
+  - A campsite, tower, stone circle or chapel is placed so all of it stays off the road (a tower's outbuilding sometimes stood on it).
+
 ## 0.45.0 (2026-12-09)
 - **Small boats**, three new starting points (on a ship's Size step too):
   - **Rowboat**: an open boat with two thwarts and a pair of oars out on each side.

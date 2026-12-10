@@ -31,7 +31,7 @@ Four steps, with the preview on the right:
 3. **Look.** Theme and roof. Press **New building** until you like it.
 4. **Build.** Choose whether to add lights and GM notes, then build.
 
-**Ships** are built deck by deck, each deck a level of one scene on open water: the castles and quarterdeck above, the main deck, the decks below down to the hold. Ladders go down through hatches and the masts stand through every deck. A ship's Size step picks the kind of ship instead of a size. Every ship has a **ship's wheel** token at its helm: it is the ship, so dragging it sails the ship with its decks, sails and crew, and turning it turns the whole ship (its token HUD has arrows to sail ahead or astern and to turn to port or starboard; Shift goes further). Players own the wheel, so they can sail. **Ready for battle** makes the ship a D&D 5e vehicle with its armour, hull points, damage threshold, speed and weapons, so it can take its turn in combat. The wheel needs Baileywiki Mass Edit; Ready for battle needs the D&D 5e system.
+**Ships** are built deck by deck, each deck a level of one scene on open water: the castles and quarterdeck above, the main deck, the decks below down to the hold. Stairs climb from the main deck to the quarterdeck and forecastle, ladders go down through hatches, and the masts stand through every deck. Each deck's floor is the shape of the hull, so a token on a deck above is hidden from the decks below it. A ship's Size step picks the kind of ship instead of a size. Every ship has a **ship's wheel** token at its helm: it is the ship, so dragging it sails the ship with its decks, sails and crew, and turning it turns the whole ship (its token HUD has arrows to sail ahead or astern and to turn to port or starboard; Shift goes further). Players own the wheel, so they can sail. **Ready for battle** makes the ship a D&D 5e vehicle with its armour, hull points, damage threshold, speed and weapons, so it can take its turn in combat. The wheel needs Baileywiki Mass Edit; Ready for battle needs the D&D 5e system.
 
 **Fine-tune it in Advanced** moves the same building into Advanced mode without losing anything.
 
@@ -60,11 +60,11 @@ Every house is a real Map Builder building turned so its door faces the street. 
 
 ### Encounter maps
 
-The **Encounter map** window (the tree button in the Scenes tab or in the Tiles tools) paints a piece of the country at battle-map size, one square 5 feet: **a road through the woods**, **a campsite** beside the road, **a ruined watchtower** on a rise above it, or **a river ford**. Choose the size, the climate (the same six as towns) and day or night, see it in the preview, and **Build scene**.
+The **Encounter map** window (the tree button in the Scenes tab or in the Tiles tools) paints a piece of the country at battle-map size, one square 5 feet: **a road through the woods**, **a campsite** beside the road, **a ruined watchtower** on a rise above it, **a river ford**, **an ambush on the road** (a tree felled across it, a wagon overturned short of it), **standing stones** round an altar, **a ruined chapel** and its graveyard, or **a river bridge**. Every map is dressed with some of: fallen logs, stumps, flowers in the clearings, ferns, a fairy ring, a pond, a rocky outcrop. Choose the size, the climate (the same six as towns) and day or night, see it in the preview, and **Build scene**.
 
-- Big tree trunks, the tents and the tower's walls block sight; the tent flaps are doors.
+- Big tree trunks, the tents, boulders, the standing stones, the wagon and ruined walls block sight; the tent flaps are doors. A bridge's parapets stop a body but not the eye.
 - The camp's fire gives light (at night the scene is dark and the fire lit). The props are the module's own art: the fire, bedrolls, packs, the tower's spiral stair and rubble.
-- The ford, the tower's fallen rubble and the deep water are regions of difficult terrain, which only the GM sees.
+- The ford, the tower's fallen rubble, a felled tree, a pond and the deep water are regions of difficult terrain, which only the GM sees.
 - Each map has a GM note with ideas for who is there.
 
 ### Advanced

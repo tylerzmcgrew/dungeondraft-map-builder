@@ -2136,7 +2136,9 @@ export function rollDoor(seed, d, { locked = 15, secret = 5, hallSecret = null }
 /** Rooms whose door would be kept locked: if one door into such a room is locked, every ordinary door into it is too (a strong-room is not locked on one side only). */
 const LOCKY = new Set(["treasure", "armory", "prison", "storage", "torture", "alchemist", "ritual", "warroom"]);
 export function rollDoors(L, doorOpts, seed, ov = {}) {
-  const out = L.doors.map(d => ov[doorKey(d)] ?? rollDoor(seed, d, doorOpts));
+  const ship = L.opts?.layout === "ship";
+  // a ship has no secret doors, and her gangway is a gap in the rail, not a door
+  const out = L.doors.map(d => ov[doorKey(d)] ?? (ship ? (d.exit ? 4 : Math.min(rollDoor(seed, d, { ...doorOpts, secret: 0, hallSecret: false }), 1)) : rollDoor(seed, d, doorOpts)));
   for (const r of L.rooms) {
     if (!LOCKY.has(r.purposeUsed)) continue;
     const mine = L.doors.map((d, i) => i).filter(i => L.doors[i].rooms?.includes(r.id) && !L.doors[i].exit);

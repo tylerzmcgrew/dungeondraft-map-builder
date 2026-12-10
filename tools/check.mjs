@@ -204,7 +204,7 @@ if (!only || only === "traps") {
 
 if (!only || only === "encounters") {
   console.log("\nEncounter maps");
-  let errs = 0, offMap = 0, treeOnRoad = 0, treeInCamp = 0, propUnderTree = 0, tentOnTree = 0, bare = 0, n = 0;
+  let errs = 0, offMap = 0, treeOnRoad = 0, treeInCamp = 0, propUnderTree = 0, tentOnTree = 0, bare = 0, treeInPond = 0, noFeature = 0, onRoadWall = 0, n = 0;
   for (const site of Object.keys(ENC_SITES)) for (const climate of ENC_CLIMATES) for (const size of Object.keys(ENC_SIZES)) for (let i = 0; i < 3; i++) try {
     const E = makeEncounter(`enc-${i}`, { site, climate, size }); n++;
     const inMap = (x, y) => x >= 0 && y >= 0 && x <= E.cols && y <= E.rows;
@@ -216,10 +216,20 @@ if (!only || only === "encounters") {
     for (const p of E.props) if (E.trees.some(t => t.trunk && Math.hypot(t.x - p.x, t.y - p.y) < 0.6)) propUnderTree++;
     for (const tt of E.tents) if (E.trees.some(t => Math.hypot(t.x - tt.x, t.y - tt.y) < 1.2)) tentOnTree++;
     if (climate !== "desert" && E.trees.length < E.cols * E.rows / 40) bare++;
+    if (E.pond) for (const t of E.trees) { const dx = t.x - E.pond.x, dy = t.y - E.pond.y, c = Math.cos(E.pond.a), s = Math.sin(E.pond.a); if (((dx * c + dy * s) / E.pond.rx) ** 2 + ((-dx * s + dy * c) / E.pond.ry) ** 2 < 1) treeInPond++; }
+    for (const p of E.props) if (E.pond && Math.hypot(p.x - E.pond.x, p.y - E.pond.y) < Math.min(E.pond.rx, E.pond.ry)) treeInPond++;
+    if (E.chapel) for (const gr of E.chapel.graves) if (E.trees.some(t => Math.hypot(t.x - gr.x, t.y - gr.y) < t.r)) treeInCamp++;
+    for (const w of E.walls) if (!["trunk", "parapet", "wagon"].includes(w.kind) && segD(E.road, (w.x1 + w.x2) / 2, (w.y1 + w.y2) / 2) < E.roadW / 2) onRoadWall++;
+    for (const t of E.tents) if (segD(E.road, t.x, t.y) < E.roadW / 2 + 1) onRoadWall++;
+    if (E.chapel) for (const gr of E.chapel.graves) if (segD(E.road, gr.x, gr.y) < E.roadW / 2 + 0.5) onRoadWall++;
+    if (E.bridge && !E.walls.some(w => w.kind === "parapet")) noFeature++;
+    if (site === "ambush" && (!E.wagon || !E.logs.some(l => l.roots))) noFeature++;
+    if (site === "stones" && (E.circle?.stones.length ?? 0) < 8) noFeature++;
   } catch (e) { errs++; if (errs === 1) console.log(`  error (${site} ${climate} ${size} ${i}): ${e.message}`); }
   console.log(`  ${n} maps`);
-  limit("encounter maps: errors", errs, 0); limit("props or walls off the map", offMap, 0); limit("trees on the road", treeOnRoad, 0); limit("trees in the camp or under the tower", treeInCamp, 0);
+  limit("encounter maps: errors", errs, 0); limit("props or walls off the map", offMap, 0); limit("trees on the road", treeOnRoad, 0); limit("trees in the camp, the stone circle, the chapel or under the tower", treeInCamp, 0);
   limit("props on a tree trunk", propUnderTree, 0); limit("tents on a tree", tentOnTree, 0); limit("woods with hardly a tree", bare, 0);
+  limit("trees or props in a pond", treeInPond, 0); limit("walls, tents or graves on the road", onRoadWall, 0); limit("sites missing their bridge, wagon, fallen tree or stones", noFeature, 0);
 }
 
 console.log(fails.length ? `\n${fails.length} check(s) failed: ${fails.join(", ")}` : "\nAll checks passed.");

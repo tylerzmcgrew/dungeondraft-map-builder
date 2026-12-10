@@ -7,7 +7,7 @@ import { stairGeometry } from "./stairs.js";
 import { loadBasics } from "./basics.js";
 import { roomNotes } from "./notes.js";
 import { bakeTown, townWalls, groundOf } from "./town.js";
-import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly, SHIP_KINDS, MARGIN as SHIP_MARGIN } from "./ship.js";
+import { shipDeckName, paintWater, paintHullWater, paintSails, hullPoly, clipRect, SHIP_KINDS, MARGIN as SHIP_MARGIN } from "./ship.js";
 import { t as loc, tl } from "./text.js";
 import { makeEncounter, paintEncounter, ENC_SITES, ENC_SIZES, ENC_CLIMATES } from "./encounter.js";
 import { localizeTables } from "./i18n.js";
@@ -639,16 +639,24 @@ async function addFloorSurfaces(scene, made, cell, S, aboveIds) {
       for (const k of runs) { if (open.has(k)) open.get(k).h++; else { const [x0, x1] = k.split(",").map(Number); open.set(k, { x: x0, y, w: x1 - x0, h: 1 }); } }
     }
     if (!rects.length) continue;
-    const l = m.level, sees = l.f >= 0 ? aboveIds : [l.id];
+    const l = m.level, K = S.opts.layout === "ship" ? SHIP_KINDS[S.opts.ship] : null;
+    // a ship's deck is the shape of her hull (cut to the castles, on the deck above the main deck), on every level of the ship: so a token on
+    // one deck is hidden from the decks below it, and those above it where a deck is in between
+    const sees = K ? made.map(x => x.level.id) : l.f >= 0 ? aboveIds : [l.id];
+    let shapes = rects.map(r => ({ type: "rectangle", x: r.x * cell, y: r.y * cell, width: r.w * cell, height: r.h * cell, rotation: 0, hole: false }));
+    if (K) { const hull = hullPoly(S.opts.ship), spans = [];
+      for (const [a, b] of (K.decks?.[l.f] ?? K.decks?.[0] ?? [[0, K.len]]).map(([a, b]) => [a, b]).sort((p, q) => p[0] - q[0])) { const last = spans.at(-1); if (last && a <= last[1] + 1e-6) last[1] = Math.max(last[1], b); else spans.push([a, b]); }
+      const polys = spans.map(([a, b]) => clipRect(hull, SHIP_MARGIN + a, -1e3, SHIP_MARGIN + b, 1e3)).filter(P => P.length >= 3);
+      if (polys.length) shapes = polys.map(P => ({ type: "polygon", points: P.flatMap(p => [Math.round(p.x * cell), Math.round(p.y * cell)]), hole: false })); }
     docs.push({ m, doc: { name: loc("App.Surface", { level: levelLabel(l.f) }), color: "#6b8e5a", levels: sees, elevation: { bottom: l.bottom, top: l.bottom + STORY },
-      shapes: rects.map(r => ({ type: "rectangle", x: r.x * cell, y: r.y * cell, width: r.w * cell, height: r.h * cell, rotation: 0, hole: false })),
+      shapes,
       visibility: CONST.REGION_VISIBILITY?.LAYER ?? 0, flags: { [MOD]: { part: "floor-surface" } } } });
   }
   if (!docs.length) return;
   const created = await scene.createEmbeddedDocuments("Region", withFlags(docs.map(d => d.doc), S, LINK_RECEIVE));
   for (const [i, reg] of created.entries()) {
     docs[i].m.docs.Region.push(reg);
-    await reg.createEmbeddedDocuments("RegionBehavior", [{ name: loc("App.DefineSurface"), type: "defineSurface", system: { placement: "bottom", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false } }]);
+    await reg.createEmbeddedDocuments("RegionBehavior", [{ name: loc("App.DefineSurface"), type: "defineSurface", system: { placement: "bottom", light: true, move: true, sight: true, sound: true, occlusion: true, exposure: false, culling: true } }]);
   }
   const decks = await shipVehicle(created, S);
   if (decks) for (const [i, r] of decks.entries()) docs[i].m.docs.Region.push(r);
@@ -902,18 +910,20 @@ async function buildEncounter(o) {
   const B = await basics(), src = n => B?.items.find(i => i.name === n)?.src;
   for (const p of E.props) { const s0 = src(p.name); if (s0) tiles.push({ texture: { src: s0, anchorX: 0.5, anchorY: 0.5 }, x: Math.round(p.x * c), y: Math.round(p.y * c), width: Math.round(p.w * c), height: Math.round(p.h * c), rotation: Math.round(p.rot ?? 0), sort: 100, flags: { [MOD]: { part: "prop" } } }); }
   await scene.createEmbeddedDocuments("Tile", tiles);
-  const walls = E.walls.map(w => ({ c: [w.x1, w.y1, w.x2, w.y2].map(v => Math.round(v * c)), ...(w.door ? { door: 1, ds: 0 } : {}), ...(w.kind === "trunk" ? { sound: 0 } : {}), flags: { [MOD]: { part: w.kind } } })).filter(w => w.c[0] !== w.c[2] || w.c[1] !== w.c[3]);
+  const walls = E.walls.map(w => ({ c: [w.x1, w.y1, w.x2, w.y2].map(v => Math.round(v * c)), ...(w.door ? { door: 1, ds: 0 } : {}), ...(w.kind === "trunk" ? { sound: 0 } : {}), ...(w.kind === "parapet" ? { sight: 0, light: 0, sound: 0 } : {}), flags: { [MOD]: { part: w.kind } } })).filter(w => w.c[0] !== w.c[2] || w.c[1] !== w.c[3]);
   if (walls.length) await scene.createEmbeddedDocuments("Wall", walls);
   if (E.lights.length) await scene.createEmbeddedDocuments("AmbientLight", E.lights.map(l => ({ x: Math.round(l.x * c), y: Math.round(l.y * c), walls: true,
     config: { dim: l.dim, bright: l.bright, color: l.color, alpha: 0.25, angle: 360, luminosity: 0.5, attenuation: 0.5, coloration: 1, animation: l.flicker ? { type: "torch", speed: 2, intensity: 2 } : { type: null } } })));
-  try { // difficult terrain: the ford, the fallen rubble; deep water up and down stream
+  try { // difficult terrain: the ford, the fallen rubble, a fallen tree, a pond; deep water up and down stream (and under a bridge)
     const regs = E.regions.map(r => {
       let shapes;
       if (r.circle) shapes = [{ type: "circle", x: r.circle.x * c, y: r.circle.y * c, radius: r.circle.r * c, hole: false }];
+      else if (r.ellipse) shapes = [{ type: "ellipse", x: r.ellipse.x * c, y: r.ellipse.y * c, radiusX: r.ellipse.rx * c, radiusY: r.ellipse.ry * c, rotation: r.ellipse.a * 180 / Math.PI, hole: false }];
       else { const L = [], Rr = [], pts = r.line; pts.forEach((p, i) => { const q0 = pts[Math.max(0, i - 1)], q1 = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(q1.x - q0.x, q1.y - q0.y) || 1, nx = -(q1.y - q0.y) / l, ny = (q1.x - q0.x) / l;
           if (i % 2 && i !== pts.length - 1) return; L.push([(p.x + nx * r.w / 2) * c, (p.y + ny * r.w / 2) * c]); Rr.push([(p.x - nx * r.w / 2) * c, (p.y - ny * r.w / 2) * c]); });
         shapes = [{ type: "polygon", points: [...L, ...Rr.reverse()].flat().map(Math.round), hole: false }];
-        if (r.minus) shapes.push({ type: "circle", x: r.minus.x * c, y: r.minus.y * c, radius: r.minus.r * c, hole: true }); }
+        if (r.minus) shapes.push({ type: "circle", x: r.minus.x * c, y: r.minus.y * c, radius: r.minus.r * c, hole: true });
+        if (r.minusPoly) shapes.push({ type: "polygon", points: r.minusPoly.flatMap(q => [q.x * c, q.y * c]).map(Math.round), hole: true }); }
       return { name: r.name, color: r.kind === "deep" ? "#2f6fa0" : "#a07a3a", shapes, visibility: CONST.REGION_VISIBILITY?.GAMEMASTER ?? 1,
         behaviors: [{ name: r.name, type: "modifyMovementCost", system: { difficulties: { walk: 2 } } }], flags: { [MOD]: { part: r.kind } } };
     });
@@ -943,7 +953,7 @@ class EncounterApp extends PlainApp {
       if (S.night) { g.fillStyle = "rgba(10,15,40,.45)"; g.fillRect(0, 0, cvs.width, cvs.height); } };
     const row = (label, input) => h("label", { style: "display:flex;justify-content:space-between;align-items:center;gap:.5em;margin:.35em 0" }, label, input);
     const left = h("div", { style: "flex:0 0 230px;display:flex;flex-direction:column" },
-      h("p", { class: "ddmb-hint", style: "margin-top:0" }, tl("Enc.Intro", "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp or a ruin. Big trunks, tents and the ruin's walls block sight.")),
+      h("p", { class: "ddmb-hint", style: "margin-top:0" }, tl("Enc.Intro", "A piece of the country at battle-map size (one square, 5 feet), painted for you: woods, a road, a river, a camp, a ruin, standing stones, a chapel and its graveyard, an ambush. Big trunks, tents, boulders and ruined walls block sight.")),
       row(tl("Enc.SiteLabel", "Place"), pick("site", Object.entries(ENC_SITES).map(([k, v]) => [k, tl(`Enc.Site.${k}`, v)]))),
       row(tl("Enc.SizeLabel", "Size"), pick("size", Object.entries(ENC_SIZES).map(([k, [w, hh]]) => [k, `${tl(`Enc.Size.${k}`, k[0].toUpperCase() + k.slice(1))} (${w} × ${hh})`]))),
       row(tl("Enc.ClimateLabel", "Climate"), pick("climate", ENC_CLIMATES.map(k => [k, tl(`Enc.Climate.${k}`, k[0].toUpperCase() + k.slice(1))]))),

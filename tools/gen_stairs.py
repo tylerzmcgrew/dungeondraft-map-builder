@@ -174,41 +174,84 @@ def spiral(rng, down):
     return img
 
 
+def plank(d, box, rng, base, horiz=True, grain=4):
+    """A wooden board with a lit edge, a dark edge and a little grain."""
+    x0, y0, x1, y1 = box
+    d.rectangle(box, fill=base + (255,), outline=OUT, width=S)
+    for _ in range(grain):
+        if horiz:
+            y = rng.uniform(y0 + 2 * S, y1 - 2 * S); d.line((x0 + 3 * S, y, x1 - 3 * S, y + rng.uniform(-1, 1) * S), fill=lerp(base, (40, 26, 14), 0.35) + (150,), width=S)
+        else:
+            x = rng.uniform(x0 + 2 * S, x1 - 2 * S); d.line((x, y0 + 3 * S, x + rng.uniform(-1, 1) * S, y1 - 3 * S), fill=lerp(base, (40, 26, 14), 0.35) + (150,), width=S)
+    if horiz:
+        d.line((x0 + S, y0 + S, x1 - S, y0 + S), fill=lerp(base, (255, 235, 200), 0.45) + (255,), width=2 * S)
+    else:
+        d.line((x0 + S, y0 + S, x0 + S, y1 - S), fill=lerp(base, (255, 235, 200), 0.45) + (255,), width=2 * S)
+
+
 def ladder(rng):
-    """A ladder against the wall (the wall is at the top), seen from above, going up through a hatch in the ceiling."""
-    Z = SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).polygon([(40 * S, 8 * S), (120 * S, 8 * S), (128 * S, 150 * S), (32 * S, 150 * S)], fill=(0, 0, 0, 110))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(6 * S))); d = ImageDraw.Draw(img)
-    l0, l1 = 46 * S, 114 * S   # rails spread a little toward the floor, nearer the eye at the top
-    for k in range(7):         # rungs
-        y = (22 + k * 19) * S; sp = 4 * S * (1 - k / 7)
-        d.rectangle((l0 - sp, y, l1 + sp, y + 7 * S), fill=lerp((150, 104, 60), (110, 72, 38), k / 7) + (255,), outline=OUT, width=S)
-    for x0, x1 in ((l0 - 9 * S, l0 + 1 * S), (l1 - 1 * S, l1 + 9 * S)):   # rails
-        d.polygon([(x0 + 3 * S, 4 * S), (x1 + 3 * S - 3 * S, 4 * S), (x1, 152 * S), (x0, 152 * S)], fill=(126, 84, 44, 255), outline=OUT)
-        d.line((x0 + 3 * S, 6 * S, x0 + 2 * S, 150 * S), fill=(190, 140, 90, 255), width=S)
+    """Seen from straight above (top-down, like every picture in the module). A steep wooden ladder (a ship's companion ladder: flat treads, not rungs) seen from above, the top toward the TOP edge,
+    going up through a hatch: light falls down it from the open hatch above."""
+    Z = SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0))
+    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(glow).rectangle((26 * S, 0, 134 * S, 132 * S), fill=(255, 236, 190, 70))   # daylight from the hatch above
+    img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(14 * S)))
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).polygon([(42 * S, 6 * S), (128 * S, 6 * S), (136 * S, 156 * S), (36 * S, 156 * S)], fill=(0, 0, 0, 120))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(5 * S))); d = ImageDraw.Draw(img)
+    x0, x1 = 40 * S, 120 * S
+    n = 7
+    for k in range(n):         # treads, the top ones nearest the eye and lit by the hatch
+        t = k / (n - 1); y = (8 + k * 20.5) * S
+        base = lerp((196, 146, 92), (128, 86, 48), t)
+        plank(d, (x0 + 2 * S, y, x1 - 2 * S, y + 15 * S), rng, base, True, 2)
+        d.rectangle((x0 + 2 * S, y + 15 * S, x1 - 2 * S, y + 19 * S), fill=(30, 20, 12, 200))   # the riser's shadow under the tread
+    for xa in (x0 - 9 * S, x1 - 1 * S):   # stringers
+        plank(d, (xa, 2 * S, xa + 10 * S, 156 * S), rng, (118, 78, 42), False, 3)
+    for k in range(n):                     # treenails where the treads meet the stringers
+        y = (15 + k * 20.5) * S
+        for xa in (x0 - 4 * S, x1 + 4 * S):
+            d.ellipse((xa - 2 * S, y - 2 * S, xa + 2 * S, y + 2 * S), fill=(60, 40, 22, 255))
     return img
 
 
 def hatch(rng):
-    """The hatch the ladder comes up through, seen from the floor above: an opening with the ladder's top in it, the lid leaning
-    open against the wall (top)."""
+    """The hatch over the ladder, seen from the deck or floor above: a raised coaming round the opening, the ladder's treads going
+    down into the dark, and the lid lying open beside it (TOP), with its iron straps and ring."""
     Z = SQ * S; img = Image.new("RGBA", (Z, Z), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-    x0, y0, x1, y1 = 22 * S, 34 * S, 138 * S, 150 * S
-    d.rectangle((x0 - 6 * S, y0 - 6 * S, x1 + 6 * S, y1 + 6 * S), fill=(84, 54, 28, 255), outline=OUT, width=2 * S)  # frame
-    d.rectangle((x0, y0, x1, y1), fill=(12, 9, 7, 255))
-    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rectangle((x0, y0, x1, y1), outline=(0, 0, 0, 230), width=18 * S)
-    for k in range(4):      # the top rungs of the ladder, fading into the dark
-        y = (y0 / S + 14 + k * 26) * S; c = lerp((150, 104, 60), (20, 14, 10), k / 3)
-        d.rectangle((48 * S, y, 112 * S, y + 7 * S), fill=c + (255,))
-    for xx in (44 * S, 112 * S):
-        d.rectangle((xx, y0, xx + 6 * S, y1), fill=(110, 74, 40, 255))
-    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(5 * S))); d = ImageDraw.Draw(img)
-    d.rectangle((xx - 70 * S, y0, xx + 8 * S, y0 + 10 * S), fill=(70, 44, 22, 180))
-    # the lid, swung up against the wall: seen edge-on as a thick board with iron straps
-    d.rectangle((x0 - 4 * S, 4 * S, x1 + 4 * S, 24 * S), fill=(120, 80, 42, 255), outline=OUT, width=2 * S)
-    for xx in (x0 + 18 * S, x1 - 24 * S):
-        d.rectangle((xx, 6 * S, xx + 8 * S, 22 * S), fill=(60, 60, 64, 255), outline=OUT, width=S)
-    d.line((x0, 8 * S, x1, 8 * S), fill=(190, 140, 90, 255), width=S)
+    # the lid, laid open on the deck above the opening
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rectangle((26 * S, 8 * S, 140 * S, 40 * S), fill=(0, 0, 0, 120))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4 * S))); d = ImageDraw.Draw(img)
+    for k in range(4):
+        plank(d, ((22 + k * 29) * S, 4 * S, (22 + (k + 1) * 29) * S, 34 * S), rng, lerp((150, 104, 60), (124, 84, 46), rng.random()), False, 2)
+    for xx in (36 * S, 114 * S):
+        d.rectangle((xx, 4 * S, xx + 9 * S, 34 * S), fill=(70, 70, 74, 255), outline=OUT, width=S)
+    d.ellipse((74 * S, 13 * S, 86 * S, 25 * S), outline=(60, 60, 64, 255), width=3 * S)
+    # the coaming, a raised frame of four timbers, its shadow on the deck
+    cx0, cy0, cx1, cy1 = 20 * S, 42 * S, 140 * S, 156 * S
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(sh).rectangle((cx0 + 4 * S, cy0 + 5 * S, cx1 + 5 * S, cy1 + 3 * S), fill=(0, 0, 0, 130))
+    img.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4 * S))); d = ImageDraw.Draw(img)
+    ix0, iy0, ix1, iy1 = cx0 + 13 * S, cy0 + 13 * S, cx1 - 13 * S, cy1 - 13 * S
+    d.rectangle((ix0, iy0, ix1, iy1), fill=(10, 8, 6, 255))
+    # the treads going down, seen from straight above: the same width, each lower one further into the dark (top-down: no perspective)
+    n = 6; tx0, tx1 = ix0 + 16 * S, ix1 - 16 * S
+    for k in range(n):
+        t = k / (n - 1); y = iy0 + (4 + k * 13.5) * S
+        col = lerp((176, 128, 78), (30, 22, 14), t ** 0.8)
+        d.rectangle((tx0, y, tx1, y + 9 * S), fill=col + (255,))
+        d.line((tx0, y, tx1, y), fill=lerp(col, (255, 235, 200), 0.3) + (255,), width=S)
+    for xa in (tx0 - 7 * S, tx1 + 1 * S):   # the stringers, straight and parallel, fading down
+        for k in range(n):
+            t = k / (n - 1); y0s = iy0 + k * 13.5 * S
+            d.rectangle((xa, y0s, xa + 6 * S, y0s + 13.5 * S), fill=lerp((110, 74, 40), (24, 16, 10), t ** 0.8) + (255,))
+    shade = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(shade).rectangle((ix0, iy0 + 40 * S, ix1, iy1), fill=(0, 0, 0, 170))
+    m = Image.new("L", img.size, 0); ImageDraw.Draw(m).rectangle((ix0, iy0, ix1, iy1), fill=255)
+    shade = shade.filter(ImageFilter.GaussianBlur(14 * S)); img.paste(Image.alpha_composite(img, shade), (0, 0), m)
+    inner = Image.new("RGBA", img.size, (0, 0, 0, 0)); ImageDraw.Draw(inner).rectangle((ix0, iy0, ix1, iy1), outline=(0, 0, 0, 220), width=8 * S)
+    img.alpha_composite(inner.filter(ImageFilter.GaussianBlur(3 * S)), (0, 0)); d = ImageDraw.Draw(img)
+    for box, horiz in (((cx0, cy0, cx1, cy0 + 13 * S), True), ((cx0, cy1 - 13 * S, cx1, cy1), True), ((cx0, cy0 + 13 * S, cx0 + 13 * S, cy1 - 13 * S), False), ((cx1 - 13 * S, cy0 + 13 * S, cx1, cy1 - 13 * S), False)):
+        plank(d, box, rng, (132, 90, 50), horiz, 2)
+    for xx, yy in ((cx0, cy0), (cx1 - 13 * S, cy0), (cx0, cy1 - 13 * S), (cx1 - 13 * S, cy1 - 13 * S)):   # iron corner straps
+        d.rectangle((xx + 2 * S, yy + 2 * S, xx + 11 * S, yy + 11 * S), fill=(74, 74, 78, 255), outline=OUT, width=S)
     return img
 
 
@@ -298,6 +341,7 @@ if __name__ == "__main__":
     save(spiral(random.Random(12), True), "assets/props/spiral_stairs_down.png", (2 * SQ, 2 * SQ))
     save(ladder(random.Random(13)), "assets/props/ladder_up.png", (SQ, SQ))
     save(hatch(random.Random(14)), "assets/props/hatch_down.png", (SQ, SQ))
+    save(hatch(random.Random(15)), "assets/props/ladder_hatch.png", (SQ, SQ))   # (the basics pack's ship hatch: the same, so every hatch matches)
     SQ = 160
     for kind in ("l", "u"):
         for down in (False, True):
