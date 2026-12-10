@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.46.0 (2026-12-09)
 - **Ships**
   - Stairs, not ladders, from the main deck up to the quarterdeck and the forecastle (clear of the masts and of the doors into the cabins). Ladders still go down through the hatches.
   - New top-down art for the ladder and for the hatch over it (a raised coaming, the treads going down into the dark, the lid laid open).

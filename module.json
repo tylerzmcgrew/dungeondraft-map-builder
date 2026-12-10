@@ -2,7 +2,7 @@
   "id": "dungeondraft-map-builder",
   "title": "Dungeondraft Map Builder",
   "description": "Generate dungeon and building layouts with floors, walls and doors, then fill the rooms with objects from your Dungeondraft packs.",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "authors": [
     {
       "name": "Tyler McGrew",
