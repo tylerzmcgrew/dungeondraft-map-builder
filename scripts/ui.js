@@ -16,7 +16,7 @@ import { shapePoly, boundsOf, selfIntersects, segDist, pointInPoly, r2 } from ".
 import { drawDoor, drawWindow } from "./bake.js";
 import { RECIPES, RECIPE_RESET } from "./recipes.js";
 import { shipDeckName } from "./ship.js";
-import { paintCity, WARD_BRUSHES, WARD_KINDS } from "./city.js";
+import { paintCity, shipAt, WARD_BRUSHES, WARD_KINDS } from "./city.js";
 import { paintLand } from "./relief.js";
 import { paintMarket, paintNight, paintTownRelief, LAND_BRUSHES, bakeTown, makeTown, TOWN_SIZES, TOWN_TYPES, TOWN_MUST, TOWN_SHAPES, TOWN_CLIMATES, TOWN_WATERS, TOWN_LAND, TOWN_PAL, townDefaults, buildingAt, townBuildingOpts } from "./town.js";
 import { BUILTIN, THEMES, resolveBuiltin, resolveTheme } from "./presets.js";
@@ -1466,6 +1466,7 @@ export function mountBuilder(root, ctx) {
   }
   function townClose() { S.town = null; drawLeft(); draw(); }
   const townReset = () => { const t = S.town; t.picked = new Set(); t.part = null; townMake(); drawLeft(); draw(); };
+  const shipKey = sh => `ship:${sh.id}`, shipLabel = sh => `${RECIPES.find(x => x.opts?.ship === sh.kind)?.name ?? sh.kind} ${sh.id + 1}`;
   const inPart = (b, R) => !!R && b.x < R.x + R.w && b.x + b.w > R.x && b.y < R.y + R.h && b.y + b.h > R.y;
   const ROOF_PREVIEW = { shingle: "#5c6474", tile: "#a8523a", thatch: "#b8995a", shake: "#705438" };
   // a close look: zoomed in on a town, the part in view is shown as the map will be painted (roofs, roads, trees), not as blocks
@@ -1508,6 +1509,9 @@ export function mountBuilder(root, ctx) {
       for (const b of T.buildings) { const on = t.picked.has(b.id); if (!on && b.id !== t.hover) continue;
         if (on) { g.fillStyle = "#e8c35a"; for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (b.cells[y * b.w + x]) g.fillRect(b.x + x, b.y + y, 1.02, 1.02); }
         g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.9)"; g.lineWidth = 2 * px; g.strokeRect(b.x, b.y, b.w, b.h); }
+      for (const sh of T.ships ?? []) { const on = t.picked.has(shipKey(sh)); if (!on && shipKey(sh) !== t.hover) continue; // a ship in the harbour, picked to be built
+        g.save(); g.translate(sh.x, sh.y); g.rotate(sh.a); if (on) { g.fillStyle = "rgba(232,195,90,.55)"; g.fillRect(-sh.len / 2, -sh.w / 2, sh.len, sh.w); }
+        g.strokeStyle = on ? "#fff3c0" : "rgba(255,255,255,.9)"; g.lineWidth = 2 * px; g.strokeRect(-sh.len / 2, -sh.w / 2, sh.len, sh.w); g.restore(); }
       status.textContent = loc("Ui.GrandStatus", { wards: T.wards.length, houses: T.houses.length, buildings: T.buildings.length, w: T.cols * 5, h: T.rows * 5, hint: loc(t.mode === "part" ? "Ui.DragToMarkPart" : "Ui.ClickNamedBuilding") });
       if (t.part) { const Q = t.part; g.fillStyle = "rgba(255,255,255,.08)"; g.fillRect(Q.x, Q.y, Q.w, Q.h); g.setLineDash([6 * px, 4 * px]); g.strokeStyle = "#ffe9a0"; g.lineWidth = 2 * px; g.strokeRect(Q.x, Q.y, Q.w, Q.h); g.setLineDash([]);
         g.fillStyle = "#ffe9a0"; g.font = `${12 * px}px sans-serif`; g.fillText(loc("Ui.SquaresFt", { w: Q.w, h: Q.h, fw: Q.w * 5, fh: Q.h * 5 }), Q.x + 4 * px, Q.y - 4 * px < 1 ? Q.y + 14 * px : Q.y - 4 * px); }
@@ -1569,8 +1573,8 @@ export function mountBuilder(root, ctx) {
     const t = S.town, { fx, fy } = cellAt(ev);
     if (t.mode === "part") { t.drag = { x: Math.floor(fx), y: Math.floor(fy) }; canvas.setPointerCapture(ev.pointerId); return; }
     if (t.mode === "paint") { t.painting = true; canvas.setPointerCapture(ev.pointerId); townDab(fx, fy); draw(); return; }
-    const b = buildingAt(t.T, fx, fy); if (!b) return;
-    t.picked.has(b.id) ? t.picked.delete(b.id) : t.picked.add(b.id); townSave(); drawLeft(); draw();
+    const b = buildingAt(t.T, fx, fy), sh = b ? null : t.T.grand ? shipAt(t.T, fx, fy) : null, key = b ? b.id : sh ? shipKey(sh) : null; if (key == null) return;
+    t.picked.has(key) ? t.picked.delete(key) : t.picked.add(key); townSave(); drawLeft(); draw();
   }
   /** Paint the brush's circle at (fx, fy). */
   function townDab(fx, fy) {
@@ -1589,9 +1593,10 @@ export function mountBuilder(root, ctx) {
       t.part = { x: x0, y: y0, w, h }; draw(); return;
     }
     canvas.style.cursor = t.mode === "part" ? "crosshair" : "pointer";
-    const b = buildingAt(T, fx, fy);
-    if ((b?.id ?? null) !== (t.hover ?? null)) { t.hover = b?.id ?? null; draw(); }
-    if (b) showTip(ev, [loc(b.floors > 1 ? "Ui.BuildingTipMany" : "Ui.BuildingTipOne", { name: b.label, rooms: b.rooms, floors: b.floors }), t.picked.has(b.id) ? loc("Ui.BuiltWithItsRoomsInside") : loc("Ui.ClickToBuildItWith")]); else hideTip();
+    const b = buildingAt(T, fx, fy), sh = b ? null : T.grand ? shipAt(T, fx, fy) : null, key = b ? b.id : sh ? shipKey(sh) : null;
+    if (key !== (t.hover ?? null)) { t.hover = key; draw(); }
+    if (b) showTip(ev, [loc(b.floors > 1 ? "Ui.BuildingTipMany" : "Ui.BuildingTipOne", { name: b.label, rooms: b.rooms, floors: b.floors }), t.picked.has(b.id) ? loc("Ui.BuiltWithItsRoomsInside") : loc("Ui.ClickToBuildItWith")]);
+    else if (sh) showTip(ev, [shipLabel(sh), t.picked.has(key) ? loc("Ui.ShipPickedTip") : loc("Ui.ClickToBuildShip")]); else hideTip();
   }
   function townUp() { const t = S.town;
     if (t.painting) { t.painting = false; if (t.paint && !t.paint.some(Boolean)) t.paint = null; t.picked = new Set(); townMake(); drawLeft(); draw(); return; }
@@ -1601,6 +1606,19 @@ export function mountBuilder(root, ctx) {
   async function townBuild(full) {
     const t = S.town, T = t.T, name = (t.name || `${TOWN_SIZES[t.size].name} ${t.seed}`).trim(), R = full ? t.part : null;
     const list = T.buildings.filter(b => t.picked.has(b.id) && (!full || inPart(b, R)));
+    const fleet = (T.ships ?? []).filter(sh => t.picked.has(shipKey(sh)) && (!full || (sh.x > R.x && sh.x < R.x + R.w && sh.y > R.y && sh.y < R.y + R.h))); // (a ship is moored in a part if her middle is in it)
+    /** each picked ship in turn: the builder set up as that kind of ship (her own seed, so the same ship each time), then put back */
+    const eachShip = async fn => {
+      const keep = { ...S, opts: JSON.parse(JSON.stringify(S.opts)) }, town = S.town;
+      S.town = null;
+      try {
+        for (const [i, sh] of fleet.entries()) { const r = RECIPES.find(x => x.opts?.ship === sh.kind); if (!r) continue;
+          notify(loc("Ui.BuildingShipOf", { name: shipLabel(sh), i: i + 1, n: fleet.length }));
+          S.seed = `${T.seed}-ship-${sh.id}`; await applyRecipe(r); S.opts.floor = 0; S.opts.shipHelm = true; S.opts.openBrowser = false; S.name = `${name} - ${shipLabel(sh)}`;
+          await fn(sh);
+        }
+      } finally { Object.assign(S, keep); S.town = town; }
+    };
     const each = async fn => { // set the builder up for each building in turn, then put it back as it was
       const keep = { ...S, opts: JSON.parse(JSON.stringify(S.opts)) }, town = S.town;
       S.town = null;
@@ -1614,11 +1632,15 @@ export function mountBuilder(root, ctx) {
       } finally { Object.assign(S, keep); S.town = town; }
     };
     if (full) {
-      const h = await ctx.buildTown?.({ T, name: loc("Ui.XAt", { name, w: R.w, h: R.h, x: R.x, y: R.y }), R, links: [], cellPx: S.cellPx, full, inPlace: list.map(b => b.id), night: !!t.night, market: !!t.market, ground: t.ground !== false });
-      if (h?.place) { await each(async b => { try { await h.place(S, b); } catch (e) { console.error(e); notify(loc("Ui.CouldNotBeBuiltIn", { label: b.label, n: b.id + 1, message: e.message }), true); } }); await h.finish(); }
+      const h = await ctx.buildTown?.({ T, name: loc("Ui.XAt", { name, w: R.w, h: R.h, x: R.x, y: R.y }), R, links: [], cellPx: S.cellPx, full, inPlace: list.map(b => b.id),
+        ships: fleet.map(sh => ({ id: sh.id, floors: RECIPES.find(x => x.opts?.ship === sh.kind)?.opts.floors ?? 1 })), night: !!t.night, market: !!t.market, ground: t.ground !== false });
+      if (h?.place) { await each(async b => { try { await h.place(S, b); } catch (e) { console.error(e); notify(loc("Ui.CouldNotBeBuiltIn", { label: b.label, n: b.id + 1, message: e.message }), true); } });
+        await eachShip(async sh => { try { await h.placeShip(S, sh); } catch (e) { console.error(e); notify(loc("Ui.ShipCouldNotBeBuilt", { label: shipLabel(sh), message: e.message }), true); } });
+        await h.finish(); }
     } else {
       const links = [];
       if (list.length) await each(async b => { await ctx.build(S); links.push({ id: b.id, name: S.name, label: T.places?.find(p => p.id === b.id)?.text ?? `${b.label} ${b.id + 1}`, x: b.x + b.w / 2, y: b.y + b.h / 2 }); });
+      if (fleet.length) await eachShip(async sh => { await ctx.build(S); links.push({ id: shipKey(sh), name: S.name, label: shipLabel(sh), x: sh.x, y: sh.y }); }); // (each ship a scene of her own, on open water, pinned where she lies)
       await ctx.buildTown?.({ T, name, R, links, cellPx: S.cellPx, full, night: !!t.night, market: !!t.market, ground: t.ground !== false });
     }
     drawLeft(); draw();
@@ -1643,8 +1665,8 @@ export function mountBuilder(root, ctx) {
           loc("Ui.ChooseTheLookOfTheir"),
           loc("Ui.BuildTheTownMapEach")),
         el("div", { class: "ddmb-hudrow" },
-          el("span", { class: "ddmb-hudnote" }, picked.length ? `${picked.length} picked` : loc("Ui.NonePickedYet")),
-          picked.length ? el("button", { type: "button", onclick: () => { t.picked = new Set(); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" }), ` ${loc("Ui.LetThemAllGo")}`) : null,
+          el("span", { class: "ddmb-hudnote" }, t.picked.size ? `${t.picked.size} picked` : loc("Ui.NonePickedYet")),
+          t.picked.size ? el("button", { type: "button", onclick: () => { t.picked = new Set(); townSave(); redraw(); } }, el("i", { class: "fa-solid fa-xmark" }), ` ${loc("Ui.LetThemAllGo")}`) : null,
           el("label", { class: "ddmb-inline" }, `${loc("Ui.LookInside")} `, el("select", { onchange: e => { t.look = e.target.value; townSave(); } },
             el("optgroup", { label: loc("Ui.BuiltInThemes") }, ...THEMES.map(p => el("option", { value: "t:" + p.id, selected: t.look === "t:" + p.id }, p.name))),
             S.userPresets.length ? el("optgroup", { label: loc("Ui.MyThemes") }, ...S.userPresets.map(p => el("option", { value: "u:" + p.name, selected: t.look === "u:" + p.name }, p.name))) : null)))],
@@ -1761,7 +1783,7 @@ export function mountBuilder(root, ctx) {
   };
   const townStepChange = () => {
     const t = S.town, T = t.T, picked = T.buildings.filter(b => t.picked.has(b.id));
-    const state = { pick: picked.length ? `${picked.length} picked` : loc("Ui.NonePicked"), paint: t.paint ? loc("Ui.SomePainted") : loc("Ui.NothingPainted"), part: t.part ? loc("Ui.SquaresMarked", { w: t.part.w, h: t.part.h }) : loc("Ui.NoneMarked") };
+    const state = { pick: t.picked.size ? `${t.picked.size} picked` : loc("Ui.NonePicked"), paint: t.paint ? loc("Ui.SomePainted") : loc("Ui.NothingPainted"), part: t.part ? loc("Ui.SquaresMarked", { w: t.part.w, h: t.part.h }) : loc("Ui.NoneMarked") };
     return [
       wzHead(loc("Ui.ChangeItOnTheMap")),
       el("div", { class: "wz-subheader" }, loc("Ui.AllOfThisIsOptional")),
@@ -1784,7 +1806,7 @@ export function mountBuilder(root, ctx) {
         el("label", { class: "ddmb-check", title: loc("Ui.NightHint") }, el("input", { type: "checkbox", checked: !!t.night, onchange: e => { t.night = e.target.checked; townSave(); draw(); } }), ` ${loc("Ui.Night")}`),
         el("label", { class: "ddmb-check", title: loc("Ui.GroundHeightHint") }, el("input", { type: "checkbox", checked: t.ground !== false, onchange: e => { t.ground = e.target.checked; townSave(); } }), ` ${loc("Ui.GroundHeight")}`)),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.TheWholeTownFromAbove")),
-        el("div", { class: "ddmb-hint ddmb-townhint" }, picked.length ? loc(picked.length === 1 ? "Ui.WholeTownPickedOne" : "Ui.WholeTownPickedMany", { n: picked.length }) : loc("Ui.OneSceneOfTheWhole")),
+        el("div", { class: "ddmb-hint ddmb-townhint" }, t.picked.size ? loc(t.picked.size === 1 ? "Ui.WholeTownPickedOne" : "Ui.WholeTownPickedMany", { n: t.picked.size }) : loc("Ui.OneSceneOfTheWhole")),
         el("button", { type: "button", class: "wz-big", onclick: () => townBuild(false) }, el("i", { class: "fa-solid fa-map" }), ` ${loc("Ui.BuildTheTownMap")}`)),
       el("div", { class: "wz-group" }, el("div", { class: "wz-glabel" }, loc("Ui.APartToPlayIn")),
         t.part ? el("div", { class: "ddmb-hint ddmb-townhint" }, loc(inside.length === 1 ? "Ui.PartSizeOne" : "Ui.PartSizeMany", { w: t.part.w, h: t.part.h, fw: t.part.w * 5, fh: t.part.h * 5, n: inside.length }) + " " + (pin ? loc(pin === 1 ? "Ui.PartPinnedOne" : "Ui.PartPinnedMany", { n: pin }) : loc("Ui.PartPickSome")))

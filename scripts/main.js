@@ -286,7 +286,7 @@ async function buildScene(S, quiet = false, target = null) {
  * 5 feet, every building with its outside walls and closed doors, and the town wall). The buildings that were built with their rooms
  * get a pin that opens their own scene. links: [{ name, label, x, y }] (x, y in squares of the town).
  */
-async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], night = false, market = false, ground = true }) {
+async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, inPlace = [], ships = [], night = false, market = false, ground = true }) {
   SHIP_OPTS = null;
   const a = api(); R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   // the whole town: up to about 6000 pixels across; a part: the builder's own size of square, as a building is built
@@ -294,10 +294,10 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
   const k = full ? 1 : Math.ceil(50 / c); // squares to a grid square (Foundry's grid is at least 50 pixels)
   ui.notifications.info(loc("App.PaintingTheTown"));
   // buildings built in place (a part at full size): their floors are levels of this scene, so their roofs and walls are not painted here
-  const own = new Set(full ? inPlace : []), top = Math.max(0, ...T.buildings.filter(b => own.has(b.id)).map(b => b.floors ?? 1));
-  const ids = own.size ? Array.from({ length: top + 1 }, () => foundry.utils.randomID()) : [];
+  const own = new Set(full ? inPlace : []), moor = full ? ships : [], top = Math.max(0, ...T.buildings.filter(b => own.has(b.id)).map(b => b.floors ?? 1), ...moor.map(q => q.floors ?? 1));
+  const ids = own.size || moor.length ? Array.from({ length: top + 1 }, () => foundry.utils.randomID()) : [];
   const levels = ids.map((id, f) => ({ _id: id, name: f === top ? loc("App.Roofs") : levelLabel(f), sort: f, elevation: { bottom: f * STORY, top: f * STORY + STORY }, visibility: { levels: ids } }));
-  const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own, night, market });
+  const cv = bakeTown(T, { cellPx: c, R, bakeRoof, skip: own, skipShips: new Set(moor.map(q => q.id)), night, market });
   const dir = `worlds/${game.world.id}/dungeon-builder`, slug = (name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "town").toLowerCase(), stamp = Date.now().toString(36);
   await a.ensureDir?.(dir);
   const W = R.w * c, H = R.h * c;
@@ -346,12 +346,28 @@ async function buildTown({ T, name, R, links = [], cellPx = 100, full = false, i
     catch (e) { console.warn("Map Builder: could not name the places of the town", e); }
   const finish = async () => {
     // a building's lamps darken the scene it is built in; a street in a town stays in daylight (the GM can still darken it)
-    if (own.size) try { await scene.update({ "environment.darknessLevel": 0 }); } catch (e) { /* ignore */ }
+    if (own.size || moor.length) try { await scene.update({ "environment.darknessLevel": 0 }); } catch (e) { /* ignore */ }
     ui.notifications.info(full ? loc("App.TownReady", { name }) : loc("App.TownReadyBuildings", { name, n: T.buildings.length })); await scene.view(); };
-  if (!own.size) { await finish(); return { scene, finish: async () => {} }; }
+  if (!own.size && !moor.length) { await finish(); return { scene, finish: async () => {} }; }
   // each building in place: its floors on the levels of the scene, at its own spot (S: the builder set up for that building)
-  const place = (S, b) => buildLevels(S, { scene, proxy: offsetScene(scene, (b.ox - R.x) * c, (b.oy - R.y) * c), cellPx: c, levelFor: f => ({ id: ids[Math.min(f, top)], bottom: Math.min(f, top) * STORY }), allIds: ids });
-  return { scene, place, finish };
+  const levelFor = f => ({ id: ids[Math.min(f, top)], bottom: Math.min(f, top) * STORY });
+  const place = (S, b) => buildLevels(S, { scene, proxy: offsetScene(scene, (b.ox - R.x) * c, (b.oy - R.y) * c), cellPx: c, levelFor, allIds: ids });
+  // a ship moored in place (at a pier or at anchor): her decks on the levels of the scene, built with her bow to the east and her middle where she lies, then turned from
+  // her wheel to lie as she does on the map (the wheel turns the whole ship about itself, so she is moved back onto her spot after); her hold is in her own scene only
+  const placeShip = async (S, sh) => {
+    const K = SHIP_KINDS[sh.kind] ?? SHIP_KINDS.cog, tx = (sh.x - R.x) * c, ty = (sh.y - R.y) * c, dx = tx - (SHIP_MARGIN + K.len / 2) * c, dy = ty - (SHIP_MARGIN + K.beam / 2) * c;
+    const made = await buildLevels(S, { scene, proxy: offsetScene(scene, dx, dy), cellPx: c, levelFor, allIds: ids, off: { x: dx, y: dy } });
+    const tok = made?.helm; if (!tok) return made;
+    const deg = Math.round(((sh.a * 180 / Math.PI) % 360 + 360) % 360); if (!deg) return made;
+    try {
+      const g = c / 2, wx = tok.x + g, wy = tok.y + g, a = deg * Math.PI / 180, ux = tx - wx, uy = ty - wy;
+      const mx = tx - (wx + ux * Math.cos(a) - uy * Math.sin(a)), my = ty - (wy + ux * Math.sin(a) + uy * Math.cos(a)); // (where her middle goes when she turns about the wheel, and back)
+      await tok.update({ rotation: deg }); await new Promise(r => setTimeout(r, 600));
+      await tok.update({ x: Math.round(tok.x + mx), y: Math.round(tok.y + my) }, { movement: { [tok.id]: { method: "api", constrainOptions: { ignoreWalls: true, ignoreCost: true } } } });
+    } catch (e) { console.warn("Map Builder: could not turn the ship to lie at her mooring", e); }
+    return made;
+  };
+  return { scene, place, placeShip, finish };
 }
 
 /** One Journal for the building (a page per room) and a pin on every room. The GM sees them; players do not. groups: [{ level, levelId?, bottom?, cellPx, notes }] */
@@ -388,14 +404,26 @@ async function shipWater(scene, S, cols, rows, cellPx) {
     const low = l => !lv.some(o => o !== l && [...(l.visibility?.levels ?? [])].includes(o.id) && (o.elevation?.bottom ?? 0) < (l.elevation?.bottom ?? 0));
     if (lv.length) await scene.updateEmbeddedDocuments("Level", lv.map(l => ({ _id: l.id, "background.color": "#24506a", ...(low(l) ? { "background.src": path } : {}) })));
     else await scene.update({ "background.src": path, backgroundColor: "#24506a" });
-    // the hull's shadow and the white water round it: a tile under the deck on each level the water shows on, linked to the ship so it sails with it
-    const wake = path.replace("-water-", "-wake-").replace(/\.webp$/, ".png");
-    await api().uploadTo(wake, await canvasToBlob(paintHullWater(W, H, cellPx * k, hullPoly(S.opts.ship), S.opts.ship), "image/png"), "image/png");
-    const tile = l => ({ texture: { src: wake, anchorX: 0.5, anchorY: 0.5 }, x: cols * cellPx / 2, y: rows * cellPx / 2, width: cols * cellPx, height: rows * cellPx, locked: true, sort: -1100,
-      flags: { [MOD]: { part: "hull-water" } }, ...(l ? { levels: [l.id], elevation: l.elevation?.bottom ?? 0 } : {}) });
-    const under = lv.length ? lv.filter(low).map(tile) : [tile(null)];
-    await scene.createEmbeddedDocuments("Tile", withFlags(under, S, LINK_RECEIVE));
+    // the hull's shadow and the white water round it, on each level the water shows on
+    await shipWake(scene, S, cols, rows, cellPx, lv.filter(low).map(l => ({ ids: [l.id], bottom: l.elevation?.bottom ?? 0 })));
   } catch (e) { console.warn("Map Builder: could not paint the water round the ship", e); }
+}
+/** the main deck shows from the castles above it: its tiles are on those levels too (Foundry draws a tile only on the levels it lists) */
+async function mainDeckFromCastles(scene, lv, only = null) {
+  if (!SHIP_OPTS) return;
+  try { const main = lv.find(l => l.f === 0), ups = [...new Set(lv.filter(l => l.f > 0).map(l => l.id))].filter(u => u !== main?.id);
+    const upd = main && ups.length ? scene.tiles.filter(t => t.levels?.has(main.id) && !ups.some(u => t.levels.has(u)) && t.flags?.[MOD]?.part !== "town" && (!only || only.has(t.id))).map(t => ({ _id: t.id, levels: [...t.levels, ...ups] })) : [];
+    if (upd.length) await scene.updateEmbeddedDocuments("Tile", upd, { ignoreLinks: true });
+  } catch (e) { console.warn("Map Builder: could not show the main deck from the castles", e); }
+}
+/** the hull's shadow and the white water round it: a tile under the deck (on each of `under`: { ids, bottom }), linked to the ship so it sails with it */
+async function shipWake(scene, S, cols, rows, cellPx, under) {
+  const k = Math.min(1, 6000 / Math.max(cols, rows) / cellPx), W = Math.round(cols * cellPx * k), H = Math.round(rows * cellPx * k);
+  const dir = `worlds/${game.world.id}/dungeon-builder`, wake = `${dir}/${(S.name.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "ship").toLowerCase()}-${S.seed}-wake-${Date.now().toString(36)}.png`;
+  await api().ensureDir?.(dir); await api().uploadTo(wake, await canvasToBlob(paintHullWater(W, H, cellPx * k, hullPoly(S.opts.ship), S.opts.ship), "image/png"), "image/png");
+  const tile = u => ({ texture: { src: wake, anchorX: 0.5, anchorY: 0.5 }, x: cols * cellPx / 2, y: rows * cellPx / 2, width: cols * cellPx, height: rows * cellPx, locked: true, sort: -1100,
+    flags: { [MOD]: { part: "hull-water" } }, ...(u ? { levels: u.ids, elevation: u.bottom } : {}) });
+  await scene.createEmbeddedDocuments("Tile", withFlags(under.length ? under.map(tile) : [tile(null)], S, LINK_RECEIVE));
 }
 const levelLabel = f => SHIP_OPTS ? shipDeckName(SHIP_OPTS, f) : (f < 0 ? (f === -1 ? loc("App.Basement") : loc("App.Basement2", { n: -f })) : f === 0 ? loc("App.GroundFloor") : loc("App.Floor", { n: f + 1 }));
 
@@ -427,7 +455,7 @@ async function buildLevels(S, into = null) {
     lv.push({ f, S2, id: foundry.utils.randomID(), bottom: f * STORY });
   }
   if (into) for (const l of lv) { const q = into.levelFor(l.f); l.id = q.id; l.bottom = q.bottom; }
-  const ground = lv.find(l => l.f === 0) ?? lv[0], L0 = ground.S2.L, roofId = into ? into.levelFor(floors).id : roof ? foundry.utils.randomID() : null;
+  const ground = lv.find(l => l.f === 0) ?? lv[0], L0 = ground.S2.L, roofId = into ? (SHIP_OPTS ? null : into.levelFor(floors).id) : roof ? foundry.utils.randomID() : null; // (a ship's top is her sails)
   // the scene must hold the biggest level (a dungeon basement can be larger than the building above it)
   const SC = Math.max(...lv.map(l => l.S2.L.cols)), SR = Math.max(...lv.map(l => l.S2.L.rows));
   let cellPx = into ? into.cellPx : S.cellPx; if (!into && Math.max(SC, SR) * cellPx > 16000) cellPx = Math.floor(16000 / Math.max(SC, SR));
@@ -486,12 +514,13 @@ async function buildLevels(S, into = null) {
   try { await linkStairsLevels(scene, made, cellPx, S); }
   catch (e) { console.warn("Map Builder: could not link the stairs", e); ui.notifications.warn(loc("App.TheLevelsWereBuiltBut")); }
   try { await addFloorSurfaces(scene, made, cellPx, S, seeAbove); } catch (e) { console.warn("Map Builder: could not add the floor surfaces", e); }
+  if (into && S.opts.layout === "ship") { // a ship moored in a town part: the water round her hull, her decks seen from her castles, her wheel
+    try { await shipWake(scene, S, L0.cols, L0.rows, cellPx, [{ ids: lv.filter(l => l.f >= 0).map(l => l.id), bottom: 0 }]); } catch (e) { console.warn("Map Builder: could not paint the water round the ship", e); }
+    await mainDeckFromCastles(scene, lv, new Set(made.flatMap(m => Object.values(m.docs ?? {}).flat()).filter(d => d?.documentName === "Tile").map(d => d.id))); // (this ship's own tiles only: the other buildings of the part keep theirs)
+    made.helm = await shipHelm(into.scene, made, S, cellPx, into.off);
+  }
   if (into) return made;
-  if (S.opts.layout === "ship") try { // the main deck shows from the castles above it: its tiles are on those levels too (Foundry draws a tile only on the levels it lists)
-    const main = lv.find(l => l.f === 0), ups = lv.filter(l => l.f > 0).map(l => l.id);
-    const upd = main && ups.length ? scene.tiles.filter(t => t.levels?.has(main.id) && !ups.some(u => t.levels.has(u))).map(t => ({ _id: t.id, levels: [...t.levels, ...ups] })) : [];
-    if (upd.length) await scene.updateEmbeddedDocuments("Tile", upd, { ignoreLinks: true });
-  } catch (e) { console.warn("Map Builder: could not show the main deck from the castles", e); }
+  await mainDeckFromCastles(scene, lv);
   await shipHelm(scene, made, S, cellPx);
   if (massEditOn(S)) {
     const all = { main: made.flatMap(m => m.docs.main), Tile: made.flatMap(m => m.docs.Tile), Wall: made.flatMap(m => m.docs.Wall), Region: made.flatMap(m => m.docs.Region) };
@@ -621,13 +650,13 @@ const SHIP_STATS = { // our own numbers for a ship in battle: armour class, hull
 const SHIP_WEAPONS = { // a cannon and a ballista: attack bonus, range, damage, crew to work it, its own armour and hit points
   cannon: { name: "App.ShipCannon", img: `modules/${MOD}/assets/props/cannon.png`, bonus: 6, range: [300, 1200], dmg: [6, 10, "bludgeoning"], crew: 3, ac: 19, hp: 75 },
   ballista: { name: "App.ShipBallista", img: `modules/${MOD}/assets/props/ballista.png`, bonus: 6, range: [120, 480], dmg: [3, 10, "piercing"], crew: 3, ac: 15, hp: 50 } };
-async function shipHelm(scene, made, S, cellPx) {
+async function shipHelm(scene, made, S, cellPx, off = { x: 0, y: 0 }) {
   if (S.opts.layout !== "ship" || S.opts.shipHelm === false) return;
   try {
     // where the helm is: the ship's wheel on its deck (or, on a longship, the steering oar at the stern of its one deck)
     let at = null;
     for (const m of made) { const t = (m.docs?.Tile ?? []).find(d => d.flags?.[MOD]?.kind === "helm"); if (t) { at = { m, x: t.x, y: t.y, tile: t }; break; } }
-    if (!at) { const m = made.find(x => x.level.f === 0) ?? made[0], K = SHIP_KINDS[S.opts.ship] ?? SHIP_KINDS.cog; at = { m, x: (SHIP_MARGIN + (K.small ? 0.55 : 1.6)) * cellPx, y: (SHIP_MARGIN + K.beam / 2) * cellPx }; }
+    if (!at) { const m = made.find(x => x.level.f === 0) ?? made[0], K = SHIP_KINDS[S.opts.ship] ?? SHIP_KINDS.cog; at = { m, x: (SHIP_MARGIN + (K.small ? 0.55 : 1.6)) * cellPx + off.x, y: (SHIP_MARGIN + K.beam / 2) * cellPx + off.y }; } // (off: a ship built into a bigger scene)
     const kind = S.opts.ship, K = SHIP_KINDS[kind] ?? SHIP_KINDS.cog, st = SHIP_STATS[kind] ?? SHIP_STATS.cog, combat = !!S.opts.shipCombat, lvl = at.m.level;
     // the ship's weapons: the guns and ballistae standing on its decks
     const count = k => made.reduce((n, m) => n + (m.docs?.Tile ?? []).filter(d => d.flags?.[MOD]?.kind === k).length, 0);
@@ -655,6 +684,7 @@ async function shipHelm(scene, made, S, cellPx) {
       level: lvl.id, elevation: lvl.bottom, flags: { [MOD]: { helm: true, ship: kind }, [MASS]: { ...mass, ...(link ? { links: link } : {}) } } }]);
     if (tok && at.tile) { await scene.deleteEmbeddedDocuments("Tile", [at.tile.id], { ignoreLinks: true }).catch(() => {}); for (const m of made) m.docs.Tile = (m.docs.Tile ?? []).filter(d => d.id !== at.tile.id); } // (the token is the wheel now)
     if (tok) ui.notifications.info(loc("App.HelmReady", { name: S.name }));
+    return tok;
   } catch (e) { console.warn("Map Builder: could not put the ship's wheel on", e); ui.notifications.warn(loc("App.HelmFailed")); }
 }
 

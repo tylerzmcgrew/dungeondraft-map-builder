@@ -125,7 +125,7 @@ if (!only || only === "towns") {
 // ---- grand cities: every ward has blocks (or is a close of its own), names told apart, gates in the wall ----
 if (!only || only === "towns" || only === "grand") {
   console.log("Grand cities");
-  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0, noMarket = 0, few = 0, missing = 0, over = 0, noDoor = 0, wetH = 0, highH = 0, noPier = 0;
+  let n = 0, errs = 0, empty = 0, same = 0, noGate = 0, noMarket = 0, few = 0, missing = 0, over = 0, noDoor = 0, wetH = 0, highH = 0, noPier = 0, shipHit = 0, shipKind = 0;
   const LANDS = [[], ["cliffs"], ["woods", "hills"], ["marsh"]], CLIMS = ["temperate", "desert", "mountain", "snow", "swamp", "tropical"];
   for (const water of ["none", "river", "coast", "bay"]) for (let i = 0; i < 15; i++) { n++;
     const land = LANDS[i % 4], climate = CLIMS[i % 6], streets = ["organic", "mixed", "grid"][i % 3], crowd = ["roomy", "usual", "packed"][(i >> 1) % 3];
@@ -134,6 +134,11 @@ if (!only || only === "towns" || only === "grand") {
       const pip = (P, x, y) => { let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) { const p = P[b], q = P[a]; if ((p.y > y) !== (q.y > y) && x < ((q.x - p.x) * (y - p.y)) / (q.y - p.y) + p.x) c = !c; } return c; };
       for (const h of C.houses) { if (C.sea?.poly && pip(C.sea.poly, h.x, h.y)) wetH++; if (C.cliff && C.cliff.ux * h.x + C.cliff.uy * h.y < C.cliff.c) highH++; }
       if ((water === "coast" || water === "bay") && !C.piers.length) noPier++;
+      // the harbour's ships: each a kind the ship builder builds, at that kind's size, none on another or on a pier
+      const hit = (p, q, m) => [p.a, p.a + Math.PI / 2, q.a, q.a + Math.PI / 2].every(ax => { const h = b => Math.abs(Math.cos(ax - b.a)) * b.len / 2 + Math.abs(Math.sin(ax - b.a)) * b.w / 2; return Math.abs((q.x - p.x) * Math.cos(ax) + (q.y - p.y) * Math.sin(ax)) < h(p) + h(q) + m; });
+      const pb = (C.piers ?? []).map(q => ({ x: (q.x1 + q.x2) / 2, y: (q.y1 + q.y2) / 2, a: Math.atan2(q.y2 - q.y1, q.x2 - q.x1), len: Math.hypot(q.x2 - q.x1, q.y2 - q.y1), w: q.w }));
+      for (const [k, sh] of (C.ships ?? []).entries()) { if (!SHIP_KINDS[sh.kind] || SHIP_KINDS[sh.kind].len !== sh.len) shipKind++;
+        if ((C.ships ?? []).some((q, j) => j > k && hit(q, sh, 0.2)) || pb.some(q => hit(q, sh, 0.2))) shipHit++; }
       // stage 2: the houses, the important buildings (none on another, no house on one), the walls of a part
       if (C.houses.length < 250) few++; missing += C.missing.length;
       const inB = (b, x, y) => x > b.x + 0.2 && y > b.y + 0.2 && x < b.x + b.w - 0.2 && y < b.y + b.h - 0.2;
@@ -149,7 +154,7 @@ if (!only || only === "towns" || only === "grand") {
   console.log(`  ${n} cities`);
   limit("errors", errs, 0); limit("wards with nothing in them", empty, 0); limit("cities with two wards of one name", same, 0); limit("walled cities with no gate", noGate, 0); limit("cities with no market", noMarket, 0);
   limit("cities with few houses", few, 0); limit("important buildings with no room", missing, 2); limit("buildings on another building or a house", over, 0); limit("parts with no doors", noDoor, 0);
-  limit("houses in the sea", wetH, 0); limit("houses above the cliff", highH, 0); limit("harbours with no piers", noPier, 0);
+  limit("houses in the sea", wetH, 0); limit("houses above the cliff", highH, 0); limit("harbours with no piers", noPier, 0); limit("harbour ships on another ship or a pier", shipHit, 0); limit("harbour ships the ship builder cannot build", shipKind, 0);
 }
 
 // ---- the land painted by hand: water, woods, mountains and marsh, in towns and grand cities ----

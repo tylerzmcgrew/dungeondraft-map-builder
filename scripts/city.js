@@ -12,6 +12,7 @@
 import { hash01, shuffled } from "./layout.js";
 import { noiseOf, reliefImage, softMask, paintLand } from "./relief.js";
 import { tl } from "./text.js";
+import { SHIP_KINDS } from "./ship.js";
 
 export const GRAND = { cols: 560, rows: 420 };
 
@@ -370,15 +371,21 @@ export function makeCity(seed, o = {}, TB = null) {
       let s0 = 0; while (s0 < 30 && !wet(x + nx * s0, y + ny * s0)) s0 += 1; if (s0 >= 30) continue;
       if (!wetAll(x + nx * s0, y + ny * s0, nx, ny, L, 2)) continue;
       piers.push({ x1: x, y1: y, x2: x + nx * (s0 + L), y2: y + ny * (s0 + L), w: 2.6 });
-      for (const sd of [-1, 1]) if (HB() < 0.55) { const len = Math.min(L * 0.8, 8 + HB() * 7), bw = len * 0.3, f = s0 + L * (0.35 + HB() * 0.4), sx = x + nx * f + tx * sd * (1.3 + bw / 2 + 0.4), sy = y + ny * f + ty * sd * (1.3 + bw / 2 + 0.4);
-        if (wet(sx + nx * len / 2, sy + ny * len / 2) && wet(sx - nx * len / 2, sy - ny * len / 2)) ships.push({ x: sx, y: sy, a: Math.atan2(ny, nx), len, w: bw, c: HB.int(0, 3), sail: HB() < 0.3 }); } } }
+      for (const sd of [-1, 1]) if (HB() < 0.55) { // a ship tied up alongside, her bow to the sea: a fishing boat, a cog or a carrack, at her real size (the ship builder builds her)
+        const kind = pickKind(HB, L >= 24 ? [["carrack", 0.35], ["cog", 0.4], ["fishing", 0.25]] : L >= 18 ? [["cog", 0.6], ["fishing", 0.4]] : [["fishing", 1]]), K = SHIP_KINDS[kind], len = K.len, bw = K.beam;
+        const f = s0 + Math.max(len / 2 + 1, Math.min(L * (0.35 + HB() * 0.4), L - len / 2 + 1)), off = 1.3 + bw / 2 + 1.1, sx = x + nx * f + tx * sd * off, sy = y + ny * f + ty * sd * off;
+        const sh = { x: sx, y: sy, a: Math.atan2(ny, nx), len, w: bw, kind, c: HB.int(0, 3), sail: HB() < 0.3 };
+        if (wet(sx + nx * len / 2, sy + ny * len / 2) && wet(sx - nx * len / 2, sy - ny * len / 2) && !ships.some(q => boxHit(q, sh, 0.8))) ships.push(sh); } } }
+  const pierBoxes = piers.map(p => ({ x: (p.x1 + p.x2) / 2, y: (p.y1 + p.y2) / 2, a: Math.atan2(p.y2 - p.y1, p.x2 - p.x1), len: Math.hypot(p.x2 - p.x1, p.y2 - p.y1), w: p.w }));
+  for (let i = ships.length - 1; i >= 0; i--) if (pierBoxes.some(q => boxHit(q, ships[i], 0.3))) ships.splice(i, 1); // (a pier built after a ship was tied up beside the one before it)
   if (sea && quays.length) {
     // ships at anchor out in the harbour
     const qx = quays.flatMap(e => [e.a.x, e.b.x]), x0 = Math.min(...qx), x1 = Math.max(...qx);
-    for (let k = 0; k < 60 && ships.length < piers.length + 9; k++) { const x = x0 + HB() * (x1 - x0), y = sea.line(x) + sea.side * (40 + HB() * 60), a = HB() * 6.283, len = 12 + HB() * 8;
+    for (let k = 0; k < 80 && ships.length < piers.length + 9; k++) { const kind = pickKind(HB, [["galleon", 0.25], ["carrack", 0.35], ["cog", 0.3], ["longship", 0.1]]), K = SHIP_KINDS[kind], len = K.len;
+      const x = x0 + HB() * (x1 - x0), y = sea.line(x) + sea.side * (40 + HB() * 60), a = HB() * 6.283, sh = { x, y, a, len, w: K.beam, kind, c: HB.int(0, 3), sail: HB() < 0.6 };
       if (!wet(x + Math.cos(a) * len * 0.6, y + Math.sin(a) * len * 0.6) || !wet(x - Math.cos(a) * len * 0.6, y - Math.sin(a) * len * 0.6) || y < 4 || y > H - 4) continue;
-      if ([...ships, ...piers.map(p => ({ x: p.x2, y: p.y2 }))].some(q => Math.hypot(q.x - x, q.y - y) < 22)) continue;
-      ships.push({ x, y, a, len, w: len * 0.3, c: HB.int(0, 3), sail: HB() < 0.6 }); }
+      if ([...ships, ...pierBoxes].some(q => boxHit(q, sh, 6))) continue; // (room to swing at anchor)
+      ships.push(sh); }
     // the breakwater: from the end of the quays out to sea, then along the shore across the harbour mouth; the lighthouse at its end
     for (const end of HB() < 0.5 ? [x0, x1] : [x1, x0]) { const sx = end, sy = sea.line(sx), dir = end === x0 ? 1 : -1, P = [{ x: sx, y: sy }];
       let x = sx, y = sy, ok = true; for (let k = 0; k < 4; k++) { y += sea.side * 9; P.push({ x, y }); }
@@ -559,7 +566,7 @@ export function makeCity(seed, o = {}, TB = null) {
   return { grand: true, landPaint, landSig: landPaint ? landPaint.reduce((a, v, i) => (v ? (a * 33 + v * (i + 1)) >>> 0 : a), 5381) : 0, seed: String(seed), size: "grand", cols, rows, climate: o.climate ?? "temperate", water, walled,
     sea, river, cityPolys, blocks, plazas, greens, closes, wards, wall: walled ? { segs: wallSegs, towers, gates: gates.map(g => ({ x: g.v.x, y: g.v.y, dir: g.dir, a: Math.atan2(g.v.y - cy, g.v.x - cx) })) } : null,
     roadsOut, fields, trees, places, bridges: bridges.map(({ x, y, a }) => ({ x, y, a })), avenues: avenues.map(P => P.map(v => ({ x: v.x, y: v.y }))),
-    houses, props, gardens, cliff: cliff ? { ...cliff } : null, ramp: hiCastle?.ramp ?? null, pools, mounds, oasis, piers, ships, breakwater, quays: quays.map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } })),
+    houses, props, gardens, cliff: cliff ? { ...cliff } : null, ramp: hiCastle?.ramp ?? null, pools, mounds, oasis, piers, ships: ships.map((q, id) => ({ ...q, id })), breakwater, quays: quays.map(e => ({ a: { x: e.a.x, y: e.a.y }, b: { x: e.b.x, y: e.b.y } })),
     // (what the town builder looks for in a town's plan)
     buildings, missing, yards: [], roads: [], squares: [], extras: [], grid: new Uint8Array(cols * rows) };
 }
@@ -628,7 +635,7 @@ const BLOCK_TINT = { market: "#9c5a40", castle: "#7d6a5a", temple: "#8c6a58", no
 /**
  * Paint a grand city on a 2D context whose units are squares (the caller sets the scale). pal: the climate's colours (TOWN_PAL).
  */
-export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = false } = {}) {
+export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = false, skipShips = null } = {}) {
   const P = pal;
   g.fillStyle = P.ground; g.fillRect(0, 0, C.cols, C.rows);
   const R = rng(`${C.seed}:paint`);
@@ -667,7 +674,7 @@ export function paintCity(g, C, pal, { labels = true, px = 0.2, realRoofs = fals
   for (const q of C.piers ?? []) { const a = Math.atan2(q.y2 - q.y1, q.x2 - q.x1), L = Math.hypot(q.x2 - q.x1, q.y2 - q.y1); g.save(); g.translate(q.x1, q.y1); g.rotate(a);
     g.fillStyle = "rgba(0,0,0,.3)"; g.fillRect(0.4, -q.w / 2 + 0.5, L, q.w); g.fillStyle = "#8a6a44"; g.fillRect(0, -q.w / 2, L, q.w); g.strokeStyle = "#6a4e30"; g.lineWidth = 0.12;
     g.beginPath(); for (let t = 0.6; t < L; t += 0.6) { g.moveTo(t, -q.w / 2); g.lineTo(t, q.w / 2); } g.stroke(); g.fillStyle = "#4e3a24"; for (let t = 1; t < L; t += 4) for (const s2 of [-1, 1]) { g.beginPath(); g.arc(t, s2 * q.w / 2, 0.35, 0, 6.3); g.fill(); } g.restore(); }
-  for (const sh of C.ships ?? []) paintShip(g, sh);
+  for (const sh of C.ships ?? []) if (!skipShips?.has(sh.id)) paintShip(g, sh); // (a ship built in place there is not painted under her)
   for (const p of C.plazas) { roundPath(g, p.poly, 3); g.fillStyle = "#a49d90"; g.fill(); }
   for (const q of C.greens) { roundPath(g, q.poly, 1.5); g.fillStyle = P.lawn; g.fill(); }
   // the blocks: the ground behind the houses (yards, gardens, work yards, the lawns of the great houses), then the houses' roofs
@@ -759,6 +766,20 @@ function paintTree(g, t, P) {
   g.fillStyle = k === "willow" ? "#56703a" : "#3a5e2e"; g.beginPath(); g.arc(t.x, t.y, t.r, 0, 6.3); g.fill();
   g.fillStyle = "rgba(255,250,200,.12)"; g.beginPath(); g.arc(t.x - t.r * 0.3, t.y - t.r * 0.3, t.r * 0.5, 0, 6.3); g.fill();
 }
+/** a kind of ship, by weight: [[kind, weight], ...] */
+function pickKind(R, list) { let r = R() * list.reduce((a, q) => a + q[1], 0); for (const [k, w] of list) if ((r -= w) <= 0) return k; return list[0][0]; }
+/** do two boxes (centre x, y, turned a, len along, w across) come within m of each other? (separating axes) */
+function boxHit(p, q, m = 0) {
+  const axes = [p.a, p.a + Math.PI / 2, q.a, q.a + Math.PI / 2], half = (b, ax) => Math.abs(Math.cos(ax - b.a)) * b.len / 2 + Math.abs(Math.sin(ax - b.a)) * b.w / 2;
+  return axes.every(ax => Math.abs((q.x - p.x) * Math.cos(ax) + (q.y - p.y) * Math.sin(ax)) < half(p, ax) + half(q, ax) + m);
+}
+/** the harbour ship at a point of the map, if any: { ship, i } */
+export function shipAt(C, fx, fy) {
+  const list = C?.ships ?? [];
+  for (let i = list.length - 1; i >= 0; i--) { const s = list[i], dx = fx - s.x, dy = fy - s.y, u = dx * Math.cos(s.a) + dy * Math.sin(s.a), v = -dx * Math.sin(s.a) + dy * Math.cos(s.a);
+    if (Math.abs(u) <= s.len / 2 && Math.abs(v) <= s.w / 2 + 0.4) return s; }
+  return null;
+}
 /** A ship from above: a pointed hull, its deck, a mast or two; under sail, the sails across it. */
 function paintShip(g, s) {
   const L = s.len / 2, w = s.w / 2, hull = ["#6a4a2e", "#5a3e26", "#7a5636", "#4e3a2a"][s.c];
@@ -767,7 +788,7 @@ function paintShip(g, s) {
   g.fillStyle = "rgba(0,0,0,.3)"; g.translate(0.5, 0.6); shape(); g.fill(); g.translate(-0.5, -0.6);
   shape(); g.fillStyle = hull; g.fill(); g.save(); g.scale(0.82, 0.72); shape(); g.fillStyle = "#a8865a"; g.fill(); g.restore();
   g.strokeStyle = "rgba(60,40,20,.5)"; g.lineWidth = 0.1; g.beginPath(); for (let x = -L * 0.8; x < L * 0.6; x += 0.7) { g.moveTo(x, -w * 0.6); g.lineTo(x, w * 0.6); } g.stroke();
-  const masts = s.len > 13 ? [L * 0.2, -L * 0.35] : [L * 0.05];
+  const masts = SHIP_KINDS[s.kind]?.masts.map(f => -L + f * s.len) ?? (s.len > 13 ? [L * 0.2, -L * 0.35] : [L * 0.05]);
   for (const m of masts) { if (s.sail) { g.fillStyle = "rgba(236,228,206,.92)"; g.fillRect(m - 0.5, -w * 1.5, 1.2, w * 3); } g.fillStyle = "#3e2c1c"; g.beginPath(); g.arc(m, 0, 0.45, 0, 6.3); g.fill(); }
   g.restore();
 }

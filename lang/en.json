@@ -1096,7 +1096,7 @@
       "ClickBuildingToBuild": "Click a building to build its rooms inside.",
       "ClickBuildingsOnTheMap": "Click buildings on the map to build them with their rooms inside. Picked ones turn gold.",
       "ClickItToOpenThe": "Click it to open the Doors tool.",
-      "ClickNamedBuilding": "Click a named building to build its rooms.",
+      "ClickNamedBuilding": "Click a named building to build its rooms, or a ship in the harbour to build her.",
       "ClickOnAFloorTo": "Click on a floor to place an object.",
       "ClickOnTheFloorOf": "Click on the floor of this room.",
       "ClickOneRoomThenAnother": "Click one room, then another, to connect them (or to remove the corridor between them). Click a corridor to flip its bend or remove it.",
@@ -1630,7 +1630,11 @@
       "ShipHelm": "Ship's wheel steers the ship",
       "ShipHelmHint": "Puts a ship's wheel token at the helm: move or turn it and the whole ship goes with it, crew and all (needs Baileywiki Mass Edit). Players own it, so they can sail.",
       "ShipCombat": "Ready for battle",
-      "ShipCombatHint": "Gives the ship hull points, an armour class, a damage threshold and its weapons as a vehicle actor (D&D 5e), so it can take its turn in combat. A cog gets a ballista on each castle."
+      "ShipCombatHint": "Gives the ship hull points, an armour class, a damage threshold and its weapons as a vehicle actor (D&D 5e), so it can take its turn in combat. A cog gets a ballista on each castle.",
+      "ClickToBuildShip": "Click to build her with her decks: on the map as a scene of her own, or moored here in a part built at full size.",
+      "ShipPickedTip": "Picked: she is built with her decks.",
+      "BuildingShipOf": "Building {name} with her decks ({i} of {n})…",
+      "ShipCouldNotBeBuilt": "{label} could not be built in place: {message}"
     },
     "Ward": {
       "castle": {

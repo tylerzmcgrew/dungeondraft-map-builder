@@ -7,6 +7,10 @@
   - **River keelboat**: a long, shallow river boat with its cargo box amidships (cargo along both sides, bunks at the after end), a square sail, the crew's fire box aft, and a long steering sweep over the stern.
   - Each has the ship's wheel token at its stern to sail it, and its own numbers when made ready for battle.
   - New art of our own: a thwart, a heap of fishing net, a basket of fish.
+- **Harbour ships you can board** (grand cities on the sea): every ship in the harbour is now a real kind at its real size: fishing boats, cogs and carracks tied up at the piers, galleons, carracks, cogs and the odd longship at anchor. Click one, as you click a building, to build her with her decks:
+  - building the city map, she gets a scene of her own on open water (all her decks, her wheel), pinned on the map where she lies;
+  - building a part at full size, she is moored in place: her decks are levels of the part's scene, turned to lie along her pier or at her anchor, with her wheel to sail her away (her hold is in her own scene only).
+  - Harbours come out a little different from before for the same seed (the ships are their real sizes, with room between them and the piers).
 
 ## 0.44.0 (2026-12-09)
 - **Ship's wheel**: a ship has a ship's wheel token at its helm (on a longship, at the steering oar). The wheel is the ship: drag it and the ship sails, decks, sails, crew and all; turn it and the whole ship turns about the wheel. Its token HUD has arrows to sail ahead or astern along the ship's heading (one square, Shift: six) and to turn to port or starboard (15°, Shift: 45°). Players own it, so they can sail. It is set up as Baileywiki's vehicles are (Mass Edit: two-way linked to the ship, no turning by itself, moves through walls). Needs Baileywiki Mass Edit; "Ship's wheel steers the ship" (on by default) on the ship's Size step.

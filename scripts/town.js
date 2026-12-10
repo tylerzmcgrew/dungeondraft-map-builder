@@ -1123,10 +1123,10 @@ export const TOWN_PAL = {
  * roads, the market, trees, the town wall and its towers, and every roof. All drawn here, from no pack art. Needs a browser canvas.
  * bakeRoof: the module's roof painter (passed in, so this file can be loaded without a canvas for tests).
  */
-export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set(), night = false, market = false } = {}) {
+export function bakeTown(T, { cellPx = 20, R = null, bakeRoof, roofs = true, skip = new Set(), skipShips = null, night = false, market = false } = {}) {
   R ??= { x: 0, y: 0, w: T.cols, h: T.rows };
   if (T.grand) { const W = Math.round(R.w * cellPx), H = Math.round(R.h * cellPx), cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false, realRoofs: roofs && !!bakeRoof });
+    const g = cv.getContext("2d"); g.scale(cellPx, cellPx); g.translate(-R.x, -R.y); paintCity(g, T, TOWN_PAL[T.climate] ?? TOWN_PAL.temperate, { labels: false, realRoofs: roofs && !!bakeRoof, skipShips });
     g.setTransform(1, 0, 0, 1, 0, 0); // the real buildings' own roofs (not those built in place: their floors are levels of the scene)
     if (roofs && bakeRoof) for (const b of T.buildings) { if (skip.has(b.id) || !hit(b, { x: R.x - 1, y: R.y - 1, w: R.w + 2, h: R.h + 2 })) continue;
       const Ls = townBuildingLayouts(b), rc = bakeRoof(Ls[0], { cellPx, style: b.roofStyle, seed: Math.floor(hash01(b.seed) * 1e6) + 1, chimneys: true, more: Ls.slice(1) });
